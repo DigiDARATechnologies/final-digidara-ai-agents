@@ -8,7 +8,8 @@ import {
 import "../org/Org.css";
 
 const KINDS = [
-  { id: "college", label: "College / university" },
+  { id: "college", label: "College" },
+  { id: "university", label: "University (has colleges under it)" },
   { id: "training_institute", label: "Training institute" },
   { id: "company", label: "Company" },
   { id: "other", label: "Other" },
@@ -21,7 +22,7 @@ const COIN_FIELDS: { key: keyof OrgCoins; label: string }[] = [
   { key: "student_coins", label: "For each student" },
 ];
 
-interface OrgEdit { id: string; name: string; kind: string; member_limit: number; calls_per_minute: number; coins: OrgCoins }
+interface OrgEdit { id: string; name: string; kind: string; member_limit: number; calls_per_minute: number; parent_id: string; coins: OrgCoins }
 
 /** "Licence: 120 of 200 seats, until 1 Dec 2027", or "No seat licence". */
 function licenceText(org: PlatformOrg): string {
@@ -110,7 +111,7 @@ export default function OrganizationsPanel() {
   }
 
   function startEdit(org: PlatformOrg) {
-    setCoinEdit({ id: org.id, name: org.name, kind: org.kind, member_limit: org.member_limit, calls_per_minute: org.calls_per_minute ?? 0, coins: coinsOf(org) });
+    setCoinEdit({ id: org.id, name: org.name, kind: org.kind, member_limit: org.member_limit, calls_per_minute: org.calls_per_minute ?? 0, parent_id: org.parent_id ?? "", coins: coinsOf(org) });
   }
 
   async function remove(org: PlatformOrg) {
@@ -141,7 +142,7 @@ export default function OrganizationsPanel() {
     }
     try {
       await platformUpdateOrg(org.id, { name: coinEdit.name.trim(), kind: coinEdit.kind, member_limit: coinEdit.member_limit,
-        calls_per_minute: coinEdit.calls_per_minute, ...coinEdit.coins });
+        calls_per_minute: coinEdit.calls_per_minute, parent_id: coinEdit.parent_id, ...coinEdit.coins });
       if (giveNow) {
         const given = await platformGiveCoins(org.id);
         setToast(given.people ? `${given.coins.toLocaleString()} coins given to ${given.people} ${given.people === 1 ? "person" : "people"}.`
@@ -276,6 +277,14 @@ export default function OrganizationsPanel() {
                         onChange={(e) => setCoinEdit({ ...coinEdit, member_limit: e.target.checked ? 0 : Math.max(1000, org.member_count ?? 0) })} />
                       Unlimited members
                     </label>
+                    {coinEdit.kind !== "university" && (
+                      <label className="field"><span>Under university</span>
+                        <select value={coinEdit.parent_id} onChange={(e) => setCoinEdit({ ...coinEdit, parent_id: e.target.value })}>
+                          <option value="">None</option>
+                          {orgs.filter((o) => o.kind === "university" && o.id !== org.id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                        </select>
+                      </label>
+                    )}
                     <label className="field"><span>Agent calls per minute (whole organization)</span>
                       <input type="number" min={0} max={1000000} value={coinEdit.calls_per_minute || ""} placeholder="Default"
                         onChange={(e) => setCoinEdit({ ...coinEdit, calls_per_minute: Math.max(0, Number(e.target.value) || 0) })} />
