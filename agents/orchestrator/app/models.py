@@ -330,6 +330,40 @@ class Organization(Base):
     licence_price_6m: Mapped[int | None] = mapped_column(Integer, nullable=True)
     licence_price_12m: Mapped[int | None] = mapped_column(Integer, nullable=True)
     licence_coins_per_seat: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The college's own address: <slug>.skilldara.com and skilldara.com/c/<slug>.
+    slug: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True, index=True)
+    # Branded login page: main colour (#RRGGBB) and a welcome line. The logo is in org_logos.
+    brand_color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    welcome_text: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Email domains whose verified owners may join in one click ("abc.edu.in").
+    email_domains: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Agents this college's students may use; None: every agent.
+    enabled_agents: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
+
+
+class OrgLogo(Base):
+    """A college's logo for its login page, as a data URL the browser made."""
+
+    __tablename__ = "org_logos"
+
+    organization_id: Mapped[str] = mapped_column(String(32), ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True)
+    image: Mapped[str] = mapped_column(Text().with_variant(MEDIUMTEXT, "mysql"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, onupdate=_utc_now)
+
+
+class AuthHandoff(Base):
+    """A one-time code that carries a fresh sign-in from www to a college's
+    own subdomain (browsers keep sessions per address). Valid for a minute,
+    once; only its hash is stored."""
+
+    __tablename__ = "auth_handoffs"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32), index=True)
+    slug: Mapped[str] = mapped_column(String(40))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
 
 

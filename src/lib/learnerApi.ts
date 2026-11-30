@@ -40,6 +40,10 @@ export interface Organization {
   member_count: number | null;
   status?: "active" | "suspended";
   created_at: string | null;
+  /** The agents the college lets its students use; null: all. */
+  enabled_agents?: string[] | null;
+  /** The college's own address: <slug>.skilldara.com. */
+  slug?: string | null;
 }
 
 export interface Membership {

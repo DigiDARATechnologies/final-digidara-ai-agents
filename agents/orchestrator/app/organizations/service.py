@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import secrets
 from datetime import datetime
+from typing import NamedTuple
 
 from sqlalchemy import func
 
@@ -82,16 +83,22 @@ def _membership(session, user_id: str) -> OrganizationMember | None:
     return session.query(OrganizationMember).filter_by(user_id=user_id).first()
 
 
-def organization_of(user_id: str) -> tuple[str, int] | None:
-    """(organization id, its calls-per-minute setting) for a user who belongs
-    to an active organization, else None. The gateway asks this on every
-    agent call, so it is one small indexed query."""
+class MemberOrg(NamedTuple):
+    id: str
+    calls_per_minute: int
+    enabled_agents: list | None
+    role: str
+
+
+def organization_of(user_id: str) -> MemberOrg | None:
+    """The active organization a user belongs to, with what the gateway
+    needs on every agent call (one small indexed query), else None."""
     session = db.get_session()
     try:
-        row = (session.query(Organization.id, Organization.calls_per_minute)
+        row = (session.query(Organization.id, Organization.calls_per_minute, Organization.enabled_agents, OrganizationMember.role)
                .join(OrganizationMember, OrganizationMember.organization_id == Organization.id)
                .filter(OrganizationMember.user_id == user_id, Organization.status == "active").first())
-        return (row[0], int(row[1] or 0)) if row else None
+        return MemberOrg(row[0], int(row[1] or 0), row[2], row[3]) if row else None
     finally:
         session.close()
 
@@ -138,6 +145,9 @@ def my_organization(user_id: str) -> dict | None:
         data = _org_dict(org, _count(session, org.id))
         if member.role not in STAFF_ROLES:
             data.pop("join_code")
+        # The agents this college lets its students use (None: all), and its own address.
+        data["enabled_agents"] = org.enabled_agents
+        data["slug"] = org.slug
         return {
             "organization": data, "role": member.role, "member_id": member.id,
             "external_id": member.external_id,

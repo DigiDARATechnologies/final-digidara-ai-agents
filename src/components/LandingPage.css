@@ -316,3 +316,9 @@
   .lp .lp-head { margin-bottom: 32px; }
   .lp .lp-stat { padding: 22px 10px; }
 }
+
+/* "Find your college" under For colleges */
+.lp-college-signin { margin-top: 20px; display: grid; gap: 6px; max-width: 420px; }
+.lp-college-signin label { font-size: 14px; opacity: 0.8; }
+.lp-college-signin div { display: flex; gap: 8px; }
+.lp-college-signin input { flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(100, 116, 139, 0.35); font: inherit; }
