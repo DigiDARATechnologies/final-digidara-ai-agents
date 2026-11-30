@@ -34,7 +34,7 @@ ADMIN_ROLES = ("owner", "admin")
 STAFF_ROLES = ("owner", "admin", "staff")
 # Coins given once to each admin, staff login and student (organizations/coins.py).
 COIN_FIELDS = ("admin_coins", "staff_coins", "student_coins")
-KINDS = ("college", "training_institute", "company", "other")
+KINDS = ("college", "university", "training_institute", "company", "other")
 # A deleted organization keeps its row (see delete_for_platform).
 DELETED = "deleted"
 MAX_BULK = 200
@@ -202,7 +202,8 @@ def create_for_platform(name: str, kind: str, admin_name: str, admin_email: str,
 
 
 def set_status(org_id: str, status: str | None, member_limit: int | None = None, coin_amounts: dict | None = None,
-               name: str | None = None, kind: str | None = None, calls_per_minute: int | None = None) -> dict:
+               name: str | None = None, kind: str | None = None, calls_per_minute: int | None = None,
+               parent_id: str | None = None) -> dict:
     """Platform admin: suspend or reactivate an organization, rename it,
     change its type, its limit or the coins it gives (from now on; see
     coins.grant_current_members). A None leaves that setting as it is."""
@@ -229,8 +230,13 @@ def set_status(org_id: str, status: str | None, member_limit: int | None = None,
                 setattr(org, field, coins.clean(value))
         if calls_per_minute is not None:
             org.calls_per_minute = max(0, min(int(calls_per_minute), 1_000_000))
+        if parent_id is not None:
+            from app.organizations import reports
+
+            org.parent_id = reports.check_parent(session, org, parent_id)
         session.commit()
-        return {**_org_dict(org, _count(session, org.id)), "calls_per_minute": org.calls_per_minute or 0}
+        return {**_org_dict(org, _count(session, org.id)), "calls_per_minute": org.calls_per_minute or 0,
+                "parent_id": org.parent_id}
     finally:
         session.close()
 
@@ -359,14 +365,19 @@ def leave(user_id: str) -> None:
     licences.clear(user_id)
 
 
-def _require_admin(session, user_id: str, org_id: str, managers_only: bool = False) -> OrganizationMember:
+def _require_admin(session, user_id: str, org_id: str, managers_only: bool = False,
+                   read_only: bool = False) -> OrganizationMember:
     """This organization's owner, admin or staff -- only owner or admin when
     managers_only -- or SkillDARA's platform admin, who acts as an owner of
-    every organization."""
+    every organization. With read_only (totals for a university's report,
+    never a write), the owner or an admin of the college's university too."""
     member = _membership(session, user_id)
     org = session.get(Organization, org_id)
     if org is None:
         raise OrgError(404, "No such organization.")
+    if (read_only and org.parent_id and member is not None and member.organization_id == org.parent_id
+            and member.role in ADMIN_ROLES):
+        return OrganizationMember(organization_id=org_id, user_id=user_id, role="owner")
     allowed = ADMIN_ROLES if managers_only else STAFF_ROLES
     if member is not None and member.organization_id == org_id and member.role in allowed:
         if (org.status or "active") != "active":
@@ -592,10 +603,10 @@ def _last_active(session, user_ids: list[str]) -> dict[str, datetime]:
     return latest
 
 
-def members(admin_id: str, org_id: str) -> list[dict]:
+def members(admin_id: str, org_id: str, read_only: bool = False) -> list[dict]:
     session = db.get_session()
     try:
-        viewer = _require_admin(session, admin_id, org_id)
+        viewer = _require_admin(session, admin_id, org_id, read_only=read_only)
         rows = (
             session.query(OrganizationMember, User)
             .join(User, User.id == OrganizationMember.user_id)
@@ -762,7 +773,7 @@ def list_all() -> list[dict]:
             codes = session.query(OrgJoinCode).filter_by(organization_id=org.id, active=True).count()
             licence, state = licences.current(session, org.id)
             result.append({**_org_dict(org, _count(session, org.id)), "active_codes": codes,
-                           "calls_per_minute": org.calls_per_minute or 0,
+                           "calls_per_minute": org.calls_per_minute or 0, "parent_id": org.parent_id,
                            "licence": {"state": state, "seats": licence.seats if licence else None,
                                        "ends_at": licence.ends_at.isoformat() if licence and licence.ends_at else None,
                                        "students": licences.students(session, org.id)},

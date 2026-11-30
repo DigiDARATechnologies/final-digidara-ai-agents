@@ -39,7 +39,7 @@ test('an organization is edited (name, type, limit, coins) and coins given to it
   fireEvent.click(item.getByRole('button', { name: 'Save and give now' }));
   await waitFor(() => expect(api.platformGiveCoins).toHaveBeenCalledWith('o1'));
   expect(api.platformUpdateOrg).toHaveBeenCalledWith('o1', {
-    name: 'ABC Engineering College', kind: 'college', member_limit: 0, calls_per_minute: 0, admin_coins: 100, staff_coins: 50, student_coins: 30,
+    name: 'ABC Engineering College', kind: 'college', member_limit: 0, calls_per_minute: 0, parent_id: '', admin_coins: 100, staff_coins: 50, student_coins: 30,
   });
   expect(await screen.findByText('60 coins given to 2 people.')).toBeInTheDocument();
 });
@@ -70,4 +70,16 @@ test('deleting needs the name typed and says how many members were released', as
   await waitFor(() => expect(api.platformDeleteOrg).toHaveBeenCalledWith('o1'));
   expect(await screen.findByText('ABC College deleted. 3 members released.')).toBeInTheDocument();
   prompt.mockRestore();
+});
+
+test('a college is put under a university', async () => {
+  const uni = { ...org, id: 'u1', name: 'State University', kind: 'university' };
+  api.fetchPlatformOrgs.mockResolvedValue([org, uni]);
+  api.platformUpdateOrg.mockResolvedValue({ ...org, parent_id: 'u1' });
+  render(<OrganizationsPanel />);
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+  const item = within(screen.getByText('ABC College').closest('li') as HTMLElement);
+  fireEvent.change(item.getByLabelText('Under university'), { target: { value: 'u1' } });
+  fireEvent.click(item.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.platformUpdateOrg).toHaveBeenCalledWith('o1', expect.objectContaining({ parent_id: 'u1' })));
 });

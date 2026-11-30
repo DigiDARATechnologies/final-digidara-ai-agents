@@ -105,9 +105,9 @@ def _brief(row: dict) -> dict:
     }
 
 
-def analytics(admin_id: str, org_id: str, filters: dict) -> dict:
+def analytics(admin_id: str, org_id: str, filters: dict, read_only: bool = False) -> dict:
     """The dashboard for every learner matching the filters."""
-    rows = filter_members(org_service.members(admin_id, org_id), filters)
+    rows = filter_members(org_service.members(admin_id, org_id, read_only=read_only), filters)
     shared = [r for r in rows if r["progress_shared"]]
     now = datetime.utcnow()
     scores = [r["readiness"]["overall"] for r in shared if r.get("readiness") and r["readiness"].get("overall") is not None]
