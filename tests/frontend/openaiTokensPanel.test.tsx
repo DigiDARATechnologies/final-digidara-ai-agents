@@ -55,6 +55,18 @@ test('short: says by how much, that support was emailed, and which users are not
   expect(screen.getByText('12,345')).toBeInTheDocument();
 });
 
+test('spend per college this month, with learners on their own as one row', async () => {
+  mockPool.mockResolvedValue({ ...short, by_organization: [
+    { organization_id: 'o1', name: 'ABC College', tokens: 2500000, calls: 340, usd: 0.66 },
+    { organization_id: null, name: 'Learners on their own', tokens: 120000, calls: 12, usd: 0.03 },
+  ] });
+  render(<OpenAITokensPanel />);
+  expect(await screen.findByText('Spend per college this month')).toBeInTheDocument();
+  expect(screen.getByText('ABC College')).toBeInTheDocument();
+  expect(screen.getByText('Learners on their own')).toBeInTheDocument();
+  expect(screen.getByText('$0.66')).toBeInTheDocument();
+});
+
 test('an admin enters the balance and the panel shows the new figures', async () => {
   mockPool.mockResolvedValue(notSet);
   mockSave.mockResolvedValue({ ...short, generated_at: '2026-11-27T10:05:00' });

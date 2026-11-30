@@ -44,6 +44,8 @@ class PlatformUpdateIn(BaseModel):
     admin_coins: int | None = Field(default=None, ge=0, le=1_000_000)
     staff_coins: int | None = Field(default=None, ge=0, le=1_000_000)
     student_coins: int | None = Field(default=None, ge=0, le=1_000_000)
+    # Agent calls per minute for the whole organization; 0: the default.
+    calls_per_minute: int | None = Field(default=None, ge=0, le=1_000_000)
 
 
 _COIN_FIELDS = {"admin_coins", "staff_coins", "student_coins"}
@@ -161,7 +163,7 @@ def platform_create_organization(req: PlatformCreateIn, admin_id: str = Depends(
 @router.patch("/platform/{org_id}")
 def platform_update_organization(org_id: str, req: PlatformUpdateIn, _admin: str = Depends(require_admin)) -> dict:
     return _run(service.set_status, org_id, req.status, req.member_limit, req.model_dump(include=_COIN_FIELDS),
-                req.name, req.kind)
+                req.name, req.kind, req.calls_per_minute)
 
 
 @router.delete("/platform/{org_id}")

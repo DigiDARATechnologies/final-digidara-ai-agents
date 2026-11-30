@@ -129,6 +129,7 @@ def init_db() -> None:
             ("organizations", org_columns, "admin_coins", "INT NOT NULL DEFAULT 0"),
             ("organizations", org_columns, "staff_coins", "INT NOT NULL DEFAULT 0"),
             ("organizations", org_columns, "student_coins", "INT NOT NULL DEFAULT 0"),
+            ("organizations", org_columns, "calls_per_minute", "INT NOT NULL DEFAULT 0"),
             ("organization_members", member_columns, "department", "VARCHAR(120) NULL"),
             ("organization_members", member_columns, "year", "VARCHAR(40) NULL"),
             ("organization_members", member_columns, "section", "VARCHAR(40) NULL"),
@@ -150,6 +151,14 @@ def init_db() -> None:
                 except Exception as exc:
                     if "1060" not in str(exc):
                         raise
+        usage_columns = {column["name"] for column in inspect(engine).get_columns("token_usage_events")}
+        if "organization_id" not in usage_columns:
+            try:
+                connection.execute(text("ALTER TABLE token_usage_events ADD COLUMN organization_id VARCHAR(32) NULL"))
+                connection.execute(text("CREATE INDEX ix_token_usage_events_organization_id ON token_usage_events (organization_id)"))
+            except Exception as exc:
+                if "1060" not in str(exc) and "1061" not in str(exc):
+                    raise
         payment_columns = {column["name"] for column in inspect(engine).get_columns("payments")}
         for column, ddl in (("credited_tokens", "INT NULL"), ("credited_points", "DOUBLE NULL"),
                             ("customer_gstin", "VARCHAR(15) NULL")):

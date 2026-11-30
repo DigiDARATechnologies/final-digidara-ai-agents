@@ -332,6 +332,20 @@ export default function OpenAITokensPanel() {
         </div>
       )}
 
+      <h4>Spend per college this month</h4>
+      {pool.by_organization && pool.by_organization.length > 0 ? (
+        <div className="admin-table-card">
+          <table className="admin-table">
+            <thead><tr><th>College</th><th>Tokens used</th><th>Agent calls</th><th>Estimated OpenAI cost</th></tr></thead>
+            <tbody>{pool.by_organization.map((row) => (
+              <tr key={row.organization_id ?? "own"}>
+                <td className="admin-table-primary">{row.name}</td><td>{tokens(row.tokens)}</td><td>{formatNumber(row.calls)}</td><td>{usd(row.usd)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p className="admin-loading">No tokens used yet this month.</p>}
+
       <h4>Every user's tokens</h4>
       <UsersTable version={version} />
     </div>

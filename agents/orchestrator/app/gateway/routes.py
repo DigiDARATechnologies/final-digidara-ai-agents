@@ -16,6 +16,7 @@ from app.auth.verified import ensure_verified
 from app.english_only import ENGLISH_ONLY_MESSAGE, contains_non_english
 from app.learner import levels as level_rules
 from app.learner import service as learner_service
+from app import rate_limit
 from app.monitoring import service as monitoring
 from app.proctoring import service as proctoring_service
 from app.registry import service as registry_service
@@ -140,7 +141,7 @@ def _resolve_agent(agent_name: str):
     return agent
 
 
-def _add_learner_context(agent_name: str, envelope: dict, user_id: str) -> None:
+def _add_learner_context(agent_name: str, envelope: dict, user_id: str, organization_id: str | None = None) -> None:
     """Phase 2: every agent receives the learner's target role, skills,
     degree and their level with that agent as the envelope's `learner`
     field. Agents read only `action` and `payload`, so the extra top-level
@@ -152,6 +153,8 @@ def _add_learner_context(agent_name: str, envelope: dict, user_id: str) -> None:
     except Exception:
         logger.warning("learner context unavailable for agent=%s", agent_name, exc_info=True)
         return
+    # Set by the gateway from the membership; None for a learner on their own.
+    context["organization_id"] = organization_id
     envelope["learner"] = context
     payload = envelope.get("payload")
     if (
@@ -258,6 +261,20 @@ def _prepare(agent_name: str, body: bytes, envelope, user, content_type: str | N
             logger.warning("assessment payer not found: agent=%s action=%s", agent_name, action_name, exc_info=True)
             payer_id = user_id
 
+    # The learner's college, from their membership (never from the browser):
+    # it caps the college's calls per minute, goes to the agent in the signed
+    # `learner` field, and is recorded on the charge so spend shows per college.
+    # (Imported here: organizations -> readiness -> a2a imports this module.)
+    from app.organizations import service as org_service
+
+    user_org = org_service.organization_of(user_id) if user_id else None
+    if user_org is not None and not rate_limit.allow_org_call(*user_org):
+        raise HTTPException(429, "Your college is using SkillDARA very heavily right now. Please try again in a minute.")
+    charge_org_id = user_org[0] if user_org else None
+    if is_billable and payer_id != user_id:
+        payer_org = org_service.organization_of(payer_id)
+        charge_org_id = payer_org[0] if payer_org else None
+
     if is_billable:
         # Cheap pre-check only -- blocks starting a new request once a
         # balance has already run out. The real, accurate charge for this
@@ -296,12 +313,13 @@ def _prepare(agent_name: str, body: bytes, envelope, user, content_type: str | N
             proctoring_service.apply_assessment(user_id, agent_name, envelope)
         except Exception:
             logger.warning("assessment settings not applied: agent=%s action=%s", agent_name, action_name, exc_info=True)
-        _add_learner_context(agent_name, envelope, user_id)
+        _add_learner_context(agent_name, envelope, user_id, user_org[0] if user_org else None)
         body = json.dumps(envelope).encode("utf-8")
-    return user_id, action_name, payer_id, is_free_action, is_billable, is_multipart, headers, body
+    return user_id, action_name, payer_id, charge_org_id, is_free_action, is_billable, is_multipart, headers, body
 
 
-def _after_call(upstream: httpx.Response, agent_name: str, envelope, user_id, action_name, payer_id, is_free_action: bool, is_billable: bool) -> None:
+def _after_call(upstream: httpx.Response, agent_name: str, envelope, user_id, action_name, payer_id, is_free_action: bool, is_billable: bool,
+                charge_org_id: str | None = None) -> None:
     """Charging and result recording once the agent has answered (database
     work, so in a worker thread like _prepare)."""
     if upstream.status_code >= 400:
@@ -322,7 +340,8 @@ def _after_call(upstream: httpx.Response, agent_name: str, envelope, user_id, ac
         # Real usage when the agent reports it; otherwise the flat fallback
         # rate, so billing still works for agents not yet upgraded.
         auth_service.settle_tokens(payer_id, real_tokens if real_tokens is not None else TOKEN_COST_PER_CALL, agent_name,
-                                   action_name if payer_id == user_id else f"assessment:{action_name or ''}"[:100])
+                                   action_name if payer_id == user_id else f"assessment:{action_name or ''}"[:100],
+                                   organization_id=charge_org_id)
     elif user_id:
         # For actions in FREE_ACTIONS that dynamically report token usage when free quota is exceeded
         header_value = upstream.headers.get("x-tokens-used")
@@ -330,7 +349,7 @@ def _after_call(upstream: httpx.Response, agent_name: str, envelope, user_id, ac
             try:
                 parsed = int(header_value)
                 if parsed > 0:
-                    auth_service.settle_tokens(user_id, parsed, agent_name, action_name or "")
+                    auth_service.settle_tokens(user_id, parsed, agent_name, action_name or "", organization_id=charge_org_id)
             except ValueError:
                 pass
 
@@ -362,7 +381,7 @@ def _report_failure(agent_name: str, action_name, status: int, upstream: httpx.R
 
 async def _forward(agent, agent_name: str, body: bytes, envelope, user, content_type: str | None, accept: str | None) -> Response:
     prepared = await run_in_threadpool(_prepare, agent_name, body, envelope, user, content_type, accept)
-    user_id, action_name, payer_id, is_free_action, is_billable, is_multipart, headers, body = prepared
+    user_id, action_name, payer_id, charge_org_id, is_free_action, is_billable, is_multipart, headers, body = prepared
 
     # Aptitude batch creation and mock-interview question planning/final
     # evaluation can outlast ordinary agent calls. Keep their larger budgets
@@ -416,7 +435,8 @@ async def _forward(agent, agent_name: str, body: bytes, envelope, user, content_
         raise HTTPException(502, f"Registered agent {agent_name!r} could not be reached.") from exc
 
     _report_failure(agent_name, action_name, upstream.status_code, upstream)
-    await run_in_threadpool(_after_call, upstream, agent_name, envelope, user_id, action_name, payer_id, is_free_action, is_billable)
+    await run_in_threadpool(_after_call, upstream, agent_name, envelope, user_id, action_name, payer_id, is_free_action, is_billable,
+                            charge_org_id)
 
     response_headers: dict[str, str] = {}
     if upstream_content_type := upstream.headers.get("content-type"):

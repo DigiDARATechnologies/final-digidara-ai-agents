@@ -45,6 +45,24 @@ limiter = Limiter(
 )
 
 
+# Agent calls per minute for one organization's people together, unless the
+# platform admin set the organization's own number. High on purpose: it only
+# stops one college's burst (an exam hall all starting at once) from taking
+# every agent worker away from the other colleges.
+ORG_CALLS_PER_MINUTE = int(os.environ.get("ORG_CALLS_PER_MINUTE", "1200"))
+
+
+def allow_org_call(org_id: str, calls_per_minute: int = 0) -> bool:
+    """Count one agent call against an organization; False once it has used
+    its calls for this minute. A counter store outage never blocks a call."""
+    limit = calls_per_minute if calls_per_minute > 0 else ORG_CALLS_PER_MINUTE
+    try:
+        return limiter.limiter.hit(parse(f"{limit}/minute"), "org", org_id)
+    except Exception:  # noqa: BLE001 - never turn a Redis outage into failed agent calls
+        logger.warning("organization rate limit unavailable", exc_info=True)
+        return True
+
+
 def allow_account_attempt(scope: str, account: str, limit: str) -> bool:
     """Count one attempt against `account` (an email) and say whether it is
     still within `limit`, e.g. "5/minute".

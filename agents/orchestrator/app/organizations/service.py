@@ -82,6 +82,20 @@ def _membership(session, user_id: str) -> OrganizationMember | None:
     return session.query(OrganizationMember).filter_by(user_id=user_id).first()
 
 
+def organization_of(user_id: str) -> tuple[str, int] | None:
+    """(organization id, its calls-per-minute setting) for a user who belongs
+    to an active organization, else None. The gateway asks this on every
+    agent call, so it is one small indexed query."""
+    session = db.get_session()
+    try:
+        row = (session.query(Organization.id, Organization.calls_per_minute)
+               .join(OrganizationMember, OrganizationMember.organization_id == Organization.id)
+               .filter(OrganizationMember.user_id == user_id, Organization.status == "active").first())
+        return (row[0], int(row[1] or 0)) if row else None
+    finally:
+        session.close()
+
+
 def _count(session, org_id: str) -> int:
     return session.query(OrganizationMember).filter_by(organization_id=org_id).count()
 
@@ -167,7 +181,7 @@ def create_for_platform(name: str, kind: str, admin_name: str, admin_email: str,
 
 
 def set_status(org_id: str, status: str | None, member_limit: int | None = None, coin_amounts: dict | None = None,
-               name: str | None = None, kind: str | None = None) -> dict:
+               name: str | None = None, kind: str | None = None, calls_per_minute: int | None = None) -> dict:
     """Platform admin: suspend or reactivate an organization, rename it,
     change its type, its limit or the coins it gives (from now on; see
     coins.grant_current_members). A None leaves that setting as it is."""
@@ -192,8 +206,10 @@ def set_status(org_id: str, status: str | None, member_limit: int | None = None,
         for field, value in (coin_amounts or {}).items():
             if field in COIN_FIELDS and value is not None:
                 setattr(org, field, coins.clean(value))
+        if calls_per_minute is not None:
+            org.calls_per_minute = max(0, min(int(calls_per_minute), 1_000_000))
         session.commit()
-        return _org_dict(org, _count(session, org.id))
+        return {**_org_dict(org, _count(session, org.id)), "calls_per_minute": org.calls_per_minute or 0}
     finally:
         session.close()
 
@@ -705,6 +721,7 @@ def list_all() -> list[dict]:
                       .filter(OrganizationMember.organization_id == org.id, OrganizationMember.role.in_(ADMIN_ROLES)).all())
             codes = session.query(OrgJoinCode).filter_by(organization_id=org.id, active=True).count()
             result.append({**_org_dict(org, _count(session, org.id)), "active_codes": codes,
+                           "calls_per_minute": org.calls_per_minute or 0,
                            "admins": [{"name": name, "email": email} for name, email in owners]})
         return result
     finally:
