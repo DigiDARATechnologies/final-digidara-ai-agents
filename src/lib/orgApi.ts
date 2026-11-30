@@ -141,6 +141,8 @@ export interface PlatformOrg extends Partial<OrgCoins> {
   status: "active" | "suspended";
   created_at: string | null;
   active_codes: number;
+  /** Agent calls per minute for the whole organization; 0 = the platform default. */
+  calls_per_minute?: number;
   admins: { name: string; email: string }[];
 }
 
@@ -180,7 +182,7 @@ export const updateMemberClass = (orgId: string, memberId: string, fields: Class
 export const fetchPlatformOrgs = () => request<PlatformOrg[]>("/organizations/all");
 export const platformCreateOrg = (body: { name: string; kind: string; admin_name: string; admin_email: string; member_limit: number } & Partial<OrgCoins>) =>
   request<PlatformCreateResult>("/organizations/platform", json("POST", body));
-export const platformUpdateOrg = (orgId: string, body: { status?: "active" | "suspended"; member_limit?: number; name?: string; kind?: string } & Partial<OrgCoins>) =>
+export const platformUpdateOrg = (orgId: string, body: { status?: "active" | "suspended"; member_limit?: number; name?: string; kind?: string; calls_per_minute?: number } & Partial<OrgCoins>) =>
   request<PlatformOrg>(`/organizations/platform/${orgId}`, json("PATCH", body));
 /** Removes the organization and releases its members; their accounts, coins and attempts stay. */
 export const platformDeleteOrg = (orgId: string) =>

@@ -147,6 +147,8 @@ export interface OpenAIPool {
   new_user_tokens: number; usd_per_million_tokens: number; support_email: string; exact_costs: boolean;
   last_alert_at: string | null; new_users_while_short: number;
   entries: { id: string; balance_usd: number; note: string; created_at: string | null }[];
+  /** Tokens charged since the 1st of this month per college; organization_id null = learners on their own. */
+  by_organization?: { organization_id: string | null; name: string; tokens: number; calls: number; usd: number }[];
   emailed?: boolean;
 }
 export interface OpenAIPoolUser {

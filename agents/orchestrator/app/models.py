@@ -216,6 +216,9 @@ class TokenUsageEvent(Base):
     agent_name: Mapped[str] = mapped_column(String(255), default="")
     action: Mapped[str] = mapped_column(String(100), default="")
     tokens: Mapped[int] = mapped_column(Integer)
+    # The college whose member was charged, when they belong to one: what
+    # the platform admin's spend-per-college figures are built from.
+    organization_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, index=True)
 
 
@@ -306,6 +309,10 @@ class Organization(Base):
     admin_coins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     staff_coins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     student_coins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Agent calls per minute for all of this organization's people together,
+    # so one college's exam day cannot slow the others. 0 uses the default
+    # (ORG_CALLS_PER_MINUTE).
+    calls_per_minute: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
 
 

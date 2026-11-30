@@ -39,9 +39,20 @@ test('an organization is edited (name, type, limit, coins) and coins given to it
   fireEvent.click(item.getByRole('button', { name: 'Save and give now' }));
   await waitFor(() => expect(api.platformGiveCoins).toHaveBeenCalledWith('o1'));
   expect(api.platformUpdateOrg).toHaveBeenCalledWith('o1', {
-    name: 'ABC Engineering College', kind: 'college', member_limit: 0, admin_coins: 100, staff_coins: 50, student_coins: 30,
+    name: 'ABC Engineering College', kind: 'college', member_limit: 0, calls_per_minute: 0, admin_coins: 100, staff_coins: 50, student_coins: 30,
   });
   expect(await screen.findByText('60 coins given to 2 people.')).toBeInTheDocument();
+});
+
+test('the platform admin sets an organization\'s agent calls per minute', async () => {
+  api.fetchPlatformOrgs.mockResolvedValue([org]);
+  api.platformUpdateOrg.mockResolvedValue({ ...org, calls_per_minute: 300 });
+  render(<OrganizationsPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  const item = within(screen.getByText('ABC College').closest('li') as HTMLElement);
+  fireEvent.change(item.getByLabelText('Agent calls per minute (whole organization)'), { target: { value: '300' } });
+  fireEvent.click(item.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.platformUpdateOrg).toHaveBeenCalledWith('o1', expect.objectContaining({ calls_per_minute: 300 })));
 });
 
 test('deleting needs the name typed and says how many members were released', async () => {

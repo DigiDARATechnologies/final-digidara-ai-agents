@@ -541,8 +541,12 @@ class OpenAIBalanceIn(BaseModel):
 
 def _pool_view(session, figures: dict) -> dict:
     entries = session.query(OpenAICreditEntry).order_by(OpenAICreditEntry.created_at.desc()).limit(50).all()
+    month_start = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     return {
         **figures, **openai_pool.alert_state(session), "generated_at": datetime.utcnow().isoformat(),
+        # Charged since the 1st of this month (UTC), per college. Charges made
+        # before colleges were recorded on them count as "on their own".
+        "by_organization": openai_pool.spend_by_organization(session, month_start),
         "entries": [{"id": e.id, "balance_usd": round(e.balance_usd, 2), "note": e.note, "created_at": _iso(e.created_at)} for e in entries],
     }
 

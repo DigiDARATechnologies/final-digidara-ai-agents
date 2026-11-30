@@ -20,7 +20,7 @@ const COIN_FIELDS: { key: keyof OrgCoins; label: string }[] = [
   { key: "student_coins", label: "For each student" },
 ];
 
-interface OrgEdit { id: string; name: string; kind: string; member_limit: number; coins: OrgCoins }
+interface OrgEdit { id: string; name: string; kind: string; member_limit: number; calls_per_minute: number; coins: OrgCoins }
 
 function coinsOf(org: PlatformOrg): OrgCoins {
   return { admin_coins: org.admin_coins ?? 0, staff_coins: org.staff_coins ?? 0, student_coins: org.student_coins ?? 0 };
@@ -99,7 +99,7 @@ export default function OrganizationsPanel() {
   }
 
   function startEdit(org: PlatformOrg) {
-    setCoinEdit({ id: org.id, name: org.name, kind: org.kind, member_limit: org.member_limit, coins: coinsOf(org) });
+    setCoinEdit({ id: org.id, name: org.name, kind: org.kind, member_limit: org.member_limit, calls_per_minute: org.calls_per_minute ?? 0, coins: coinsOf(org) });
   }
 
   async function remove(org: PlatformOrg) {
@@ -129,7 +129,8 @@ export default function OrganizationsPanel() {
       return;
     }
     try {
-      await platformUpdateOrg(org.id, { name: coinEdit.name.trim(), kind: coinEdit.kind, member_limit: coinEdit.member_limit, ...coinEdit.coins });
+      await platformUpdateOrg(org.id, { name: coinEdit.name.trim(), kind: coinEdit.kind, member_limit: coinEdit.member_limit,
+        calls_per_minute: coinEdit.calls_per_minute, ...coinEdit.coins });
       if (giveNow) {
         const given = await platformGiveCoins(org.id);
         setToast(given.people ? `${given.coins.toLocaleString()} coins given to ${given.people} ${given.people === 1 ? "person" : "people"}.`
@@ -257,6 +258,10 @@ export default function OrganizationsPanel() {
                       <input type="checkbox" checked={coinEdit.member_limit === 0}
                         onChange={(e) => setCoinEdit({ ...coinEdit, member_limit: e.target.checked ? 0 : Math.max(1000, org.member_count ?? 0) })} />
                       Unlimited members
+                    </label>
+                    <label className="field"><span>Agent calls per minute (whole organization)</span>
+                      <input type="number" min={0} max={1000000} value={coinEdit.calls_per_minute || ""} placeholder="Default"
+                        onChange={(e) => setCoinEdit({ ...coinEdit, calls_per_minute: Math.max(0, Number(e.target.value) || 0) })} />
                     </label>
                     <CoinFields value={coinEdit.coins} onChange={(coins) => setCoinEdit({ ...coinEdit, coins })} />
                     <p className="rd-muted">New coin amounts apply to people who join from now on. "Save and give now" also gives them to everyone

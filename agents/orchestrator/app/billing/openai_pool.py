@@ -241,6 +241,23 @@ def _estimated_spend_since(session, since: datetime) -> tuple[float, int]:
     return tokens / 1_000_000 * usd_per_million_tokens(), tokens
 
 
+def spend_by_organization(session, since: datetime) -> list[dict]:
+    """Tokens charged since `since` per college, with their estimated
+    OpenAI cost, largest first. Learners on their own are one row (id None)."""
+    from app.models import Organization
+
+    rows = (session.query(TokenUsageEvent.organization_id, func.sum(TokenUsageEvent.tokens), func.count(TokenUsageEvent.id))
+            .filter(TokenUsageEvent.created_at >= since).group_by(TokenUsageEvent.organization_id).all())
+    ids = [org_id for org_id, _, _ in rows if org_id]
+    names = dict(session.query(Organization.id, Organization.name).filter(Organization.id.in_(ids)).all()) if ids else {}
+    rate = usd_per_million_tokens()
+    result = [{
+        "organization_id": org_id, "name": names.get(org_id, "Removed organization") if org_id else "Learners on their own",
+        "tokens": int(tokens or 0), "calls": int(calls or 0), "usd": round(int(tokens or 0) / 1_000_000 * rate, 4),
+    } for org_id, tokens, calls in rows]
+    return sorted(result, key=lambda r: -r["tokens"])
+
+
 def latest_entry(session) -> OpenAICreditEntry | None:
     return session.query(OpenAICreditEntry).order_by(OpenAICreditEntry.created_at.desc()).first()
 
