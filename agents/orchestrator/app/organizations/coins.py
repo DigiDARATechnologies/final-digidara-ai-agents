@@ -54,6 +54,12 @@ def grant(org_id: str, user_id: str, role: str) -> int:
     """Gives this person the organization's coins for their role, unless they
     already got them. Returns the coins given (0: none). Never raises: a
     failed grant must not stop someone joining."""
+    if role == "member":
+        # Every way a student joins comes through here: this month's college
+        # coins under the seat licence, if the college has one (never raises).
+        from app.organizations import licences
+
+        licences.grant_month(org_id, user_id)
     field = ROLE_FIELDS.get(role)
     if field is None:
         return 0

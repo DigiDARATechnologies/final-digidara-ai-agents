@@ -126,7 +126,7 @@ async def generate(user, language: str = "en") -> dict:
     current = get(user.id)
     if current and current.get("language") == language and             datetime.utcnow() - datetime.fromisoformat(current["created_at"]) < PLAN_COOLDOWN:
         return current
-    if PLAN_TOKEN_COST and user.token_balance <= 0:
+    if PLAN_TOKEN_COST and user.spendable_tokens <= 0:
         raise NoPoints("Not enough coins. Please top up to continue.")
     readiness = await readiness_service.get(user)
     memories = memory_service.list_for(user.id)

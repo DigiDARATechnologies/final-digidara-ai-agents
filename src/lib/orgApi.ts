@@ -143,6 +143,8 @@ export interface PlatformOrg extends Partial<OrgCoins> {
   active_codes: number;
   /** Agent calls per minute for the whole organization; 0 = the platform default. */
   calls_per_minute?: number;
+  /** The seat licence that applies now ("none": never bought). */
+  licence?: { state: "none" | "active" | "grace" | "expired"; seats: number | null; ends_at: string | null; students: number };
   admins: { name: string; email: string }[];
 }
 
@@ -265,3 +267,41 @@ export async function downloadRosterTemplate(orgId: string): Promise<void> {
 export const fetchJoinRequests = (orgId: string) => request<JoinRequest[]>(`/organizations/${orgId}/requests`);
 export const decideJoinRequest = (orgId: string, requestId: string, approve: boolean) =>
   request<void>(`/organizations/${orgId}/requests/${requestId}`, json("POST", { approve }));
+
+// --- seat licences (orchestrator organizations/licences.py) -----------------
+
+/** One licence a college bought. Amounts are in paise; `total` includes GST. */
+export interface OrgLicence {
+  id: string; seats: number; months: number; coins_per_seat: number;
+  seat_price: number; subtotal: number; gst: number; total: number;
+  status: "pending" | "paid"; paid_online: boolean; payment_id: string | null; reference: string | null;
+  starts_at: string | null; ends_at: string | null; created_at: string | null;
+}
+export interface LicencePrices {
+  /** Paise per seat before GST, keyed by months ("6", "12"). */
+  seat_price: Record<string, number>;
+  coins_per_seat: number; gst_percent: number; min_seats: number; negotiated: boolean;
+}
+/** "none": never bought (no seat limit, no college coins); "grace": ended, still running for a few days. */
+export interface LicenceView {
+  state: "none" | "active" | "grace" | "expired";
+  current: OrgLicence | null; valid_until: string | null; grace_until: string | null;
+  students: number; seats: number | null; prices: LicencePrices; history: OrgLicence[];
+}
+export interface LicenceQuote {
+  seats: number; months: number; seat_price: number; subtotal: number; gst: number; total: number; coins_per_seat: number; currency: string;
+}
+export interface LicenceOrder {
+  key_id: string; order_id: string; amount: number; currency: string; name: string;
+  prefill?: { name: string; email: string; contact: string }; readonly?: { email?: boolean };
+}
+export const fetchLicence = (orgId: string) => request<LicenceView>(`/organizations/${orgId}/licence`);
+export const quoteLicence = (orgId: string, seats: number, months: number) =>
+  request<LicenceQuote>(`/organizations/${orgId}/licence/quote`, json("POST", { seats, months }));
+export const orderLicence = (orgId: string, seats: number, months: number, gstin?: string) =>
+  request<LicenceOrder>(`/organizations/${orgId}/licence/order`, json("POST", gstin ? { seats, months, gstin } : { seats, months }));
+export const fetchPlatformLicence = (orgId: string) => request<LicenceView>(`/organizations/platform/${orgId}/licence`);
+export const platformRecordLicence = (orgId: string, body: { seats: number; months: number; reference: string; seat_price?: number }) =>
+  request<OrgLicence>(`/organizations/platform/${orgId}/licences`, json("POST", body));
+export const platformLicencePrices = (orgId: string, body: { price_6m?: number | null; price_12m?: number | null; coins_per_seat?: number | null }) =>
+  request<LicenceView>(`/organizations/platform/${orgId}/licence-prices`, json("PUT", body));

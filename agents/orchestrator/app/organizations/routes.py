@@ -4,14 +4,14 @@ analytics and each learner's details (insights.py)."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.english_only import require_english
 from app.admin.routes import require_admin
 from app.auth import service as auth_service
 from app.auth.verified import get_verified_user_id
 from app.learner import service as learner_service
-from app.organizations import assistant, classes, coins, insights, roster, service
+from app.organizations import assistant, classes, coins, insights, licences, roster, service
 from app.organizations.service import OrgError
 from app.rate_limit import limiter
 from app.readiness import service as readiness_service
@@ -136,8 +136,76 @@ class AssignStaffIn(BaseModel):
 def _run(fn, *args):
     try:
         return fn(*args)
-    except OrgError as exc:
+    except (OrgError, licences.LicenceError) as exc:
         raise HTTPException(exc.status_code, exc.message) from exc
+
+
+# --- seat licences (organizations/licences.py) ------------------------------
+
+class LicenceQuoteIn(BaseModel):
+    seats: int = Field(ge=1, le=100_000)
+    months: int
+
+
+class LicenceOrderIn(LicenceQuoteIn):
+    gstin: str | None = None
+
+    @field_validator("gstin")
+    @classmethod
+    def _valid_gstin(cls, value):
+        from app.billing.routes import normalize_gstin
+
+        return normalize_gstin(value)
+
+
+class LicenceRecordIn(BaseModel):
+    seats: int = Field(ge=1, le=100_000)
+    months: int
+    reference: str = Field(min_length=2, max_length=120)
+    # Paise per seat before GST; None: the college's price.
+    seat_price: int | None = Field(default=None, ge=0, le=100_000_000)
+
+
+class LicencePricesIn(BaseModel):
+    # Paise per seat before GST; 0 or None: the price list.
+    price_6m: int | None = Field(default=None, ge=0, le=100_000_000)
+    price_12m: int | None = Field(default=None, ge=0, le=100_000_000)
+    coins_per_seat: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+@router.get("/{org_id}/licence")
+def college_licence(org_id: str, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """The college's seat licence, seats used and prices (owner, admins, staff)."""
+    return _run(licences.for_college, user_id, org_id)
+
+
+@router.post("/{org_id}/licence/quote")
+def licence_quote(org_id: str, req: LicenceQuoteIn, user_id: str = Depends(get_verified_user_id)) -> dict:
+    return _run(licences.quote_for_college, user_id, org_id, req.seats, req.months)
+
+
+@router.post("/{org_id}/licence/order", status_code=201)
+@limiter.limit("10/minute")
+def licence_order(org_id: str, req: LicenceOrderIn, request: Request, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """A Razorpay order for seats; confirmed by /billing/verify or the webhook."""
+    return _run(licences.order_for_college, user_id, org_id, req.seats, req.months, req.gstin)
+
+
+@router.get("/platform/{org_id}/licence")
+def platform_licence(org_id: str, _admin: str = Depends(require_admin)) -> dict:
+    return _run(licences.for_platform, org_id)
+
+
+@router.post("/platform/{org_id}/licences", status_code=201)
+def platform_record_licence(org_id: str, req: LicenceRecordIn, admin_id: str = Depends(require_admin)) -> dict:
+    """Platform admin: a licence paid by bank transfer, with its reference."""
+    return _run(licences.record_offline, org_id, req.seats, req.months, req.reference, admin_id, req.seat_price)
+
+
+@router.put("/platform/{org_id}/licence-prices")
+def platform_licence_prices(org_id: str, req: LicencePricesIn, _admin: str = Depends(require_admin)) -> dict:
+    """Platform admin: a negotiated seat price for one college."""
+    return _run(licences.set_prices, org_id, req.price_6m, req.price_12m, req.coins_per_seat)
 
 
 def _filters(department: str | None, year: str | None, section: str | None, code_id: str | None, band: str | None,

@@ -697,7 +697,7 @@ def create_assessment(user_id: str, org_id: str, data: dict) -> dict:
         _admin(session, user_id, org_id)
         creator = session.get(User, user_id)
         # Learners attend for free: their attempts use the creator's coins.
-        if creator is None or (creator.token_balance <= 0 and not creator.is_admin):
+        if creator is None or (creator.spendable_tokens <= 0 and not creator.is_admin):
             raise ProctorError(402, "Not enough coins. Students' attempts at your assessments use your coins; please top up first.")
     finally:
         session.close()

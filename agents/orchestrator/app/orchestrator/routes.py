@@ -39,7 +39,7 @@ OUT_OF_POINTS = "Not enough points. Please top up to continue."
 def _require_points(user_id: str) -> None:
     """Like the gateway: a turn cannot start once the balance has run out."""
     user = auth_service.get_by_id(user_id)
-    if user is not None and user.token_balance <= 0:
+    if user is not None and user.spendable_tokens <= 0:
         raise HTTPException(402, OUT_OF_POINTS)
 
 

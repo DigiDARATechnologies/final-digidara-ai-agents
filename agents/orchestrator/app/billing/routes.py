@@ -104,6 +104,12 @@ def _mark_paid(session, payment: Payment, razorpay_payment_id: str | None) -> bo
 
 
 def _credit_for_payment(payment: Payment) -> None:
+    if payment.plan_id == "org_licence":
+        # A college's seat licence: switched on, no coins to the payer.
+        from app.organizations import licences
+
+        licences.activate_for_payment(payment.id)
+        return
     # Exactly the plan's tokens and points, from the server's own catalog and
     # the amount Razorpay confirmed -- never from anything the browser sent,
     # never scaled. A payment that matches no plan price credits nothing.
@@ -181,9 +187,17 @@ def token_balance(user_id: str = Depends(get_current_user_id)) -> dict:
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This account no longer exists.")
     # Users see points; tokens stay the unit everything is charged in.
+    # `points` is everything the learner can spend; college coins (from their
+    # college's seat licence, spent first, reset monthly) are also shown alone.
+    from app.organizations.coins import TOKENS_PER_COIN
+
+    own = points_for_tokens(max(0, user.token_balance), user.tokens_per_point)
+    college = points_for_tokens(max(0, user.org_token_balance or 0), TOKENS_PER_COIN)
     return {
-        "balance": user.token_balance,
-        "points": points_for_tokens(max(0, user.token_balance), user.tokens_per_point),
+        "balance": user.spendable_tokens,
+        "points": round(own + college, 2),
+        "own_points": own,
+        "college_points": college,
         "tokens_per_point": user.tokens_per_point,
     }
 
@@ -328,8 +342,14 @@ def download_invoice(payment_id: str, user_id: str = Depends(get_current_user_id
         user = auth_service.get_by_id(user_id)
         customer = {"name": getattr(user, "name", ""), "email": getattr(user, "email", ""), "mobile": getattr(user, "mobile", "") or "",
                     "gstin": payment.customer_gstin or ""}
-        pdf = invoice_pdf.build_invoice_pdf(payment=payment, description=payment_label(payment.plan_id), customer=customer,
-                                            gst=gst_breakdown(payment.plan_id, payment.amount))
+        description, gst = payment_label(payment.plan_id), gst_breakdown(payment.plan_id, payment.amount)
+        if payment.plan_id == "org_licence":
+            from app.organizations import licences
+
+            details = licences.invoice_details(session, payment)
+            if details is not None:
+                description, gst = details
+        pdf = invoice_pdf.build_invoice_pdf(payment=payment, description=description, customer=customer, gst=gst)
         filename = f"{invoice_pdf.invoice_number(payment.id, payment.paid_at)}.pdf"
         return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "private, no-store"})
     finally:

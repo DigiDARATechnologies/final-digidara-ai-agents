@@ -27,6 +27,7 @@ from app.organizations.service import (
     _count,
     _membership,
     is_full,
+    no_student_seat,
     _require_admin,
     clean_class_value,
 )
@@ -249,7 +250,7 @@ def is_listed(session, org_id: str, user: User, code: OrgJoinCode | None = None)
 # --- joining -----------------------------------------------------------------
 
 def _add_member(session, org: Organization, user_id: str, shared: bool, fields: dict | None = None, code_id: str | None = None) -> bool:
-    if _membership(session, user_id) is not None or is_full(org, _count(session, org.id)):
+    if _membership(session, user_id) is not None or is_full(org, _count(session, org.id)) or no_student_seat(session, org):
         return False
     session.add(OrganizationMember(organization_id=org.id, user_id=user_id, role="member",
                                    progress_shared_at=datetime.utcnow() if shared else None,
@@ -362,7 +363,7 @@ def _decide(staff_id: str | None, org_id: str, request_id: str, approve: bool) -
             if _membership(session, request.user_id) is not None:
                 session.delete(request)
             elif not _add_member(session, org, request.user_id, shared=True, fields=fields, code_id=request.join_code_id):
-                raise OrgError(409, "This organization has reached its member limit.")
+                raise OrgError(409, "This organization has reached its member limit, or every seat of its licence is taken.")
             else:
                 classes.remember_options(session, org_id, fields)
                 joined = request.user_id

@@ -277,6 +277,8 @@ def payment_label(plan_id: str) -> str:
         return "Coins top-up"
     if plan_id == "org_coins":
         return "Coins from your organization"
+    if plan_id == "org_licence":
+        return "College seat licence"
     if plan_id in PLANS:
         return f"{PLANS[plan_id]['name']} plan"
     if plan_id in LEGACY_PLANS:

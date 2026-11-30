@@ -97,6 +97,17 @@ class User(Base):
     # from before points, and free accounts, use FREE_TOKENS_PER_POINT; each
     # purchase blends in its plan's rate (auth/service.py:credit_tokens).
     tokens_per_point: Mapped[float] = mapped_column(Float, default=FREE_TOKENS_PER_POINT, server_default="3000")
+    # College coins (tokens) from the college's seat licence, spent before
+    # token_balance and reset each month (organizations/licences.py). Kept
+    # apart so leaving the college, or a licence ending, never touches what
+    # the learner bought themselves.
+    org_token_balance: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    @property
+    def spendable_tokens(self) -> int:
+        """What this account can still spend: its own tokens plus college
+        coins. Every "out of coins?" check reads this, not token_balance."""
+        return (self.token_balance or 0) + max(0, self.org_token_balance or 0)
     # DPDP Act 2023 consent record: the timestamp/policy-version pair the
     # user affirmatively agreed to at signup (see app/auth/consent.py). Not
     # nullable in practice for new rows -- signup rejects a missing
@@ -313,7 +324,56 @@ class Organization(Base):
     # so one college's exam day cannot slow the others. 0 uses the default
     # (ORG_CALLS_PER_MINUTE).
     calls_per_minute: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # A negotiated seat-licence price for this college (paise per seat, before
+    # GST) and coins per seat each month; None uses the price list in
+    # organizations/licences.py.
+    licence_price_6m: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    licence_price_12m: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    licence_coins_per_seat: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
+
+
+class OrgLicence(Base):
+    """One seat licence a college bought: seats for a number of months, each
+    seat getting coins every month. Every purchase or renewal is a new row;
+    rows are never deleted. "pending" until its payment is confirmed (online)
+    or recorded by the platform admin (bank transfer)."""
+
+    __tablename__ = "org_licences"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(32), ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    seats: Mapped[int] = mapped_column(Integer)
+    months: Mapped[int] = mapped_column(Integer)
+    coins_per_seat: Mapped[int] = mapped_column(Integer)
+    # Price per seat before GST, the total before GST and the GST, in paise.
+    seat_price: Mapped[int] = mapped_column(Integer)
+    subtotal: Mapped[int] = mapped_column(Integer)
+    gst: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)   # pending, paid
+    payment_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)   # payments.id (online)
+    reference: Mapped[str | None] = mapped_column(String(120), nullable=True)   # bank transfer / invoice no.
+    bought_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
+
+
+class OrgCoinAllowance(Base):
+    """A student's college coins for one month: the record that makes the
+    monthly reset happen once per person per month."""
+
+    __tablename__ = "org_coin_allowances"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(32), index=True)
+    user_id: Mapped[str] = mapped_column(String(32), index=True)
+    period: Mapped[str] = mapped_column(String(7))   # "2026-12"
+    licence_id: Mapped[str] = mapped_column(String(32))
+    tokens: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
+
+    __table_args__ = (UniqueConstraint("user_id", "period", name="uq_org_coin_allowance_month"),)
 
 
 class OrgJoinCode(Base):

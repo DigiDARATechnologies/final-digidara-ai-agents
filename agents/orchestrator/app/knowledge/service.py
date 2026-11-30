@@ -270,7 +270,7 @@ def require_coins(user_id: str) -> None:
     from app.auth import service as auth_service
 
     user = auth_service.get_by_id(user_id)
-    if user is None or (user.token_balance <= 0 and not user.is_admin):
+    if user is None or (user.spendable_tokens <= 0 and not user.is_admin):
         raise KnowledgeError(402, "Not enough coins. Writing questions and reading pictures uses your coins; please top up to continue.")
 
 

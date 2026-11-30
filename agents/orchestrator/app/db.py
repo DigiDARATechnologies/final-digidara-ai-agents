@@ -101,6 +101,12 @@ def init_db() -> None:
                 except Exception as exc:
                     if "1060" not in str(exc):
                         raise
+        if "org_token_balance" not in user_columns:
+            try:
+                connection.execute(text("ALTER TABLE users ADD COLUMN org_token_balance INT NOT NULL DEFAULT 0"))
+            except Exception as exc:
+                if "1060" not in str(exc):
+                    raise
         if "session_version" not in user_columns:
             try:
                 connection.execute(text("ALTER TABLE users ADD COLUMN session_version INT NOT NULL DEFAULT 0"))
@@ -130,6 +136,9 @@ def init_db() -> None:
             ("organizations", org_columns, "staff_coins", "INT NOT NULL DEFAULT 0"),
             ("organizations", org_columns, "student_coins", "INT NOT NULL DEFAULT 0"),
             ("organizations", org_columns, "calls_per_minute", "INT NOT NULL DEFAULT 0"),
+            ("organizations", org_columns, "licence_price_6m", "INT NULL"),
+            ("organizations", org_columns, "licence_price_12m", "INT NULL"),
+            ("organizations", org_columns, "licence_coins_per_seat", "INT NULL"),
             ("organization_members", member_columns, "department", "VARCHAR(120) NULL"),
             ("organization_members", member_columns, "year", "VARCHAR(40) NULL"),
             ("organization_members", member_columns, "section", "VARCHAR(40) NULL"),
