@@ -1,5 +1,5 @@
 import type { User } from "../types";
-import { LIVE_AGENTS } from "../data/agents";
+import { useVisibleAgents } from "../lib/collegeAgents";
 import type { PendingNotification } from "../lib/notifications";
 import AgentIcon from "./AgentIcon";
 
@@ -20,6 +20,7 @@ interface TopbarProps {
 }
 
 export default function Topbar({ title, notifOpen, onToggleMobileMenu, onToggleNotif, dashboardAvailable, dashboardOpen, onToggleDashboard, systemOnline, notifications, onOpenNotification, onDismissNotification }: TopbarProps) {
+  const LIVE_AGENTS = useVisibleAgents();
   return (
     <header className="topbar">
       <button className="icon-btn mobile-only" onClick={onToggleMobileMenu} aria-label="Open menu">

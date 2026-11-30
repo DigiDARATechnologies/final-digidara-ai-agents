@@ -6,10 +6,14 @@ import lightBgLogo from "../assets/skilldara-logo.png";
 import LandingNav from "./LandingNav";
 import AgentIcon from "./AgentIcon";
 import { AGENTS } from "../data/landingAgents";
+import { collegeLogoUrl, type CollegePage } from "../lib/orgApi";
+import { googleViaMainUrl, isCollegeSubdomain } from "../lib/college";
 import "./LoginOverlay.css";
 
 interface LoginOverlayProps {
   onBack?: () => void;
+  /** Signing in on a college's own page: its look, and what joining shares. */
+  college?: CollegePage | null;
   onAuthenticate: (
     mode: "login" | "signup",
     details: { name: string; email: string; mobile: string; password: string; consent: boolean },
@@ -84,7 +88,25 @@ function BrandPanel() {
   );
 }
 
-export default function LoginOverlay({ onAuthenticate, onBack }: LoginOverlayProps) {
+/** A college's page: its logo, name and welcome line, and what joining it shares (joining is consent). */
+function CollegePanel({ college }: { college: CollegePage }) {
+  return (
+    <section className="lg-copy lg-college">
+      <div className="lg-copy-head">
+        {college.has_logo && <img className="lg-college-logo" src={collegeLogoUrl(college.slug)} alt={`${college.name} logo`} />}
+        <h2>{college.name}</h2>
+        <p>{college.welcome_text || "Your college uses SkillDARA to help every student get placement-ready."}</p>
+      </div>
+      <p className="lg-note">
+        Sign in or create your account, then join {college.name}
+        {college.email_join ? " in one click with your college email" : " with the join code your college gave you"}.
+        When you join, {college.name}'s admins and staff see your readiness, levels, activity and chats. You can leave at any time.
+      </p>
+    </section>
+  );
+}
+
+export default function LoginOverlay({ onAuthenticate, onBack, college }: LoginOverlayProps) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -129,11 +151,18 @@ export default function LoginOverlay({ onAuthenticate, onBack }: LoginOverlayPro
   // No consent box needed for Google: a new Google account that has not
   // ticked it is asked for consent on the onboarding screen instead.
   function handleGoogleClick() {
+    // Google returns only to registered addresses, so on a college's own
+    // subdomain sign-in happens on www, which hands the session back.
+    if (college && isCollegeSubdomain()) {
+      window.location.href = googleViaMainUrl(college.slug);
+      return;
+    }
     startGoogleSignIn(consent);
   }
 
   return (
-    <div className="login-overlay lp lp-force-light" id="loginOverlay">
+    <div className="login-overlay lp lp-force-light" id="loginOverlay"
+      style={college?.brand_color ? ({ "--college-color": college.brand_color } as CSSProperties) : undefined}>
       <LandingNav
         logo={lightBgLogo}
         onHome={onBack}
@@ -142,7 +171,7 @@ export default function LoginOverlay({ onAuthenticate, onBack }: LoginOverlayPro
         onSignup={() => switchMode("signup")}
       />
       <div className="lg-main">
-        <BrandPanel />
+        {college ? <CollegePanel college={college} /> : <BrandPanel />}
 
         <div className="lg-form-panel">
           <div className="login-card">

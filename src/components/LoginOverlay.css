@@ -79,3 +79,9 @@
 .login-overlay .forgot-show{ display:flex; align-items:center; gap:8px; font-size:14px; margin:4px 0 12px; cursor:pointer; }
 .login-overlay .forgot-resend{ font-size:13.5px; text-align:center; margin-top:12px; color:#475467; }
 .login-overlay .form-notice{ color:#067647; background:#ecfdf3; border:1px solid #abefc6; border-radius:8px; padding:8px 12px; font-size:14px; margin:8px 0; }
+
+/* A college's own login page (LoginOverlay college prop) */
+.lg-college .lg-copy-head h2 { color: var(--college-color, inherit); }
+.lg-college-logo { max-height: 72px; max-width: 220px; object-fit: contain; margin-bottom: 16px; display: block; }
+.lg-college .lg-note { max-width: 46ch; line-height: 1.5; }
+#loginOverlay[style*="--college-color"] .btn-primary { background: var(--college-color); border-color: var(--college-color); }

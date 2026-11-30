@@ -4,7 +4,7 @@ import { cancelVoiceConversation, continueVoiceConversation, setBossVoiceOpener 
 import VoiceConversation from "./VoiceConversation";
 import { Logo } from "./Logo";
 import AttachMenu from "./AttachMenu";
-import { LIVE_AGENTS } from "../data/agents";
+import { useVisibleAgents } from "../lib/collegeAgents";
 import { TopPerformers } from "./Leaderboard";
 
 
@@ -52,6 +52,7 @@ const agentLabel = (name: string) => name.replace(/ Agent$/, "");
 export default function NewChatLanding({ onSend, onAttachClick, onOpenAgent, userName, onStartVoice, onOpenLeaderboard }: NewChatLandingProps) {
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const LIVE_AGENTS = useVisibleAgents();
   // The microphone opens a spoken conversation with the SkillDARA Assistant;
   // its first question starts the chat, where the conversation carries on.
   const [talking, setTalking] = useState(false);

@@ -1,4 +1,4 @@
-import { LIVE_AGENTS } from "../data/agents";
+import { useVisibleAgents } from "../lib/collegeAgents";
 import AgentCard from "./AgentCard";
 
 interface StoreViewProps {
@@ -10,7 +10,8 @@ interface StoreViewProps {
 }
 
 export default function StoreView({ activeTab, searchTerm, onTabChange, onSearchChange, onOpenAgent }: StoreViewProps) {
-  // Only agents that are live today, and only the categories they actually belong to.
+  // Only agents that are live today (and that the student's college allows), and only their categories.
+  const LIVE_AGENTS = useVisibleAgents();
   const categories = ["All", ...Array.from(new Set(LIVE_AGENTS.flatMap((a) => a.category ?? [])))];
   const term = searchTerm.trim().toLowerCase();
   const searching = term.length > 0;

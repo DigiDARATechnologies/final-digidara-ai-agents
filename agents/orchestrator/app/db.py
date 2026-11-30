@@ -139,6 +139,10 @@ def init_db() -> None:
             ("organizations", org_columns, "licence_price_6m", "INT NULL"),
             ("organizations", org_columns, "licence_price_12m", "INT NULL"),
             ("organizations", org_columns, "licence_coins_per_seat", "INT NULL"),
+            ("organizations", org_columns, "brand_color", "VARCHAR(7) NULL"),
+            ("organizations", org_columns, "welcome_text", "VARCHAR(200) NULL"),
+            ("organizations", org_columns, "email_domains", "JSON NULL"),
+            ("organizations", org_columns, "enabled_agents", "JSON NULL"),
             ("organization_members", member_columns, "department", "VARCHAR(120) NULL"),
             ("organization_members", member_columns, "year", "VARCHAR(40) NULL"),
             ("organization_members", member_columns, "section", "VARCHAR(40) NULL"),
@@ -160,6 +164,13 @@ def init_db() -> None:
                 except Exception as exc:
                     if "1060" not in str(exc):
                         raise
+        if "slug" not in org_columns:
+            try:
+                connection.execute(text("ALTER TABLE organizations ADD COLUMN slug VARCHAR(40) NULL"))
+                connection.execute(text("CREATE UNIQUE INDEX ix_organizations_slug ON organizations (slug)"))
+            except Exception as exc:
+                if "1060" not in str(exc) and "1061" not in str(exc):
+                    raise
         usage_columns = {column["name"] for column in inspect(engine).get_columns("token_usage_events")}
         if "organization_id" not in usage_columns:
             try:

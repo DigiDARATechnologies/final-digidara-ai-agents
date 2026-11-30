@@ -59,9 +59,15 @@ ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 
+# Each college's own address (<slug>.skilldara.com). The site calls the API on
+# its own address, so this only matters when VITE_GATEWAY_API_URL points the
+# browser at another host. Empty turns it off.
+COLLEGE_ORIGIN_REGEX = os.environ.get("COLLEGE_ORIGIN_REGEX", r"https://[a-z0-9-]{3,40}\.skilldara\.com").strip() or None
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=COLLEGE_ORIGIN_REGEX,
     allow_methods=["*"],
     allow_headers=["*"],
 )

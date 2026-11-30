@@ -11,7 +11,7 @@ from app.admin.routes import require_admin
 from app.auth import service as auth_service
 from app.auth.verified import get_verified_user_id
 from app.learner import service as learner_service
-from app.organizations import assistant, classes, coins, insights, licences, roster, service
+from app.organizations import assistant, branding, classes, coins, insights, licences, roster, service
 from app.organizations.service import OrgError
 from app.rate_limit import limiter
 from app.readiness import service as readiness_service
@@ -171,6 +171,61 @@ class LicencePricesIn(BaseModel):
     price_6m: int | None = Field(default=None, ge=0, le=100_000_000)
     price_12m: int | None = Field(default=None, ge=0, le=100_000_000)
     coins_per_seat: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+# --- the college's address, look and ways in (organizations/branding.py) ------
+
+class BrandingIn(BaseModel):
+    """Only the fields sent are changed."""
+    slug: str | None = Field(default=None, max_length=40)
+    brand_color: str | None = Field(default=None, max_length=7)
+    welcome_text: str | None = Field(default=None, max_length=200)
+    # A data URL (JPEG/PNG/WebP, under 200 KB); "" removes the logo.
+    logo: str | None = Field(default=None, max_length=300_000)
+    email_domains: list[str] | None = Field(default=None, max_length=10)
+    enabled_agents: list[str] | None = None
+
+
+class SlugIn(BaseModel):
+    slug: str = Field(min_length=3, max_length=40)
+
+
+@router.get("/public/{slug}")
+def public_college_page(slug: str) -> dict:
+    """Anyone: the college's login page (name, logo, colour, welcome line)."""
+    return _run(branding.public_page, slug)
+
+
+@router.get("/public/{slug}/logo")
+def public_college_logo(slug: str) -> Response:
+    found = branding.public_logo(slug)
+    if found is None:
+        raise HTTPException(404, "No logo.")
+    data, media_type = found
+    return Response(data, media_type=media_type, headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.get("/offer/{slug}")
+def college_offer(slug: str, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """Signed in on a college's page: join with the college email, or a code?"""
+    return _run(branding.offer, user_id, slug)
+
+
+@router.post("/join-by-email")
+@limiter.limit("10/minute")
+def join_by_email(req: SlugIn, request: Request, user_id: str = Depends(get_verified_user_id)) -> dict:
+    return _run(branding.join_by_email, user_id, req.slug)
+
+
+@router.get("/{org_id}/branding")
+def get_branding(org_id: str, user_id: str = Depends(get_verified_user_id)) -> dict:
+    return _run(branding.get, user_id, org_id)
+
+
+@router.put("/{org_id}/branding")
+def update_branding(org_id: str, req: BrandingIn, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """Owner or admin (or the platform admin): address, colour, welcome line, logo, email domains, agents."""
+    return _run(branding.update, user_id, org_id, req.model_dump(exclude_unset=True))
 
 
 @router.get("/{org_id}/licence")

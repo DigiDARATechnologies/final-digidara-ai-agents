@@ -265,15 +265,19 @@ def _prepare(agent_name: str, body: bytes, envelope, user, content_type: str | N
     # it caps the college's calls per minute, goes to the agent in the signed
     # `learner` field, and is recorded on the charge so spend shows per college.
     # (Imported here: organizations -> readiness -> a2a imports this module.)
+    from app.organizations import branding
     from app.organizations import service as org_service
 
     user_org = org_service.organization_of(user_id) if user_id else None
-    if user_org is not None and not rate_limit.allow_org_call(*user_org):
+    if (user_org is not None and user_org.role == "member" and not is_free_action
+            and not branding.agent_allowed(user_org.enabled_agents, agent_name)):
+        raise HTTPException(403, "Your college has not turned this agent on. Ask your college if you need it.")
+    if user_org is not None and not rate_limit.allow_org_call(user_org.id, user_org.calls_per_minute):
         raise HTTPException(429, "Your college is using SkillDARA very heavily right now. Please try again in a minute.")
-    charge_org_id = user_org[0] if user_org else None
+    charge_org_id = user_org.id if user_org else None
     if is_billable and payer_id != user_id:
         payer_org = org_service.organization_of(payer_id)
-        charge_org_id = payer_org[0] if payer_org else None
+        charge_org_id = payer_org.id if payer_org else None
 
     if is_billable:
         # Cheap pre-check only -- blocks starting a new request once a
@@ -313,7 +317,7 @@ def _prepare(agent_name: str, body: bytes, envelope, user, content_type: str | N
             proctoring_service.apply_assessment(user_id, agent_name, envelope)
         except Exception:
             logger.warning("assessment settings not applied: agent=%s action=%s", agent_name, action_name, exc_info=True)
-        _add_learner_context(agent_name, envelope, user_id, user_org[0] if user_org else None)
+        _add_learner_context(agent_name, envelope, user_id, user_org.id if user_org else None)
         body = json.dumps(envelope).encode("utf-8")
     return user_id, action_name, payer_id, charge_org_id, is_free_action, is_billable, is_multipart, headers, body
 

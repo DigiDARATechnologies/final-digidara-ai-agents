@@ -1,4 +1,9 @@
+import hashlib
+import secrets
+from datetime import datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
 
 import logging
 
@@ -224,3 +229,74 @@ def delete_my_account(req: AccountDeleteRequest, user_id: str = Depends(get_curr
     except (job_data.JobDataUnavailable, agent_data.AgentDataUnavailable) as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     service.delete_user(user_id)
+
+
+# --- carrying a sign-in to a college's own subdomain ---------------------------
+# Browsers keep a sign-in per address, and Google returns only to addresses
+# registered in advance, so Google sign-in on <slug>.skilldara.com happens on
+# www; www then asks for a one-time code and sends the browser to the college
+# address, which trades the code for its own session.
+
+HANDOFF_SECONDS = 60
+
+
+class HandoffIn(BaseModel):
+    slug: str = Field(min_length=3, max_length=40)
+
+
+class HandoffRedeemIn(BaseModel):
+    code: str = Field(min_length=20, max_length=128)
+
+
+def _handoff_hash(code: str) -> str:
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+@router.post("/handoff", status_code=201)
+@limiter.limit("20/minute")
+def create_handoff(req: HandoffIn, request: Request, user_id: str = Depends(get_current_user_id)) -> dict:
+    from app.db import get_session
+    from app.models import AuthHandoff, Organization
+
+    slug = req.slug.strip().lower()
+    session = get_session()
+    try:
+        org = session.query(Organization).filter_by(slug=slug, status="active").first()
+        if org is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No college uses this address.")
+        code = secrets.token_urlsafe(32)
+        session.add(AuthHandoff(code_hash=_handoff_hash(code), user_id=user_id, slug=slug,
+                                expires_at=datetime.utcnow() + timedelta(seconds=HANDOFF_SECONDS)))
+        session.commit()
+        return {"code": code, "slug": slug, "expires_in": HANDOFF_SECONDS}
+    finally:
+        session.close()
+
+
+@router.post("/handoff/redeem", response_model=TokenResponse)
+@limiter.limit("20/minute")
+def redeem_handoff(req: HandoffRedeemIn, request: Request) -> TokenResponse:
+    """Once, within a minute: the session the code was made for."""
+    from sqlalchemy import update
+
+    from app.db import get_session
+    from app.models import AuthHandoff
+
+    session = get_session()
+    try:
+        now = datetime.utcnow()
+        code_hash = _handoff_hash(req.code)
+        # A conditional UPDATE: two redeems at once cannot both succeed.
+        claimed = session.execute(update(AuthHandoff).where(
+            AuthHandoff.code_hash == code_hash, AuthHandoff.used_at.is_(None), AuthHandoff.expires_at > now,
+        ).values(used_at=now))
+        session.commit()
+        if claimed.rowcount != 1:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This sign-in link has expired. Please sign in again.")
+        handoff = session.get(AuthHandoff, code_hash)
+        user = service.get_by_id(handoff.user_id)
+    finally:
+        session.close()
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This account no longer exists.")
+    return TokenResponse(access_token=create_access_token(user.id, user.session_version or 0), user=_to_out(user))

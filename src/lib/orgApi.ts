@@ -305,3 +305,28 @@ export const platformRecordLicence = (orgId: string, body: { seats: number; mont
   request<OrgLicence>(`/organizations/platform/${orgId}/licences`, json("POST", body));
 export const platformLicencePrices = (orgId: string, body: { price_6m?: number | null; price_12m?: number | null; coins_per_seat?: number | null }) =>
   request<LicenceView>(`/organizations/platform/${orgId}/licence-prices`, json("PUT", body));
+
+// --- the college's address, look and ways in (organizations/branding.py) ----
+
+/** What a college's login page shows anyone. */
+export interface CollegePage {
+  slug: string; name: string; kind: string; brand_color: string | null; welcome_text: string | null; has_logo: boolean;
+  /** Students with the college's email domain can join in one click. */
+  email_join: boolean;
+}
+/** member: already in it; email: one click with their college email; code: needs a join code; full: no seat left. */
+export interface CollegeOffer { organization_id: string; name: string; slug: string; state: "member" | "other_organization" | "email" | "code" | "full" }
+export interface CollegeSettings {
+  slug: string | null; brand_color: string | null; welcome_text: string | null; email_domains: string[];
+  /** null: every agent. */
+  enabled_agents: string[] | null;
+  all_agents: { id: string; name: string }[];
+  has_logo: boolean;
+}
+export const fetchCollegePage = (slug: string) => request<CollegePage>(`/organizations/public/${encodeURIComponent(slug)}`);
+export const collegeLogoUrl = (slug: string) => `${BASE}/organizations/public/${encodeURIComponent(slug)}/logo`;
+export const fetchCollegeOffer = (slug: string) => request<CollegeOffer>(`/organizations/offer/${encodeURIComponent(slug)}`);
+export const joinCollegeByEmail = (slug: string) => request<unknown>("/organizations/join-by-email", json("POST", { slug }));
+export const fetchCollegeSettings = (orgId: string) => request<CollegeSettings>(`/organizations/${orgId}/branding`);
+export const saveCollegeSettings = (orgId: string, body: Partial<Omit<CollegeSettings, "all_agents" | "has_logo">> & { logo?: string }) =>
+  request<CollegeSettings>(`/organizations/${orgId}/branding`, json("PUT", body));

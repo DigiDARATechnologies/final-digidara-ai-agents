@@ -329,3 +329,9 @@ button.org-bar-row:hover { background: var(--surf-2); }
 .org-licence-quote { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin: 12px 0; padding: 10px 12px;
   border-radius: 8px; background: var(--surface-muted, #f4f6fb); }
 .college-coins { display: block; margin-top: 6px; font-size: 13px; }
+
+/* College page tab (CollegeSettings.tsx) */
+.org-slug-field { display: flex; align-items: center; gap: 6px; }
+.org-slug-field input { flex: 1; }
+.org-logo-preview { max-height: 64px; max-width: 200px; object-fit: contain; display: block; margin: 6px 0; }
+.org-agent-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; margin-bottom: 8px; }

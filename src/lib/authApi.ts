@@ -197,3 +197,17 @@ function postJson(path: string, body: Record<string, unknown>): Promise<Response
     throw new Error(normalizeAuthError(error));
   });
 }
+
+/** www -> a college's own subdomain: a one-time code (valid a minute) for
+ * the signed-in account; the college address trades it for its own session. */
+export async function createHandoff(token: string, slug: string): Promise<{ code: string; slug: string }> {
+  const response = await fetch(`${ORCHESTRATOR_BASE}/auth/handoff`, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ slug }),
+  });
+  return parseAuthResponse<{ code: string; slug: string }>(response);
+}
+
+export async function redeemHandoff(code: string): Promise<TokenResponse> {
+  const response = await postJson("/auth/handoff/redeem", { code });
+  return parseAuthResponse<TokenResponse>(response);
+}

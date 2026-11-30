@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import JoinOrganization from "./org/JoinOrganization";
 import OrgAssistant from "./org/OrgAssistant";
 import LicencePanel from "./org/LicencePanel";
+import CollegeSettings from "./org/CollegeSettings";
 import OrgDashboard from "./org/OrgDashboard";
 import { orgSharingNotice } from "../lib/orgConsent";
 import { fetchMyAccessLog, type AccessEntry } from "../lib/orgApi";
@@ -99,7 +100,9 @@ export default function OrganizationView({ summary, onSummaryChange, onBack, onT
               <OrgAssistant orgId={membership.organization.id} orgName={membership.organization.name} filters={filters} onToast={onToast} />
             ) }, { name: "Licence", render: () => (
               <LicencePanel orgId={membership.organization.id} canBuy={membership.role === "owner" || membership.role === "admin"} onToast={onToast} />
-            ) }]} />
+            ) }, ...(membership.role === "owner" || membership.role === "admin" ? [{ name: "College page", render: () => (
+              <CollegeSettings orgId={membership.organization.id} onToast={onToast} />
+            ) }] : [])]} />
         )}
         {membership && !isAdmin && <MemberCard membership={membership} onMembership={setMembership} onToast={onToast} />}
       </div>

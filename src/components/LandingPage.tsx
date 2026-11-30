@@ -25,7 +25,25 @@ const COLLEGE_FEATURES = [
   { icon: "cap", title: "Class & staff management", text: "Add staff, upload student lists and organize learners by class." },
   { icon: "award", title: "Assessments with proctoring", text: "Run knowledge tests and assessments, and review proctoring reports." },
   { icon: "chat", title: "Reports & leaderboards", text: "Track results, compare cohorts and spot students who need help." },
+  { icon: "award", title: "Seat licence", text: "Buy seats for 6 or 12 months. Every student gets coins each month, and you know your cost up front." },
+  { icon: "building", title: "Your own page", text: "Your logo and colours at yourcollege.skilldara.com. Students with your college email join in one click." },
 ];
+
+/** "Find your college": goes to the college's own sign-in page (/c/<address>). */
+function CollegeSignIn() {
+  const [address, setAddress] = useState("");
+  const slug = address.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\.skilldara\.com\/c\//, "").replace(/\.skilldara\.com.*$/, "").replace(/[^a-z0-9-]/g, "");
+  return (
+    <form className="lp-college-signin" onSubmit={(e) => { e.preventDefault(); if (slug.length >= 3) window.location.href = `/c/${slug}`; }}>
+      <label htmlFor="lp-college-address">Already with us? Go to your college's page</label>
+      <div>
+        <input id="lp-college-address" value={address} placeholder="your college's address, e.g. abc-college"
+          onChange={(e) => setAddress(e.target.value)} />
+        <button type="submit" className="lp-btn lp-btn-outline" disabled={slug.length < 3}>Go</button>
+      </div>
+    </form>
+  );
+}
 
 const PLANS = [
   { name: "Free", price: "₹0", coins: "25 coins on signup", text: "Try the agents and see how SkillDARA works.", cta: "Start free" },
@@ -211,6 +229,7 @@ export default function LandingPage({ onLogin }: LandingPageProps) {
                 Bring SkillDARA to your campus or training institute. Give every learner the agents, and give your staff the tools to measure progress.
               </p>
               <a className="lp-btn lp-btn-primary lp-btn-lg" href={COLLEGE_URL} target="_blank" rel="noopener noreferrer">Talk to us</a>
+              <CollegeSignIn />
             </div>
             <div className="lp-feature-grid">
               {COLLEGE_FEATURES.map((f) => (

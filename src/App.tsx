@@ -44,6 +44,9 @@ import { deleteMyAvatar, fetchLearnerSummary, fetchMyAvatar, fetchReadiness, sav
 import { interpretTurn, type ConductorDecision } from "./lib/conductorApi";
 import { onLearnerContextRefreshed, setLearnerContext } from "./lib/learnerContext";
 import { onSessionSwitched, sessionToken, setSessionToken } from "./lib/session";
+import { setCollegeAgents } from "./lib/collegeAgents";
+import { useCollege } from "./hooks/useCollege";
+import CollegeJoinPrompt from "./components/CollegeJoinPrompt";
 import RatingPrompt from "./components/RatingPrompt";
 import { fetchBillingSummary } from "./lib/billingApi";
 import Sidebar from "./components/Sidebar";
@@ -191,6 +194,11 @@ export default function App() {
   }, [learnerUserId]);
   // Every agent's chat flow reads the learner's goal and levels from here.
   useEffect(() => { setLearnerContext(learnerSummary); }, [learnerSummary]);
+  // Agents the student's college turned off stay out of sight (staff see all).
+  useEffect(() => {
+    const membership = learnerSummary?.membership;
+    setCollegeAgents(membership?.role === "member" ? membership.organization.enabled_agents : null);
+  }, [learnerSummary]);
   // An agent refreshed the learner's levels (e.g. Coding unlocked Hard).
   useEffect(() => onLearnerContextRefreshed(setLearnerSummary), []);
   // Signed-out visitors land on the public home page; "Login" swaps to the
@@ -344,6 +352,19 @@ export default function App() {
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToastShow(false), 2600);
   }, []);
+
+  // A college's own address (<slug>.skilldara.com or /c/<slug>): its login
+  // page, sign-ins handed over from www, and joining it after signing in.
+  const { college, offer: collegeOffer, dismissOffer: dismissCollegeOffer } = useCollege(Boolean(user), (result) => {
+    const newUser = toUser(result.user);
+    setSessionToken(result.access_token);
+    localStorage.setItem("digidara_user", JSON.stringify(newUser));
+    setUser(newUser);
+    setView("chat");
+    setNewChatPending(true);
+    setCurrentChatId(null);
+    showToast(`Welcome, ${newUser.name.split(" ")[0]}!`);
+  }, showToast);
 
   // One account per browser: signing in to another account (or signing out)
   // in another tab switches this tab too. It reloads straight away; until
@@ -2063,6 +2084,8 @@ export default function App() {
         </div>
       );
     }
+    // A college's page goes straight to its own sign-in.
+    if (college) return <LoginOverlay college={college} onAuthenticate={handleAuthenticate} />;
     if (!showLogin) return <LandingPage onLogin={openLogin} />;
     return <LoginOverlay onAuthenticate={handleAuthenticate} onBack={closeLogin} />;
   }
@@ -2622,6 +2645,11 @@ export default function App() {
         <KnowledgeTestView key={knowledgeRun.sessionId} sessionId={knowledgeRun.sessionId} title={knowledgeRun.title} onClose={() => setKnowledgeRun(null)} />
       )}
 
+      {collegeOffer && (
+        <CollegeJoinPrompt offer={collegeOffer} onToast={showToast} onClose={dismissCollegeOffer}
+          onJoined={() => { dismissCollegeOffer(); fetchLearnerSummary().then(setLearnerSummary).catch(() => undefined); }}
+          onUseCode={() => { dismissCollegeOffer(); setView("organization"); }} />
+      )}
       {!user.isAdmin && <TeamMessagesPopup userId={user.id} />}
       <Toast message={toastMsg} show={toastShow} />
       <SaveIndicator status={agentState.status} />
