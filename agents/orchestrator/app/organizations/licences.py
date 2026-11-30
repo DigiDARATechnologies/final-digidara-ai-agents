@@ -262,7 +262,11 @@ def create_order(session, org: Organization, user: User, seats: int, months: int
 
 
 def _start(session, org_id: str, now: datetime) -> datetime:
-    """A new licence starts now, or when the college's last one ends."""
+    """A new licence starts now, or when the college's last one ends. Whole
+    seconds: MySQL DATETIME rounds a fraction up, which would make a licence
+    bought at 12:00:00.7 "not started" until 12:00:01 -- and skip the coins
+    granted the moment it is switched on."""
+    now = now.replace(microsecond=0)
     ends = [lic.ends_at for lic in _paid(session, org_id) if lic.ends_at and lic.ends_at > now]
     return max(ends) if ends else now
 
@@ -306,7 +310,7 @@ def record_offline(org_id: str, seats: int, months: int, reference: str, recorde
             raise LicenceError(400, "Choose 6 or 12 months.")
         price = seat_price if seat_price is not None else prices_for(org)["seat_price"][months]
         subtotal = price * seats
-        start = starts_at or _start(session, org_id, datetime.utcnow())
+        start = (starts_at.replace(microsecond=0) if starts_at else None) or _start(session, org_id, datetime.utcnow())
         licence = OrgLicence(organization_id=org_id, seats=seats, months=months, coins_per_seat=prices_for(org)["coins_per_seat"],
                              seat_price=price, subtotal=subtotal, gst=round(subtotal * GST_RATE_PERCENT / 100), status=PAID,
                              reference=" ".join(reference.split())[:120] or None, bought_by=recorded_by,
