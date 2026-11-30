@@ -314,3 +314,18 @@ button.org-bar-row:hover { background: var(--surf-2); }
 .org-join-card .btn-primary:hover:not(:disabled) { transform: translateY(-1px); }
 .org-join-foot { grid-column: 1 / -1; margin: 0; padding-top: 6px; text-align: center; }
 @media (max-width: 900px) { .org-join { grid-template-columns: 1fr; padding: 28px 20px; gap: 26px; } }
+
+/* Seat licence tab (LicencePanel.tsx) */
+.org-licence { display: grid; gap: 16px; }
+.org-licence-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 0; }
+.org-licence-facts dt { font-size: 12px; color: var(--text-muted, #667085); }
+.org-licence-facts dd { margin: 2px 0 0; font-weight: 600; }
+.org-licence-active { color: #157347; }
+.org-licence-grace { color: #b54708; }
+.org-licence-expired { color: #b42318; }
+.org-licence-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }
+.org-licence-months { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+.org-licence-months legend { font-size: 13px; margin-bottom: 4px; }
+.org-licence-quote { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin: 12px 0; padding: 10px 12px;
+  border-radius: 8px; background: var(--surface-muted, #f4f6fb); }
+.college-coins { display: block; margin-top: 6px; font-size: 13px; }

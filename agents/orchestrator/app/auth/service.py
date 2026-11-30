@@ -256,8 +256,15 @@ def settle_tokens(user_id: str, amount: int, agent_name: str = "", action: str =
 
     session = get_session()
     try:
+        # College coins (org_token_balance) are spent first, the learner's own
+        # after. One UPDATE, so two charges at once cannot both take the same
+        # college coins. token_balance is set first: MySQL applies SET left to
+        # right, so it must still read the college balance from before.
+        from_college = ("CASE WHEN org_token_balance <= 0 THEN 0 WHEN org_token_balance >= :amount THEN :amount "
+                        "ELSE org_token_balance END")
         session.execute(
-            text("UPDATE users SET token_balance = token_balance - :amount WHERE id = :user_id"),
+            text(f"UPDATE users SET token_balance = token_balance - (:amount - {from_college}), "
+                 f"org_token_balance = org_token_balance - {from_college} WHERE id = :user_id"),
             {"amount": amount, "user_id": user_id},
         )
         # Recorded in the same transaction as the charge, so the monthly

@@ -45,7 +45,7 @@ def personas() -> dict:
 async def speak(req: SpeakRequest, request: Request, user_id: str = Depends(get_verified_user_id)) -> Response:
     # Database calls in a worker thread: never block this worker's event loop.
     user = await run_in_threadpool(auth_service.get_by_id, user_id)
-    if VOICE_TOKENS_PER_CHAR and user is not None and user.token_balance <= 0:
+    if VOICE_TOKENS_PER_CHAR and user is not None and user.spendable_tokens <= 0:
         raise HTTPException(402, "Not enough coins. Please top up to continue.")
     try:
         audio, spoken_as, from_cache = await run_in_threadpool(tts.synthesize, req.text, req.language, req.persona, req.pace)
@@ -78,7 +78,7 @@ def ticket(req: TicketRequest, request: Request, user_id: str = Depends(get_veri
     pace = req.pace if req.pace in tts.PACES else "normal"
     if tts.cached(text, spoken_as, tts.DEFAULT_PERSONA, pace) is None:
         user = auth_service.get_by_id(user_id)
-        if VOICE_TOKENS_PER_CHAR and user is not None and user.token_balance <= 0:
+        if VOICE_TOKENS_PER_CHAR and user is not None and user.spendable_tokens <= 0:
             raise HTTPException(402, "Not enough coins. Please top up to continue.")
         if not os.environ.get("OPENAI_API_KEY", "").strip():
             raise HTTPException(503, "Natural voice is not available right now.")

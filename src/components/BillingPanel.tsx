@@ -36,6 +36,7 @@ export default function BillingPanel({ open, user, onToast, focusPlanId = null }
   const [billing, setBilling] = useState<BillingSummary | null>(null);
   const [catalog, setCatalog] = useState<BillingPlans | null>(null);
   const [pointsBalance, setPointsBalance] = useState<number | null>(null);
+  const [collegePoints, setCollegePoints] = useState(0);
   const [busy, setBusy] = useState(false);
   const [invoiceBusy, setInvoiceBusy] = useState<string | null>(null);
   const [pagePlan, setPagePlan] = useState<PlanOffer | null>(null);
@@ -46,10 +47,11 @@ export default function BillingPanel({ open, user, onToast, focusPlanId = null }
   const refresh = useCallback(async () => {
     const [summary, balance] = await Promise.all([
       fetchBillingSummary().catch(() => ({ plan: "free", plan_name: "Free", plan_expires_at: null, payments: [] }) as BillingSummary),
-      fetchTokenBalance().then((result) => result.points).catch(() => null),
+      fetchTokenBalance().catch(() => null),
     ]);
     setBilling(summary);
-    setPointsBalance(balance);
+    setPointsBalance(balance ? balance.points : null);
+    setCollegePoints(balance?.college_points ?? 0);
   }, []);
 
   useEffect(() => {
@@ -136,7 +138,8 @@ export default function BillingPanel({ open, user, onToast, focusPlanId = null }
       </div>
 
       <h3 className="settings-title">Coins Balance</h3>
-      <div className="current-plan"><div><small>Available Coins</small><strong>{pointsBalance === null ? "-" : formatPoints(pointsBalance)}</strong><span>Each agent request uses a few coins. Coins never expire.</span></div></div>
+      <div className="current-plan"><div><small>Available Coins</small><strong>{pointsBalance === null ? "-" : formatPoints(pointsBalance)}</strong><span>Each agent request uses a few coins. Coins never expire.</span>
+        {collegePoints > 0 && <span className="college-coins">Includes {formatPoints(collegePoints)} college coins from your college's licence. They are used first and renew on the 1st of each month.</span>}</div></div>
 
       <h3 className="settings-title">Choose a Plan</h3>
       <p className="billing-account-note">Paying as <b>{user.email}</b>. Coins are added to this account.</p>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import OrgAssistant from "../org/OrgAssistant";
 import OrgDashboard from "../org/OrgDashboard";
+import PlatformLicenceForm from "./PlatformLicenceForm";
 import {
   fetchPlatformOrgs, platformCreateOrg, platformDeleteOrg, platformGiveCoins, platformUpdateOrg, type OrgCoins, type PlatformCreateResult, type PlatformOrg,
 } from "../../lib/orgApi";
@@ -21,6 +22,15 @@ const COIN_FIELDS: { key: keyof OrgCoins; label: string }[] = [
 ];
 
 interface OrgEdit { id: string; name: string; kind: string; member_limit: number; calls_per_minute: number; coins: OrgCoins }
+
+/** "Licence: 120 of 200 seats, until 1 Dec 2027", or "No seat licence". */
+function licenceText(org: PlatformOrg): string {
+  const licence = org.licence;
+  if (!licence || licence.state === "none") return "No seat licence";
+  const until = licence.ends_at ? new Date(licence.ends_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+  const label = licence.state === "active" ? "Licence" : licence.state === "grace" ? "Licence ended (grace)" : "Licence ended";
+  return `${label}: ${licence.students} of ${licence.seats ?? "?"} seats${until ? `, until ${until}` : ""}`;
+}
 
 function coinsOf(org: PlatformOrg): OrgCoins {
   return { admin_coins: org.admin_coins ?? 0, staff_coins: org.staff_coins ?? 0, student_coins: org.student_coins ?? 0 };
@@ -55,6 +65,7 @@ export default function OrganizationsPanel() {
   const [open, setOpen] = useState<PlatformOrg | null>(null);
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState("");
+  const [licenceOrgId, setLicenceOrgId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -229,15 +240,21 @@ export default function OrganizationsPanel() {
                   <b>{org.name}</b>
                   <span>{org.member_count ?? 0} / {org.member_limit ? org.member_limit : "Unlimited"} members · {org.active_codes} active code{org.active_codes === 1 ? "" : "s"}</span>
                   <span className="org-staff-class">Coins: admin {coinsOf(org).admin_coins} · staff {coinsOf(org).staff_coins} · student {coinsOf(org).student_coins}</span>
+                  <span className="org-staff-class">{licenceText(org)}</span>
                   <small>{org.admins.map((a) => a.email).join(", ") || "No admin"}{org.status === "suspended" ? " · suspended" : ""}</small>
                 </div>
                 {coinEdit?.id !== org.id && (
                   <div className="org-actions">
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen(org)}>Open</button>
                     <button type="button" className="link-btn" onClick={() => startEdit(org)}>Edit</button>
+                    <button type="button" className="link-btn" onClick={() => setLicenceOrgId(licenceOrgId === org.id ? null : org.id)}>Licence</button>
                     <button type="button" className="link-btn" onClick={() => void toggle(org)}>{org.status === "active" ? "Suspend" : "Reactivate"}</button>
                     <button type="button" className="link-btn org-delete-link" onClick={() => void remove(org)}>Delete</button>
                   </div>
+                )}
+                {licenceOrgId === org.id && coinEdit?.id !== org.id && (
+                  <PlatformLicenceForm orgId={org.id} orgName={org.name} onToast={setToast}
+                    onDone={() => { setLicenceOrgId(null); void load(); }} />
                 )}
                 {coinEdit?.id === org.id && (
                   <div className="org-staff-edit">

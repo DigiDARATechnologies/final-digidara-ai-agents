@@ -281,9 +281,9 @@ def _prepare(agent_name: str, body: bytes, envelope, user, content_type: str | N
         # specific request happens after the response comes back below.
         if payer_id != user_id:
             payer = auth_service.get_by_id(payer_id)
-            if action_name == "start_interview" and (payer is None or payer.token_balance <= 0):
+            if action_name == "start_interview" and (payer is None or payer.spendable_tokens <= 0):
                 raise HTTPException(402, "This assessment cannot start right now: the organization's coins have run out. Please tell your trainer.")
-        elif user.token_balance <= 0:
+        elif user.spendable_tokens <= 0:
             raise HTTPException(402, "Not enough coins. Please top up to continue.")
 
     headers: dict[str, str] = {}
@@ -296,7 +296,7 @@ def _prepare(agent_name: str, body: bytes, envelope, user, content_type: str | N
         headers["x-digidara-user-id"] = user_id
         headers["x-digidara-is-admin"] = "true" if user and user.is_admin else "false"
         balance_owner = auth_service.get_by_id(payer_id) if payer_id != user_id else user
-        headers["x-digidara-token-balance"] = str(balance_owner.token_balance) if balance_owner else "0"
+        headers["x-digidara-token-balance"] = str(balance_owner.spendable_tokens) if balance_owner else "0"
 
     if isinstance(envelope, dict) and user_id:
         if envelope.get("action") in IDENTITY_ACTIONS:

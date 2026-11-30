@@ -46,7 +46,9 @@ export function loadRazorpay(): Promise<void> {
 }
 
 /** `balance` is in tokens; `points` is the same balance as the learner sees it, at `tokens_per_point`. */
-export const fetchTokenBalance = () => request<{ balance: number; points: number; tokens_per_point: number }>("/billing/token-balance");
+/** `points` is everything the learner can spend: `own_points` they bought plus `college_points` from their college's seat licence (spent first, reset monthly). */
+export interface TokenBalance { balance: number; points: number; own_points?: number; college_points?: number; tokens_per_point: number }
+export const fetchTokenBalance = () => request<TokenBalance>("/billing/token-balance");
 export interface MonthlyUsage {
   month_start: string; tokens_used: number; requests: number; balance: number; limit: number;
   points_used: number; points_balance: number; points_limit: number; tokens_per_point: number;

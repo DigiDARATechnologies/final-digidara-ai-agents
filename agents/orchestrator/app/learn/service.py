@@ -140,7 +140,7 @@ def access_for(user_id: str) -> dict:
         bought = session.query(Payment.id).filter(Payment.user_id == user_id, Payment.status == "paid", Payment.amount > 0).first()
         if bought is None:
             return {"unlocked": False, "reason": "no_purchase"}
-        if (user.token_balance or 0) <= 0:
+        if user.spendable_tokens <= 0:
             return {"unlocked": False, "reason": "no_coins"}
         return {"unlocked": True, "reason": "coins"}
     finally:

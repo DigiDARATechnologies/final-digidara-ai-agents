@@ -86,6 +86,12 @@ def run(lines, label: str) -> None:
         openai_pool.check_and_alert()
     except Exception as exc:  # noqa: BLE001 - the rest of the cycle still runs
         print(f"OpenAI credit check failed: {type(exc).__name__}", file=sys.stderr)
+    # Colleges' seat licences: monthly coins, renewal reminders, endings.
+    try:
+        from app.organizations import licences
+        licences.run_due()
+    except Exception as exc:  # noqa: BLE001 - the rest of the cycle still runs
+        print(f"Licence run failed: {type(exc).__name__}", file=sys.stderr)
     if label == "production":
         service.send_daily_report(label)
         service.send_jobs_report(label)

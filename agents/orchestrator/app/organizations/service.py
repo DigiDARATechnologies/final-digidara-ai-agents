@@ -108,6 +108,17 @@ def is_full(org: Organization, member_count: int) -> bool:
     return bool(org.member_limit) and member_count >= org.member_limit
 
 
+def no_student_seat(session, org: Organization) -> bool:
+    """Every seat of the college's licence is taken (no licence: never)."""
+    from app.organizations import licences
+
+    left = licences.seats_left(session, org)
+    return left is not None and left <= 0
+
+
+SEATS_FULL = "Every seat of this college's licence is taken. Please ask your college to add seats."
+
+
 def _limit(value, default: int) -> int:
     """A member limit from the form: 0 (unlimited) or 1..100000."""
     try:
@@ -228,6 +239,9 @@ def delete_for_platform(org_id: str) -> dict:
         org = session.get(Organization, org_id)
         if org is None or org.status == DELETED:
             raise OrgError(404, "No such organization.")
+        from app.organizations import licences
+
+        licences.clear_organization(session, org_id)
         released = session.query(OrganizationMember).filter_by(organization_id=org_id).delete()
         session.query(OrgJoinRequest).filter_by(organization_id=org_id).delete()
         session.query(OrgJoinCode).filter_by(organization_id=org_id).update({"active": False})
@@ -276,6 +290,8 @@ def join(user_id: str, join_code: str, share_progress: bool = True, department: 
         org, entry = find_code(session, code)
         if is_full(org, _count(session, org.id)):
             raise OrgError(409, "This organization has reached its member limit.")
+        if no_student_seat(session, org):
+            raise OrgError(409, SEATS_FULL)
         chosen = {
             "department": entry.department if entry and entry.department else clean_class_value(department, 120),
             "year": entry.year if entry and entry.year else clean_class_value(year, 40),
@@ -328,6 +344,9 @@ def leave(user_id: str) -> None:
         session.commit()
     finally:
         session.close()
+    from app.organizations import licences
+
+    licences.clear(user_id)
 
 
 def _require_admin(session, user_id: str, org_id: str, managers_only: bool = False) -> OrganizationMember:
@@ -415,6 +434,11 @@ def add_members(admin_id: str, org_id: str, rows: list[dict]) -> list[dict]:
         _require_admin(session, admin_id, org_id, managers_only=True)
         org = session.get(Organization, org_id)
         room = UNLIMITED_ROOM if not org.member_limit else org.member_limit - _count(session, org_id)
+        from app.organizations import licences
+
+        seats = licences.seats_left(session, org)
+        if seats is not None:
+            room = min(room, seats)
         for row in rows:
             email = str(row.get("email") or "").strip().lower()
             name = " ".join(str(row.get("name") or "").split())[:255] or email.split("@")[0]
@@ -677,10 +701,14 @@ def remove_member(admin_id: str, org_id: str, member_id: str) -> None:
         member = _member_in_org(session, org_id, member_id)
         if member.role == "owner":
             raise OrgError(409, "Change this owner's role before removing them.")
+        removed_user_id = member.user_id
         session.delete(member)
         session.commit()
     finally:
         session.close()
+    from app.organizations import licences
+
+    licences.clear(removed_user_id)
 
 
 def shared_member_user_id(admin_id: str, org_id: str, member_id: str) -> str:
@@ -713,6 +741,8 @@ def rotate_join_code(admin_id: str, org_id: str) -> dict:
 
 def list_all() -> list[dict]:
     """Every organization with its owners, for the platform admin."""
+    from app.organizations import licences
+
     session = db.get_session()
     try:
         result = []
@@ -720,8 +750,12 @@ def list_all() -> list[dict]:
             owners = (session.query(User.name, User.email).join(OrganizationMember, OrganizationMember.user_id == User.id)
                       .filter(OrganizationMember.organization_id == org.id, OrganizationMember.role.in_(ADMIN_ROLES)).all())
             codes = session.query(OrgJoinCode).filter_by(organization_id=org.id, active=True).count()
+            licence, state = licences.current(session, org.id)
             result.append({**_org_dict(org, _count(session, org.id)), "active_codes": codes,
                            "calls_per_minute": org.calls_per_minute or 0,
+                           "licence": {"state": state, "seats": licence.seats if licence else None,
+                                       "ends_at": licence.ends_at.isoformat() if licence and licence.ends_at else None,
+                                       "students": licences.students(session, org.id)},
                            "admins": [{"name": name, "email": email} for name, email in owners]})
         return result
     finally:
