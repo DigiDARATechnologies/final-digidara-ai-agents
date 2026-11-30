@@ -128,8 +128,12 @@ jobs:
           touch agents/codeforge_agent/judge0/judge0.conf
       - run: docker compose config --quiet
 
+  # Turned off 2026-11-30: the staging server was lost. The checks above still
+  # run on every push to phase2. To deploy to a new staging server, set the
+  # STAGING_DEPLOY_* secrets for it and delete the `if: false` line below.
   deploy-staging:
     name: Deploy to staging
+    if: false
     needs: [frontend, python, orchestrator, agents, compose]
     runs-on: ubuntu-latest
     environment:
