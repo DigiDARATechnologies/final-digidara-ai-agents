@@ -143,6 +143,8 @@ export interface PlatformOrg extends Partial<OrgCoins> {
   active_codes: number;
   /** Agent calls per minute for the whole organization; 0 = the platform default. */
   calls_per_minute?: number;
+  /** The university this college is under. */
+  parent_id?: string | null;
   /** The seat licence that applies now ("none": never bought). */
   licence?: { state: "none" | "active" | "grace" | "expired"; seats: number | null; ends_at: string | null; students: number };
   admins: { name: string; email: string }[];
@@ -184,7 +186,7 @@ export const updateMemberClass = (orgId: string, memberId: string, fields: Class
 export const fetchPlatformOrgs = () => request<PlatformOrg[]>("/organizations/all");
 export const platformCreateOrg = (body: { name: string; kind: string; admin_name: string; admin_email: string; member_limit: number } & Partial<OrgCoins>) =>
   request<PlatformCreateResult>("/organizations/platform", json("POST", body));
-export const platformUpdateOrg = (orgId: string, body: { status?: "active" | "suspended"; member_limit?: number; name?: string; kind?: string; calls_per_minute?: number } & Partial<OrgCoins>) =>
+export const platformUpdateOrg = (orgId: string, body: { status?: "active" | "suspended"; member_limit?: number; name?: string; kind?: string; calls_per_minute?: number; parent_id?: string } & Partial<OrgCoins>) =>
   request<PlatformOrg>(`/organizations/platform/${orgId}`, json("PATCH", body));
 /** Removes the organization and releases its members; their accounts, coins and attempts stay. */
 export const platformDeleteOrg = (orgId: string) =>
@@ -330,3 +332,47 @@ export const joinCollegeByEmail = (slug: string) => request<unknown>("/organizat
 export const fetchCollegeSettings = (orgId: string) => request<CollegeSettings>(`/organizations/${orgId}/branding`);
 export const saveCollegeSettings = (orgId: string, body: Partial<Omit<CollegeSettings, "all_agents" | "has_logo">> & { logo?: string }) =>
   request<CollegeSettings>(`/organizations/${orgId}/branding`, json("PUT", body));
+
+// --- reports, university view, export (organizations/reports.py) -----------
+
+export interface ReportGroup { name: string; learners: number; average_readiness: number | null; bands: Record<string, number> }
+export interface CollegeReport {
+  organization: { id: string; name: string; kind: string };
+  generated_at: string;
+  totals: { learners: number; sharing: number; signed_in: number; active_7d: number; inactive_14d: number; average_readiness: number | null };
+  bands: Record<string, number>; band_labels: Record<string, string>;
+  by_department: ReportGroup[]; by_year: ReportGroup[];
+  weakest_areas: { agent: string; label: string; learners: number; average: number }[];
+  top_gaps: { gap: string; learners: number }[];
+  usage_month: { since: string; calls: number; coins: number; by_agent: { agent: string; label: string; calls: number; coins: number }[] };
+  licence: { state: "none" | "active" | "grace" | "expired"; seats: number | null; students: number; valid_until: string | null };
+}
+/** A university's colleges, in totals only (no student names). */
+export interface UniversityColleges {
+  organization: { id: string; name: string };
+  colleges: {
+    id: string; name: string; status: string; totals: CollegeReport["totals"]; bands: Record<string, number>;
+    weakest_areas: CollegeReport["weakest_areas"]; usage_month: { calls: number; coins: number }; licence: CollegeReport["licence"];
+  }[];
+  band_labels: Record<string, string>;
+}
+export const fetchCollegeReport = (orgId: string) => request<CollegeReport>(`/organizations/${orgId}/report`);
+export const fetchUniversityColleges = (orgId: string) => request<UniversityColleges>(`/organizations/${orgId}/colleges`);
+
+/** Saves a file the server sends (the PDF report or the data export); returns its name. */
+async function download(path: string, fallback: string): Promise<string> {
+  const response = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${sessionToken() || ""}` } });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(typeof body.detail === "string" ? body.detail : "Could not download the file.");
+  }
+  const filename = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "")?.[1] || fallback;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url; link.download = filename;
+  document.body.appendChild(link); link.click(); link.remove();
+  URL.revokeObjectURL(url);
+  return filename;
+}
+export const downloadCollegeReport = (orgId: string) => download(`/organizations/${orgId}/report.pdf`, "skilldara-report.pdf");
+export const downloadCollegeExport = (orgId: string) => download(`/organizations/${orgId}/export`, "skilldara-export.zip");

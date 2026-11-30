@@ -3,6 +3,7 @@ import JoinOrganization from "./org/JoinOrganization";
 import OrgAssistant from "./org/OrgAssistant";
 import LicencePanel from "./org/LicencePanel";
 import CollegeSettings from "./org/CollegeSettings";
+import ReportsPanel, { UniversityPanel } from "./org/ReportsPanel";
 import OrgDashboard from "./org/OrgDashboard";
 import { orgSharingNotice } from "../lib/orgConsent";
 import { fetchMyAccessLog, type AccessEntry } from "../lib/orgApi";
@@ -100,9 +101,12 @@ export default function OrganizationView({ summary, onSummaryChange, onBack, onT
               <OrgAssistant orgId={membership.organization.id} orgName={membership.organization.name} filters={filters} onToast={onToast} />
             ) }, { name: "Licence", render: () => (
               <LicencePanel orgId={membership.organization.id} canBuy={membership.role === "owner" || membership.role === "admin"} onToast={onToast} />
+            ) }, { name: "Reports", render: () => (
+              <ReportsPanel orgId={membership.organization.id} canExport={membership.role === "owner" || membership.role === "admin"} onToast={onToast} />
             ) }, ...(membership.role === "owner" || membership.role === "admin" ? [{ name: "College page", render: () => (
               <CollegeSettings orgId={membership.organization.id} onToast={onToast} />
-            ) }] : [])]} />
+            ) }] : []), ...(membership.organization.kind === "university" && (membership.role === "owner" || membership.role === "admin")
+              ? [{ name: "Colleges", render: () => <UniversityPanel orgId={membership.organization.id} /> }] : [])]} />
         )}
         {membership && !isAdmin && <MemberCard membership={membership} onMembership={setMembership} onToast={onToast} />}
       </div>

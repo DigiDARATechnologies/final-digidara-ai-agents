@@ -11,7 +11,7 @@ from app.admin.routes import require_admin
 from app.auth import service as auth_service
 from app.auth.verified import get_verified_user_id
 from app.learner import service as learner_service
-from app.organizations import assistant, branding, classes, coins, insights, licences, roster, service
+from app.organizations import assistant, branding, classes, coins, insights, licences, reports, roster, service
 from app.organizations.service import OrgError
 from app.rate_limit import limiter
 from app.readiness import service as readiness_service
@@ -46,6 +46,8 @@ class PlatformUpdateIn(BaseModel):
     student_coins: int | None = Field(default=None, ge=0, le=1_000_000)
     # Agent calls per minute for the whole organization; 0: the default.
     calls_per_minute: int | None = Field(default=None, ge=0, le=1_000_000)
+    # The university this college is under; "" takes it out.
+    parent_id: str | None = Field(default=None, max_length=32)
 
 
 _COIN_FIELDS = {"admin_coins", "staff_coins", "student_coins"}
@@ -228,6 +230,36 @@ def update_branding(org_id: str, req: BrandingIn, user_id: str = Depends(get_ver
     return _run(branding.update, user_id, org_id, req.model_dump(exclude_unset=True))
 
 
+# --- reports, university view, export (organizations/reports.py) -------------
+
+@router.get("/{org_id}/report")
+def college_report(org_id: str, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """The management report: readiness by department and year, needs, use, licence."""
+    return _run(reports.report, user_id, org_id)
+
+
+@router.get("/{org_id}/report.pdf")
+def college_report_pdf(org_id: str, user_id: str = Depends(get_verified_user_id)) -> Response:
+    data, filename = _run(reports.report_pdf, user_id, org_id)
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "private, no-store"})
+
+
+@router.get("/{org_id}/colleges")
+def university_colleges(org_id: str, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """A university's colleges, in totals only (its owner or admins)."""
+    return _run(reports.colleges, user_id, org_id)
+
+
+@router.get("/{org_id}/export")
+@limiter.limit("5/hour")
+def college_export(org_id: str, request: Request, user_id: str = Depends(get_verified_user_id)) -> Response:
+    """Everything the college holds, as a zip (owner or admins); written to the access log."""
+    data, filename = _run(reports.export_zip, user_id, org_id)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "private, no-store"})
+
+
 @router.get("/{org_id}/licence")
 def college_licence(org_id: str, user_id: str = Depends(get_verified_user_id)) -> dict:
     """The college's seat licence, seats used and prices (owner, admins, staff)."""
@@ -286,7 +318,7 @@ def platform_create_organization(req: PlatformCreateIn, admin_id: str = Depends(
 @router.patch("/platform/{org_id}")
 def platform_update_organization(org_id: str, req: PlatformUpdateIn, _admin: str = Depends(require_admin)) -> dict:
     return _run(service.set_status, org_id, req.status, req.member_limit, req.model_dump(include=_COIN_FIELDS),
-                req.name, req.kind, req.calls_per_minute)
+                req.name, req.kind, req.calls_per_minute, req.parent_id)
 
 
 @router.delete("/platform/{org_id}")
