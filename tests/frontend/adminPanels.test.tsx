@@ -5,6 +5,7 @@ const mockConversation = jest.fn();
 const mockPayments = jest.fn();
 const mockAgents = jest.fn();
 const mockDownload = jest.fn();
+const mockDeleteUser = jest.fn();
 jest.mock('../../src/lib/adminApi', () => ({
   fetchOverview: (...a: unknown[]) => mockOverview(...a),
   fetchUsers: (...a: unknown[]) => mockUsers(...a),
@@ -13,6 +14,7 @@ jest.mock('../../src/lib/adminApi', () => ({
   fetchPayments: (...a: unknown[]) => mockPayments(...a),
   fetchAgents: (...a: unknown[]) => mockAgents(...a),
   downloadPaymentsCsv: (...a: unknown[]) => mockDownload(...a),
+  deleteUser: (...a: unknown[]) => mockDeleteUser(...a),
 }));
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -37,7 +39,7 @@ const overview = {
   recent_payments: [{ id: 'p1', email: 'asha@x.io', label: 'Basic plan', amount: 499, status: 'paid', created_at: '2026-09-25T08:00:00' }],
 };
 
-beforeEach(() => { [mockOverview, mockUsers, mockUserDetail, mockConversation, mockPayments, mockAgents].forEach((m) => m.mockReset()); });
+beforeEach(() => { [mockOverview, mockUsers, mockUserDetail, mockConversation, mockPayments, mockAgents, mockDeleteUser].forEach((m) => m.mockReset()); });
 
 test('the dashboard shows money, users, points, agents online and usage per agent', async () => {
   mockOverview.mockResolvedValue(overview);
@@ -95,6 +97,33 @@ test('users: search, open a user, see their payments and progress, and read a co
 
   fireEvent.click(screen.getByRole('button', { name: /All users/ }));
   expect(await screen.findByLabelText('Search users')).toBeInTheDocument();
+});
+
+test('users: the admin deletes a user only after typing their email', async () => {
+  mockUsers.mockResolvedValue({ total: 1, page: 1, limit: 25, users: [userRow] });
+  mockUserDetail.mockResolvedValue(detail);
+  mockDeleteUser.mockResolvedValue(undefined);
+  const prompt = jest.spyOn(window, 'prompt');
+  render(<UsersPanel />);
+  fireEvent.click(await screen.findByText('Asha Rao'));
+  prompt.mockReturnValueOnce('someone@else.io');
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete user' }));
+  expect(await screen.findByText(/didn't match, so nothing was deleted/)).toBeInTheDocument();
+  expect(mockDeleteUser).not.toHaveBeenCalled();
+  prompt.mockReturnValueOnce(' asha@x.io ');
+  fireEvent.click(screen.getByRole('button', { name: 'Delete user' }));
+  await waitFor(() => expect(mockDeleteUser).toHaveBeenCalledWith('asha', 'asha@x.io'));
+  expect(await screen.findByText('asha@x.io was deleted.')).toBeInTheDocument();
+  prompt.mockRestore();
+});
+
+test('users: platform admins have no delete button', async () => {
+  mockUsers.mockResolvedValue({ total: 1, page: 1, limit: 25, users: [userRow] });
+  mockUserDetail.mockResolvedValue({ ...detail, user: { ...detail.user, is_admin: true } });
+  render(<UsersPanel />);
+  fireEvent.click(await screen.findByText('Asha Rao'));
+  expect(await screen.findByText('Paid so far')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Delete user' })).not.toBeInTheDocument();
 });
 
 test('users: paging asks the server for the next page', async () => {

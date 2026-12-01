@@ -292,6 +292,52 @@ def user_detail(user_id: str, _admin: str = Depends(require_admin)) -> dict:
         session.close()
 
 
+class AdminDeleteUserIn(BaseModel):
+    # The account's email, typed again by the admin: a confirmation that the
+    # right account is being erased (a mis-click cannot delete anyone).
+    confirm_email: str = Field(min_length=3, max_length=255)
+
+
+@router.delete("/users/{user_id}", status_code=204)
+def delete_user_account(user_id: str, req: AdminDeleteUserIn, admin_id: str = Depends(require_admin)) -> Response:
+    """Platform admin: erase an account exactly as its owner's own "delete my
+    account" does (DPDP right to erasure): every agent's data, job data,
+    chats, saved progress and the account. Payment rows stay (tax and
+    accounting law), as for a self-deletion. Not for the admin's own account,
+    another platform admin, or a college's only owner."""
+    from app import agent_data, job_data
+    from app.auth import service as auth_service
+    from app.models import OrganizationMember
+
+    session = get_session()
+    try:
+        user = session.get(User, user_id)
+        if user is None:
+            raise HTTPException(404, "User not found.")
+        if user_id == admin_id:
+            raise HTTPException(400, "You cannot delete your own account here.")
+        if user.is_admin:
+            raise HTTPException(400, "Platform admin accounts cannot be deleted here.")
+        if (req.confirm_email or "").strip().lower() != (user.email or "").strip().lower():
+            raise HTTPException(400, "The email typed does not match this account, so nothing was deleted.")
+        member = session.query(OrganizationMember).filter_by(user_id=user_id).first()
+        if member is not None and member.role == "owner":
+            owners = session.query(OrganizationMember).filter_by(organization_id=member.organization_id, role="owner").count()
+            if owners <= 1:
+                raise HTTPException(409, "This user is the only owner of their organization. Make someone else an owner first.")
+        email = user.email
+    finally:
+        session.close()
+    try:
+        agent_data.delete_user_data(user_id, email)
+        job_data.delete_user_data(user_id)
+    except (job_data.JobDataUnavailable, agent_data.AgentDataUnavailable) as exc:
+        raise HTTPException(503, f"{exc} The account was not deleted; try again in a minute.") from exc
+    auth_service.delete_user(user_id)
+    logger.warning("platform admin %s deleted user account %s", admin_id, user_id)
+    return Response(status_code=204)
+
+
 @router.get("/users/{user_id}/conversations/{conversation_id}")
 def conversation_messages(user_id: str, conversation_id: str, admin_id: str = Depends(require_admin)) -> dict:
     session = get_session()

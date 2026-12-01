@@ -267,3 +267,65 @@ def test_a_users_page_shows_every_coin_spent_even_without_chats(api, seeded, dat
     assert [(u["agent_name"], u["tokens"]) for u in body["usage"]] == [("voice", 2000), ("boss", 2000), ("voice", 4000)]
     assert body["usage_by_agent"][0]["agent_name"] == "voice" and body["usage_by_agent"][0]["uses"] == 2
     assert body["usage_by_agent"][0]["tokens"] == 6000 and body["usage_by_agent"][0]["points"] > 0
+
+
+# --- deleting a user (platform admin) ------------------------------------------
+
+@pytest.fixture
+def agents_erased(monkeypatch):
+    """Every agent and the job service answer delete_user_data; records who was erased."""
+    from app import agent_data, job_data
+
+    calls = []
+    monkeypatch.setattr(agent_data, "delete_user_data", lambda user_id, email: calls.append(("agents", user_id, email)))
+    monkeypatch.setattr(job_data, "delete_user_data", lambda user_id: calls.append(("jobs", user_id)))
+    return calls
+
+
+def test_the_admin_deletes_a_user_after_typing_their_email(api, seeded, database, agents_erased, caplog):
+    wrong = api.request("DELETE", "/platform-admin/users/asha", headers=bearer("boss"), json={"confirm_email": "ravi@x.io"})
+    assert wrong.status_code == 400 and "does not match" in wrong.json()["detail"]
+    assert agents_erased == []
+    done = api.request("DELETE", "/platform-admin/users/asha", headers=bearer("boss"), json={"confirm_email": " ASHA@x.io "})
+    assert done.status_code == 204
+    assert agents_erased == [("agents", "asha", "asha@x.io"), ("jobs", "asha")]
+    with database() as s:
+        assert s.get(User, "asha") is None
+        assert s.query(Conversation).filter_by(user_id="asha").count() == 0
+        # Payment records stay (tax law), as for a self-deletion.
+        assert s.get(Payment, "p1") is not None
+    assert "deleted user account asha" in caplog.text
+    assert api.get("/platform-admin/users/asha", headers=bearer("boss")).status_code == 404
+
+
+def test_admins_cannot_be_deleted_and_only_admins_can_delete(api, seeded, agents_erased):
+    assert api.request("DELETE", "/platform-admin/users/boss", headers=bearer("boss"), json={"confirm_email": "boss@x.io"}).status_code == 400
+    assert api.request("DELETE", "/platform-admin/users/ravi", headers=bearer("asha"), json={"confirm_email": "ravi@x.io"}).status_code == 403
+    assert api.request("DELETE", "/platform-admin/users/nobody", headers=bearer("boss"), json={"confirm_email": "x@x.io"}).status_code == 404
+    assert agents_erased == []
+
+
+def test_a_colleges_only_owner_is_not_deleted(api, seeded, database, agents_erased):
+    from app.models import Organization, OrganizationMember
+
+    with database() as s:
+        s.add(Organization(id="o1", name="ABC College", join_code="ABCD1234"))
+        s.flush()
+        s.add(OrganizationMember(organization_id="o1", user_id="asha", role="owner"))
+        s.commit()
+    refused = api.request("DELETE", "/platform-admin/users/asha", headers=bearer("boss"), json={"confirm_email": "asha@x.io"})
+    assert refused.status_code == 409 and "only owner" in refused.json()["detail"]
+    assert agents_erased == []
+
+
+def test_nothing_is_deleted_when_an_agent_cannot_be_reached(api, seeded, database, monkeypatch):
+    from app import agent_data
+
+    def unavailable(user_id, email):
+        raise agent_data.AgentDataUnavailable("The aptitude agent did not answer.")
+
+    monkeypatch.setattr(agent_data, "delete_user_data", unavailable)
+    response = api.request("DELETE", "/platform-admin/users/asha", headers=bearer("boss"), json={"confirm_email": "asha@x.io"})
+    assert response.status_code == 503 and "was not deleted" in response.json()["detail"]
+    with database() as s:
+        assert s.get(User, "asha") is not None

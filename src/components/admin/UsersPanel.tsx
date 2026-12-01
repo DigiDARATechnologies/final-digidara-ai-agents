@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fetchConversation, fetchUserDetail, fetchUsers } from "../../lib/adminApi";
+import { deleteUser, fetchConversation, fetchUserDetail, fetchUsers } from "../../lib/adminApi";
 import { agentLabel, formatDate, formatMoney, formatNumber, PAYMENT_BADGE } from "./adminFormat";
 import { formatPoints } from "../../lib/points";
 import { useLoad } from "./useLoad";
@@ -36,9 +36,32 @@ function Conversation({ userId, conversationId, onClose }: { userId: string; con
   );
 }
 
-function UserDetail({ userId, onBack }: { userId: string; onBack: () => void }) {
+function UserDetail({ userId, onBack, onDeleted }: { userId: string; onBack: () => void; onDeleted: (email: string) => void }) {
   const { data, error, loading } = useLoad(() => fetchUserDetail(userId), [userId]);
   const [open, setOpen] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  async function remove(name: string, email: string) {
+    const typed = window.prompt(
+      `Delete ${name}'s account?\n\nThis permanently erases their chats, progress and data in every agent, and they can no longer sign in. ` +
+      "Their payment records are kept (tax law). This cannot be undone.\n\nType their email to confirm:",
+    );
+    if (typed === null) return;
+    if (typed.trim().toLowerCase() !== email.toLowerCase()) {
+      setDeleteError("The email didn't match, so nothing was deleted.");
+      return;
+    }
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteUser(userId, typed.trim());
+      onDeleted(email);
+    } catch (err) {
+      setDeleteError((err as Error).message);
+      setDeleting(false);
+    }
+  }
   if (loading && !data) return <p className="admin-loading">Loading this user…</p>;
   if (error) return <div className="admin-section"><button className="btn btn-outline btn-sm admin-back-btn" onClick={onBack}>← All users</button><div className="admin-error">{error}</div></div>;
   if (!data) return null;
@@ -52,7 +75,13 @@ function UserDetail({ userId, onBack }: { userId: string; onBack: () => void }) 
           <p>{user.email}{user.mobile ? ` · ${user.mobile}` : ""} · {user.google ? "Google sign-in" : "Email and password"}</p>
           <small>Joined {formatDate(user.created_at)}{user.consent_accepted_at ? ` · consent ${formatDate(user.consent_accepted_at)} (policy ${user.consent_policy_version ?? "?"})` : ""}</small>
         </div>
+        {!user.is_admin && (
+          <button type="button" className="btn btn-outline btn-sm btn-danger" disabled={deleting} onClick={() => void remove(user.name, user.email)}>
+            {deleting ? "Deleting…" : "Delete user"}
+          </button>
+        )}
       </div>
+      {deleteError && <div className="admin-error" role="alert">{deleteError}</div>}
       <div className="admin-kpis">
         <div className="admin-kpi"><span>Paid so far</span><strong>{formatMoney(totals.paid)}</strong><small>{totals.paid_payments} of {totals.payments} payments paid</small></div>
         <div className="admin-kpi"><span>Coins balance</span><strong>{formatPoints(user.points)}</strong><small>{formatPoints(totals.points_bought)} bought</small></div>
@@ -146,9 +175,13 @@ export default function UsersPanel() {
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
   const { data, error, loading, reload } = useLoad(() => fetchUsers({ search: query, sort, page, limit: PAGE }), [query, sort, page]);
 
-  if (selected) return <UserDetail userId={selected} onBack={() => setSelected(null)} />;
+  if (selected) {
+    return <UserDetail userId={selected} onBack={() => setSelected(null)}
+      onDeleted={(email) => { setSelected(null); setNotice(`${email} was deleted.`); reload(); }} />;
+  }
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1;
   return (
     <div className="admin-section">
@@ -160,6 +193,7 @@ export default function UsersPanel() {
         </select>
         <button className="btn btn-outline btn-sm" type="submit">Search</button>
       </form>
+      {notice && <div className="admin-loading" role="status">{notice}</div>}
       {error && <div className="admin-error">{error} <button className="btn btn-outline btn-sm" onClick={reload}>Retry</button></div>}
       <div className="admin-table-card">
         <table className="admin-table">
