@@ -125,8 +125,12 @@ async function send<T>(method: string, path: string, body: unknown): Promise<T> 
     const data = await response.json().catch(() => ({}));
     throw new Error(typeof data.detail === "string" ? data.detail : "The admin request failed.");
   }
+  if (response.status === 204) return undefined as T;
   return response.json();
 }
+/** Erases the account as its owner's own deletion does; `confirmEmail` must be the account's email. */
+export const deleteUser = (id: string, confirmEmail: string) =>
+  send<void>("DELETE", `/users/${encodeURIComponent(id)}`, { confirm_email: confirmEmail });
 /** Solved also messages the learner (`message`, or the standard note when empty). */
 export const setBossReportStatus = (id: string, solved: boolean, message = "") =>
   send<{ id: string; status: "open" | "solved"; message: TeamMessage | null }>("PUT", `/boss-reports/${encodeURIComponent(id)}/status`, { solved, message });

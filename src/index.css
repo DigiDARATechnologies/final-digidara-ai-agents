@@ -2925,3 +2925,4 @@ html body .pv-avatar{ box-shadow:0 0 0 5px rgba(255,255,255,.9), 0 22px 44px -16
   .home-hint{ margin:14px 0 0; font-size:12.5px; }
   .home-disclaimer{ margin:18px 0 0; }
 }
+.admin-user-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
