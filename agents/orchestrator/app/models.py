@@ -334,6 +334,8 @@ class Organization(Base):
     slug: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True, index=True)
     # Branded login page: main colour (#RRGGBB) and a welcome line. The logo is in org_logos.
     brand_color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    # One of organizations/branding.FONTS; null: SkillDARA's own font.
+    font_family: Mapped[str | None] = mapped_column(String(20), nullable=True)
     welcome_text: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # Email domains whose verified owners may join in one click ("abc.edu.in").
     email_domains: Mapped[list | None] = mapped_column(JSON, nullable=True)

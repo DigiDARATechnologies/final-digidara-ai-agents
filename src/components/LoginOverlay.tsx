@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { googleAuthUrl } from "../lib/authApi";
 import LegalModal from "./LegalModal";
 import ForgotPasswordModal from "./ForgotPasswordModal";
@@ -8,6 +8,7 @@ import AgentIcon from "./AgentIcon";
 import { AGENTS } from "../data/landingAgents";
 import { collegeLogoUrl, type CollegePage } from "../lib/orgApi";
 import { googleViaMainUrl, isCollegeSubdomain } from "../lib/college";
+import { collegeFont, inkOn } from "../lib/collegeFonts";
 import "./LoginOverlay.css";
 
 interface LoginOverlayProps {
@@ -126,6 +127,14 @@ export default function LoginOverlay({ onAuthenticate, onBack, college }: LoginO
   const [consent, setConsent] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const font = useMemo(() => collegeFont(college?.font_family), [college?.font_family]);
+  const theme: CSSProperties | undefined = college ? {
+    ...(college.brand_color ? {
+      "--college-color": college.brand_color, "--college-ink": inkOn(college.brand_color),
+      "--lp-accent": college.brand_color, "--lp-blue": college.brand_color,
+    } : {}),
+    ...(font ? { fontFamily: font.stack } : {}),
+  } as CSSProperties : undefined;
 
   function switchMode(next: "login" | "signup") {
     setMode(next);
@@ -167,9 +176,7 @@ export default function LoginOverlay({ onAuthenticate, onBack, college }: LoginO
 
   return (
     <div className={`login-overlay lp lp-force-light${college ? " lg-is-college" : ""}`} id="loginOverlay"
-      style={college?.brand_color ? ({
-        "--college-color": college.brand_color, "--lp-accent": college.brand_color, "--lp-blue": college.brand_color,
-      } as CSSProperties) : undefined}>
+      style={theme}>
       <LandingNav
         logo={lightBgLogo}
         college={college ? { name: college.name, logoUrl: college.has_logo ? collegeLogoUrl(college.slug) : null } : undefined}

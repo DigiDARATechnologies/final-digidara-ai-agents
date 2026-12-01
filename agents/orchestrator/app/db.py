@@ -140,6 +140,7 @@ def init_db() -> None:
             ("organizations", org_columns, "licence_price_12m", "INT NULL"),
             ("organizations", org_columns, "licence_coins_per_seat", "INT NULL"),
             ("organizations", org_columns, "brand_color", "VARCHAR(7) NULL"),
+            ("organizations", org_columns, "font_family", "VARCHAR(20) NULL"),
             ("organizations", org_columns, "welcome_text", "VARCHAR(200) NULL"),
             ("organizations", org_columns, "email_domains", "JSON NULL"),
             ("organizations", org_columns, "enabled_agents", "JSON NULL"),

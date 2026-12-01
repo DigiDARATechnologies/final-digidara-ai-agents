@@ -315,13 +315,15 @@ export const platformLicencePrices = (orgId: string, body: { price_6m?: number |
 /** What a college's login page shows anyone. */
 export interface CollegePage {
   slug: string; name: string; kind: string; brand_color: string | null; welcome_text: string | null; has_logo: boolean;
+  /** collegeFonts.ts id; null: SkillDARA's own. */
+  font_family?: string | null;
   /** Students with the college's email domain can join in one click. */
   email_join: boolean;
 }
 /** member: already in it; email: one click with their college email; code: needs a join code; full: no seat left. */
 export interface CollegeOffer { organization_id: string; name: string; slug: string; state: "member" | "other_organization" | "email" | "code" | "full" }
 export interface CollegeSettings {
-  slug: string | null; brand_color: string | null; welcome_text: string | null; email_domains: string[];
+  slug: string | null; brand_color: string | null; font_family?: string | null; welcome_text: string | null; email_domains: string[];
   /** null: every agent. */
   enabled_agents: string[] | null;
   all_agents: { id: string; name: string }[];

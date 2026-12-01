@@ -102,5 +102,16 @@
 .lg-is-college[style*="--college-color"] .lp-btn-primary:hover { background: color-mix(in srgb, var(--college-color) 85%, #000); }
 .login-overlay.lp.lg-is-college[style*="--college-color"] .login-card .link-btn { color: var(--college-color); }
 .login-overlay.lp.lg-is-college[style*="--college-color"] .login-card .link-btn:hover { color: color-mix(in srgb, var(--college-color) 80%, #000); }
-.lg-is-college[style*="--college-color"] .lp-nav { border-bottom: 3px solid var(--college-color); }
+/* The top bar in the college's colour; --college-ink is white or dark, whichever reads on it */
+.lg-is-college[style*="--college-color"] .lp-nav { background: var(--college-color); border-bottom: 0; box-shadow: 0 6px 20px -12px color-mix(in srgb, var(--college-color) 70%, #000); }
+.lg-is-college[style*="--college-color"] .lp-brand-college-text strong { color: var(--college-ink); }
+.lg-is-college[style*="--college-color"] .lp-brand-college-text small { color: color-mix(in srgb, var(--college-ink) 78%, transparent); }
+.lg-is-college[style*="--college-color"] .lp-brand-college-logo { background: #fff; border-radius: 10px; padding: 3px; }
+.lg-is-college[style*="--college-color"] .lp-nav .lp-btn-ghost { background: transparent; color: var(--college-ink); border-color: color-mix(in srgb, var(--college-ink) 55%, transparent); }
+.lg-is-college[style*="--college-color"] .lp-nav .lp-btn-ghost:hover { background: color-mix(in srgb, var(--college-ink) 14%, transparent); }
+.lg-is-college[style*="--college-color"] .lp-nav .lp-btn-primary { background: var(--college-ink); color: var(--college-color); border-color: var(--college-ink); box-shadow: none; }
+.lg-is-college[style*="--college-color"] .lp-nav .lp-btn-primary:hover { background: color-mix(in srgb, var(--college-ink) 88%, var(--college-color)); }
+.lg-is-college[style*="--college-color"] .lp-nav .lp-burger { color: var(--college-ink); }
+/* The chosen font everywhere on the page (the root sets font-family) */
+.lg-is-college :is(h1, h2, h3, p, button, input, label, a, span, strong, small) { font-family: inherit; }
 .lg-is-college[style*="--college-color"] .field input:focus { border-color: var(--college-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--college-color) 18%, transparent); }
