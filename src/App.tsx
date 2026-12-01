@@ -46,6 +46,7 @@ import { onLearnerContextRefreshed, setLearnerContext } from "./lib/learnerConte
 import { onSessionSwitched, sessionToken, setSessionToken } from "./lib/session";
 import { setCollegeAgents } from "./lib/collegeAgents";
 import { useCollege } from "./hooks/useCollege";
+import { useCollegeTheme } from "./hooks/useCollegeTheme";
 import CollegeJoinPrompt from "./components/CollegeJoinPrompt";
 import RatingPrompt from "./components/RatingPrompt";
 import { fetchBillingSummary } from "./lib/billingApi";
@@ -365,6 +366,8 @@ export default function App() {
     setCurrentChatId(null);
     showToast(`Welcome, ${newUser.name.split(" ")[0]}!`);
   }, showToast);
+  // On the college's own subdomain, the app wears its logo, colour and font.
+  const collegeBrand = useCollegeTheme(college);
 
   // One account per browser: signing in to another account (or signing out)
   // in another tab switches this tab too. It reloads straight away; until
@@ -2323,6 +2326,7 @@ export default function App() {
           homeActive={isHome}
           activeView={view}
           inOrganization={Boolean(learnerSummary?.membership)}
+          college={collegeBrand}
           chats={chats}
           currentChatId={currentChatId}
           userMenuOpen={openMenu === "user"}
