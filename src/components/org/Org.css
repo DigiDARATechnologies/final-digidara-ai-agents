@@ -349,3 +349,13 @@ button.org-bar-row:hover { background: var(--surf-2); }
 .org-address { font-size: 13px; }
 .org-address a { font-weight: 600; }
 .org-address em { color: var(--text-muted, #667085); font-style: normal; }
+
+/* Student list: add one student, and what an upload did */
+.org-roster-add { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: end; }
+.org-roster-add .field { margin: 0; }
+.org-roster-add .btn { height: 42px; white-space: nowrap; }
+@media (max-width: 760px) { .org-roster-add { grid-template-columns: 1fr; } }
+.org-upload-result { margin-top: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid #abefc6; background: #ecfdf3; }
+.org-upload-result.is-empty { border-color: #fecdca; background: #fef3f2; }
+.org-upload-result p { margin: 0 0 8px; }
+.org-upload-result .org-table { background: #fff; }

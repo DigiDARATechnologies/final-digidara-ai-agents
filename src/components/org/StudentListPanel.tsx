@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  addRosterEntry,
   decideJoinRequest,
   downloadRosterTemplate,
   fetchJoinRequests,
@@ -36,6 +37,9 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [one, setOne] = useState({ name: "", email: "", mobile: "" });
+  const [oneError, setOneError] = useState("");
+  const [adding, setAdding] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -58,7 +62,9 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
     try {
       const done = await uploadRoster(orgId, file);
       setResult(done);
-      onToast(`${done.added} added, ${done.updated} updated${done.joined + done.approved ? `, ${done.joined + done.approved} joined now` : ""}.`);
+      onToast(done.added + done.updated === 0 && done.invalid_count > 0
+        ? "No student was added: see the skipped rows below."
+        : `${done.added} added, ${done.updated} updated${done.invalid_count ? `, ${done.invalid_count} skipped` : ""}.`);
       await load();
       onChanged();
     } catch (err) {
@@ -66,6 +72,24 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
+    }
+  }
+
+  async function addOne(event: FormEvent) {
+    event.preventDefault();
+    if (!one.email.trim()) { setOneError("Email is required."); return; }
+    setAdding(true);
+    setOneError("");
+    try {
+      const entry = await addRosterEntry(orgId, { name: one.name.trim(), email: one.email.trim(), mobile: one.mobile.trim() });
+      onToast(`${entry.name || entry.email} is on your student list.`);
+      setOne({ name: "", email: "", mobile: "" });
+      await load();
+      onChanged();
+    } catch (err) {
+      setOneError((err as Error).message);
+    } finally {
+      setAdding(false);
     }
   }
 
@@ -124,12 +148,31 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
       )}
 
       <section className="org-card">
+        <h3>Add one student</h3>
+        <form className="org-roster-add" onSubmit={(e) => void addOne(e)}>
+          <label className="field"><span>Name <small>(optional)</small></span>
+            <input value={one.name} maxLength={255} placeholder="Student name" onChange={(e) => setOne({ ...one, name: e.target.value })} />
+          </label>
+          <label className="field"><span>Email <small>(required)</small></span>
+            <input type="email" required value={one.email} maxLength={255} placeholder="student@college.edu"
+              onChange={(e) => setOne({ ...one, email: e.target.value })} />
+          </label>
+          <label className="field"><span>Mobile <small>(optional)</small></span>
+            <input value={one.mobile} maxLength={32} placeholder="9876543210" inputMode="tel" onChange={(e) => setOne({ ...one, mobile: e.target.value })} />
+          </label>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={adding}>{adding ? "Adding…" : "Add student"}</button>
+        </form>
+        {oneError && <p className="form-error" role="alert">{oneError}</p>}
+      </section>
+
+      <section className="org-card">
         <h3>Upload the student list</h3>
         <p className="rd-muted">
           An Excel (.xlsx) or CSV file with <b>Name</b>, <b>Mobile</b> and <b>Email</b> columns (download the template to see the
-          format). Share your join code with these students: when one signs in with an email on your list and enters your code, they
-          join {orgName} at once. Anyone whose email is not on your list cannot join with your code. Uploading again adds new students and
-          updates names and mobiles.
+          format). <b>Email is required</b> and must be a full address such as <i>name@college.edu</i>; name and mobile are optional.
+          Each email can be on the list only once: an email already on the list, or repeated in the file, is skipped.
+          Share your join code with these students: when one signs in with an email on your list and enters your code, they
+          join {orgName} at once. Anyone whose email is not on your list cannot join with your code.
         </p>
         <div className="org-actions">
           <input ref={input} type="file" hidden accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
@@ -145,11 +188,20 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
         </div>
         {error && <p className="form-error" role="alert">{error}</p>}
         {result && (
-          <p className="rd-muted">
-            {result.added} added · {result.updated} updated · {result.joined + result.approved} joined now
-            {result.invalid_count > 0 && <> · <b>{result.invalid_count} skipped</b> (rows {result.invalid.slice(0, 10).map((r) => r.row).join(", ")}
-              {result.invalid_count > 10 ? "…" : ""}: not a valid email)</>}
-          </p>
+          <div className={`org-upload-result${result.added + result.updated === 0 ? " is-empty" : ""}`} role="status">
+            <p><b>{result.added}</b> added · <b>{result.updated}</b> updated · <b>{result.invalid_count}</b> skipped</p>
+            {result.invalid_count > 0 && (
+              <table className="org-table compact">
+                <thead><tr><th>Row</th><th>Email in the file</th><th>Why it was skipped</th></tr></thead>
+                <tbody>
+                  {result.invalid.map((r) => (
+                    <tr key={r.row}><td>{r.row}</td><td>{r.email || "—"}</td><td>{r.reason}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {result.invalid_count > result.invalid.length && <p className="rd-muted">Showing the first {result.invalid.length} skipped rows.</p>}
+          </div>
         )}
       </section>
 
