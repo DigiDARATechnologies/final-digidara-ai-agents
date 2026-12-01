@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { isCollegeSubdomain } from "../lib/college";
+import { applyAccessibility, startReadingRuler } from "../lib/accessibility";
+import "../lib/accessibility.css";
 import { collegeFont } from "../lib/collegeFonts";
 import { collegeLogoUrl, type CollegePage } from "../lib/orgApi";
 
@@ -25,6 +27,17 @@ export function useCollegeTheme(college: CollegePage | null): { name: string; lo
     Object.entries(vars).forEach(([k, v]) => root.setProperty(k, v));
     return () => Object.keys(vars).forEach((k) => root.removeProperty(k));
   }, [color]);
+
+  // The college's accessibility settings, for everyone on its address.
+  const a11y = branded ? college?.accessibility ?? null : null;
+  const a11yKey = JSON.stringify(a11y ?? {});
+  useEffect(() => {
+    if (!a11y) return undefined;
+    const undo = applyAccessibility(document.documentElement, a11y);
+    const stopRuler = a11y.reading_ruler ? startReadingRuler() : () => undefined;
+    return () => { undo(); stopRuler(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a11yKey]);
 
   useEffect(() => {
     const font = collegeFont(fontId);

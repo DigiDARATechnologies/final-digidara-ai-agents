@@ -1,0 +1,37 @@
+/* A college's accessibility settings (lib/accessibility.ts sets these classes and
+   variables on <html> on its subdomain, or on the settings page's preview box). */
+.a11y-zoom { zoom: var(--a11y-zoom); }
+.a11y-lh, .a11y-lh * { line-height: var(--a11y-line-height) !important; }
+.a11y-ls, .a11y-ls * { letter-spacing: var(--a11y-letter-spacing) !important; word-spacing: var(--a11y-word-spacing) !important; }
+.a11y-filter { filter: var(--a11y-filter); }
+
+/* Forced colours: one text, background and accent everywhere */
+.a11y-colors, .a11y-colors * {
+  color: var(--a11y-text) !important;
+  background-color: var(--a11y-bg) !important;
+  border-color: color-mix(in srgb, var(--a11y-text) 35%, transparent) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+.a11y-colors :is(a, button, [role="button"], .btn, .link-btn, summary) { color: var(--a11y-accent) !important; border-color: var(--a11y-accent) !important; }
+.a11y-colors :is(.btn-primary, .lp-btn-primary, button[type="submit"]) {
+  background-color: var(--a11y-accent) !important; color: var(--a11y-bg) !important; background-image: none !important;
+}
+.a11y-colors :is(input, select, textarea) { border: 1px solid var(--a11y-text) !important; }
+.a11y-colors :focus-visible { outline: 3px solid var(--a11y-accent) !important; outline-offset: 2px; }
+
+.a11y-cursor, .a11y-cursor * { cursor: var(--a11y-cursor) !important; }
+.a11y-targets :is(button, a, [role="button"], input, select, summary, .btn) { min-height: 56px !important; }
+.a11y-targets :is(input[type="checkbox"], input[type="radio"]) { min-height: 24px !important; min-width: 24px; }
+.a11y-links :is(a, button, [role="button"], input, select, textarea, summary) { outline: 2px dashed #f97316 !important; outline-offset: 2px; }
+.a11y-titles :is(h1, h2, h3, h4) { border-left: 6px solid var(--a11y-accent, #f97316) !important; padding-left: 10px !important; }
+.a11y-no-images :is(img, picture, video, svg[role="img"]) { visibility: hidden !important; }
+.a11y-dyslexia, .a11y-dyslexia * { font-family: "OpenDyslexic", "Comic Sans MS", sans-serif !important; }
+
+.a11y-ruler {
+  position: fixed; left: 0; right: 0; top: 0; height: 48px; z-index: 2147483000; pointer-events: none;
+  background: rgba(255, 214, 10, 0.18);
+  border-top: 2px solid rgba(249, 115, 22, 0.85); border-bottom: 2px solid rgba(249, 115, 22, 0.85);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.18);
+}
+@media (prefers-reduced-motion: no-preference) { .a11y-ruler { transition: transform 40ms linear; } }

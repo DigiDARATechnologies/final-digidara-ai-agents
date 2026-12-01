@@ -53,7 +53,7 @@ def set_email(database, user_id, email, google=False, verified=True):
 def test_the_public_page_shows_only_the_look(app_client, college):
     page = app_client.get("/organizations/public/anna-univ").json()
     assert page == {"slug": "anna-univ", "name": "Anna University", "kind": "college", "brand_color": "#1d4ed8",
-                    "font_family": "poppins", "welcome_text": "Welcome, Anna students!", "has_logo": True, "email_join": True}
+                    "font_family": "poppins", "accessibility": None, "welcome_text": "Welcome, Anna students!", "has_logo": True, "email_join": True}
     logo = app_client.get("/organizations/public/ANNA-UNIV/logo")
     assert logo.status_code == 200 and logo.headers["content-type"] == "image/png"
     assert app_client.get("/organizations/public/nobody").status_code == 404
@@ -157,3 +157,24 @@ def test_a_sign_in_is_carried_to_the_college_address_once(app_client, college, d
     assert app_client.post("/auth/handoff/redeem", json={"code": second}).status_code == 401
     assert app_client.post("/auth/handoff", headers=auth(), json={"slug": "nobody"}).status_code == 404
     assert app_client.post("/auth/handoff", json={"slug": "anna-univ"}).status_code == 401
+
+
+def test_a_college_sets_accessibility_for_its_subdomain(app_client, college, users):  # noqa: F811
+    org_id = college["id"]
+    settings = {"scale": "1.5", "line_height": "spacious", "letter_spacing": "normal", "contrast": "none",
+                "colors": "custom", "custom_colors": {"text": "#FFFFFF", "background": "#101820", "accent": "#FEE715"},
+                "cursor": "large", "reading_ruler": True, "hide_images": False}
+    saved = app_client.put(f"/organizations/{org_id}/branding", headers=auth("admin"), json={"accessibility": settings})
+    assert saved.status_code == 200, saved.text
+    # Defaults and switches that are off are not stored; colours are kept lower case.
+    expected = {"scale": "1.5", "line_height": "spacious", "colors": "custom", "cursor": "large", "reading_ruler": True,
+                "custom_colors": {"text": "#ffffff", "background": "#101820", "accent": "#fee715"}}
+    assert saved.json()["accessibility"] == expected
+    assert app_client.get("/organizations/public/anna-univ").json()["accessibility"] == expected
+    for bad in ({"scale": "9"}, {"contrast": "rainbow"}, {"colors": "custom"}, {"colors": "custom", "custom_colors": {"text": "red"}},
+                {"sparkles": True}):
+        assert app_client.put(f"/organizations/{org_id}/branding", headers=auth("admin"), json={"accessibility": bad}).status_code == 400, bad
+    # A student cannot change it; all defaults clear it.
+    assert app_client.put(f"/organizations/{org_id}/branding", headers=auth(), json={"accessibility": {}}).status_code == 403
+    cleared = app_client.put(f"/organizations/{org_id}/branding", headers=auth("admin"), json={"accessibility": {"scale": "1"}})
+    assert cleared.json()["accessibility"] is None

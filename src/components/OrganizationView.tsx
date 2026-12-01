@@ -3,6 +3,7 @@ import JoinOrganization from "./org/JoinOrganization";
 import OrgAssistant from "./org/OrgAssistant";
 import LicencePanel from "./org/LicencePanel";
 import CollegeSettings from "./org/CollegeSettings";
+import AccessibilitySettings from "./org/AccessibilitySettings";
 import ReportsPanel, { UniversityPanel } from "./org/ReportsPanel";
 import OrgDashboard from "./org/OrgDashboard";
 import { orgSharingNotice } from "../lib/orgConsent";
@@ -105,6 +106,8 @@ export default function OrganizationView({ summary, onSummaryChange, onBack, onT
               <ReportsPanel orgId={membership.organization.id} canExport={membership.role === "owner" || membership.role === "admin"} onToast={onToast} />
             ) }, ...(membership.role === "owner" || membership.role === "admin" ? [{ name: "College page", render: () => (
               <CollegeSettings orgId={membership.organization.id} onToast={onToast} />
+            ) }, { name: "Accessibility", render: () => (
+              <AccessibilitySettings orgId={membership.organization.id} onToast={onToast} />
             ) }] : []), ...(membership.organization.kind === "university" && (membership.role === "owner" || membership.role === "admin")
               ? [{ name: "Colleges", render: () => <UniversityPanel orgId={membership.organization.id} /> }] : [])]} />
         )}

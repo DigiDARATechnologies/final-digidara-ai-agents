@@ -73,6 +73,47 @@ def clean_domains(values: list[str] | None) -> list[str]:
     return domains
 
 
+# Accessibility on the college subdomain (src/lib/accessibility.ts applies it):
+# each key's allowed values, the first being the default.
+A11Y_CHOICES = {
+    "scale": ("1", "1.5", "2", "2.5"),
+    "line_height": ("normal", "spacious", "double"),
+    "letter_spacing": ("normal", "wide", "extra_wide"),
+    "contrast": ("none", "invert", "grayscale", "low_saturation", "high_saturation", "dark", "white"),
+    "colors": ("standard", "yellow_on_black", "black_on_yellow", "cyan_on_dark", "blue_on_white", "custom"),
+    "cursor": ("default", "large", "huge"),
+}
+A11Y_SWITCHES = ("big_targets", "highlight_links", "highlight_titles", "hide_images", "dyslexia_font", "reading_ruler")
+A11Y_CUSTOM = ("text", "background", "accent")
+
+
+def clean_accessibility(value: dict | None) -> dict | None:
+    """The settings, checked; None when everything is the default."""
+    if not value:
+        return None
+    if not isinstance(value, dict):
+        raise OrgError(400, "Accessibility settings must be an object.")
+    unknown = set(value) - set(A11Y_CHOICES) - set(A11Y_SWITCHES) - {"custom_colors"}
+    if unknown:
+        raise OrgError(400, f"Unknown accessibility setting: {sorted(unknown)[0]}.")
+    cleaned: dict = {}
+    for key, allowed in A11Y_CHOICES.items():
+        chosen = str(value.get(key, allowed[0]))
+        if chosen not in allowed:
+            raise OrgError(400, f"Choose {key.replace('_', ' ')} from: {', '.join(allowed)}.")
+        if chosen != allowed[0]:
+            cleaned[key] = chosen
+    for key in A11Y_SWITCHES:
+        if value.get(key):
+            cleaned[key] = True
+    if cleaned.get("colors") == "custom":
+        custom = value.get("custom_colors") or {}
+        if not isinstance(custom, dict) or any(not COLOR.match(str(custom.get(k, ""))) for k in A11Y_CUSTOM):
+            raise OrgError(400, "Custom colours need text, background and accent as #RRGGBB.")
+        cleaned["custom_colors"] = {k: str(custom[k]).lower() for k in A11Y_CUSTOM}
+    return cleaned or None
+
+
 def clean_agents(values: list[str] | None) -> list[str] | None:
     """None (every agent) when all are chosen, so a new agent is on by default."""
     if values is None:
@@ -105,6 +146,7 @@ def _view(session, org: Organization) -> dict:
     return {
         "slug": org.slug, "brand_color": org.brand_color, "font_family": org.font_family, "welcome_text": org.welcome_text,
         "email_domains": list(org.email_domains or []), "enabled_agents": org.enabled_agents,
+        "accessibility": org.accessibility,
         "all_agents": [{"id": name, "name": label} for name, label in LEVELED_AGENTS.items()],
         "has_logo": session.get(OrgLogo, org.id) is not None,
     }
@@ -149,6 +191,8 @@ def update(user_id: str, org_id: str, fields: dict) -> dict:
             org.email_domains = clean_domains(fields["email_domains"]) or None
         if "enabled_agents" in fields:
             org.enabled_agents = clean_agents(fields["enabled_agents"])
+        if "accessibility" in fields:
+            org.accessibility = clean_accessibility(fields["accessibility"])
         if "logo" in fields:
             logo = session.get(OrgLogo, org_id)
             if fields["logo"]:
@@ -179,7 +223,7 @@ def public_page(slug: str) -> dict:
             raise OrgError(404, "No college uses this address.")
         return {
             "slug": org.slug, "name": org.name, "kind": org.kind, "brand_color": org.brand_color,
-            "font_family": org.font_family,
+            "font_family": org.font_family, "accessibility": org.accessibility,
             "welcome_text": org.welcome_text, "has_logo": session.get(OrgLogo, org.id) is not None,
             # Only whether email joining is on, so the page can say so; not the domains.
             "email_join": bool(org.email_domains),

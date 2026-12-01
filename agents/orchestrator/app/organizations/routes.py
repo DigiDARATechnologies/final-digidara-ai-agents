@@ -187,6 +187,8 @@ class BrandingIn(BaseModel):
     logo: str | None = Field(default=None, max_length=300_000)
     email_domains: list[str] | None = Field(default=None, max_length=10)
     enabled_agents: list[str] | None = None
+    # branding.clean_accessibility checks it; {} or null clears it.
+    accessibility: dict | None = None
 
 
 class SlugIn(BaseModel):
