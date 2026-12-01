@@ -346,3 +346,6 @@ button.org-bar-row:hover { background: var(--surf-2); }
 .org-licence-admin .org-class-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 0; }
 .org-licence-admin .field span { white-space: normal; }
 .org-licence-admin > .btn, .org-licence-admin form > .btn { justify-self: start; }
+.org-address { font-size: 13px; }
+.org-address a { font-weight: 600; }
+.org-address em { color: var(--text-muted, #667085); font-style: normal; }

@@ -773,7 +773,7 @@ def list_all() -> list[dict]:
             codes = session.query(OrgJoinCode).filter_by(organization_id=org.id, active=True).count()
             licence, state = licences.current(session, org.id)
             result.append({**_org_dict(org, _count(session, org.id)), "active_codes": codes,
-                           "calls_per_minute": org.calls_per_minute or 0, "parent_id": org.parent_id,
+                           "calls_per_minute": org.calls_per_minute or 0, "parent_id": org.parent_id, "slug": org.slug,
                            "licence": {"state": state, "seats": licence.seats if licence else None,
                                        "ends_at": licence.ends_at.isoformat() if licence and licence.ends_at else None,
                                        "students": licences.students(session, org.id)},

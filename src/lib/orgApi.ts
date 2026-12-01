@@ -145,6 +145,8 @@ export interface PlatformOrg extends Partial<OrgCoins> {
   calls_per_minute?: number;
   /** The university this college is under. */
   parent_id?: string | null;
+  /** Its own address: <slug>.skilldara.com; null until set. */
+  slug?: string | null;
   /** The seat licence that applies now ("none": never bought). */
   licence?: { state: "none" | "active" | "grace" | "expired"; seats: number | null; ends_at: string | null; students: number };
   admins: { name: string; email: string }[];
