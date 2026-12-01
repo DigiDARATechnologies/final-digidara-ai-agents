@@ -1,7 +1,7 @@
 Flask==3.1.3
 flask-cors==6.0.5
 Flask-SQLAlchemy==3.1.1
-PyMySQL==1.2.3
+PyMySQL==1.2.4
 cryptography==50.0.2
 reportlab==4.5.1
 Pillow==13.0.0
@@ -10,14 +10,14 @@ anthropic==0.125.0
 # Long-term chat memory (app/services/memory.py). Off unless MEM0_ENABLED=true.
 mem0ai==2.2.1
 qdrant-client==1.20.0
-httpx>=0.28.1,<1
+httpx>=0.29.0,<1
 python-dotenv==1.2.4
 redis==5.3.1
 defusedxml==0.7.1
 pytest==9.2.0
 requests==2.34.2
 pytesseract==0.3.13
-pdf2image==1.17.0
+pdf2image==1.17.1
 # Production/Docker process target — not used by the Flask dev server in
 # local dev, and doesn't run as a server on Windows.
 gunicorn==23.0.0
