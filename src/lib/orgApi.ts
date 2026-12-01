@@ -2,6 +2,7 @@
  * join codes, and the organization admin's analytics and drill-down
  * (orchestrator app/organizations: service, classes, insights). */
 import { sessionToken } from "./session";
+import type { Accessibility } from "./accessibility";
 import type { Band, LevelId, LearnerProfile, AgentLevel, OrgMember } from "./learnerApi";
 
 const RAW_BASE = import.meta.env.VITE_GATEWAY_API_URL !== undefined ? import.meta.env.VITE_GATEWAY_API_URL : "http://127.0.0.1:8100";
@@ -320,6 +321,8 @@ export interface CollegePage {
   slug: string; name: string; kind: string; brand_color: string | null; welcome_text: string | null; has_logo: boolean;
   /** collegeFonts.ts id; null: SkillDARA's own. */
   font_family?: string | null;
+  /** Applied on the college subdomain only (lib/accessibility.ts). */
+  accessibility?: Accessibility | null;
   /** Students with the college's email domain can join in one click. */
   email_join: boolean;
 }
@@ -333,6 +336,7 @@ export interface CollegeSettings {
   slug: string | null; brand_color: string | null; font_family?: string | null; welcome_text: string | null; email_domains: string[];
   /** null: every agent. */
   enabled_agents: string[] | null;
+  accessibility?: Accessibility | null;
   all_agents: { id: string; name: string }[];
   has_logo: boolean;
 }

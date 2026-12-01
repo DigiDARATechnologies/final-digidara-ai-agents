@@ -341,6 +341,8 @@ class Organization(Base):
     email_domains: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Agents this college's students may use; None: every agent.
     enabled_agents: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # The college subdomain's accessibility settings (branding.clean_accessibility); null: none.
+    accessibility: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # The university this college belongs to (one level), whose admins see the
     # college in totals only (organizations/reports.py:colleges).
     parent_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)

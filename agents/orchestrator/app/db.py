@@ -144,6 +144,7 @@ def init_db() -> None:
             ("organizations", org_columns, "welcome_text", "VARCHAR(200) NULL"),
             ("organizations", org_columns, "email_domains", "JSON NULL"),
             ("organizations", org_columns, "enabled_agents", "JSON NULL"),
+            ("organizations", org_columns, "accessibility", "JSON NULL"),
             ("organizations", org_columns, "parent_id", "VARCHAR(32) NULL"),
             ("organization_members", member_columns, "department", "VARCHAR(120) NULL"),
             ("organization_members", member_columns, "year", "VARCHAR(40) NULL"),
