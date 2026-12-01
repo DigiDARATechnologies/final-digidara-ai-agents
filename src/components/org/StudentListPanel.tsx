@@ -24,8 +24,8 @@ function when(iso: string | null): string {
 }
 
 /** Staff upload the organization's student list (Excel or CSV: name, mobile,
- * email). Listed students join on their own once they sign in; anyone else
- * who uses a join code waits here for approval. */
+ * email). Only listed students can join with the staff member's code; requests
+ * made before that rule still wait here for approval. */
 export default function StudentListPanel({ orgId, orgName, staff = [], onChanged, onToast }: {
   orgId: string; orgName: string; staff?: StaffLogin[]; onChanged: () => void; onToast: (message: string) => void;
 }) {
@@ -128,7 +128,7 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
         <p className="rd-muted">
           An Excel (.xlsx) or CSV file with <b>Name</b>, <b>Mobile</b> and <b>Email</b> columns (download the template to see the
           format). Share your join code with these students: when one signs in with an email on your list and enters your code, they
-          join {orgName} at once. Anyone else who uses your code waits for your approval. Uploading again adds new students and
+          join {orgName} at once. Anyone whose email is not on your list cannot join with your code. Uploading again adds new students and
           updates names and mobiles.
         </p>
         <div className="org-actions">

@@ -3,9 +3,10 @@
 Staff upload a list of students (an Excel .xlsx or a .csv with name, mobile
 and email columns) and make join codes. A learner signs in and enters a join
 code: if their verified email is on the list of the staff member who made
-that code, they join at once; anyone else becomes a join request, with no
-access and nothing shared, until staff approve or decline it. An owner's or
-admin's code matches any list in the organization.
+that code, they join at once; anyone else is refused (no request is made):
+staff add their email first. An owner's or admin's code matches any list in
+the organization. Requests made before this rule stay listed for staff to
+approve or decline.
 
 Joining with a code is the learner's consent: they saw on the join screen
 what the organization can see. Approving a request counts too: they agreed
@@ -245,6 +246,16 @@ def is_listed(session, org_id: str, user: User, code: OrgJoinCode | None = None)
     if owner is not None:
         query = query.filter_by(uploaded_by=owner)
     return query.first() is not None
+
+
+def not_listed_message(org: Organization, user: User | None) -> str:
+    """Why a join code did not let this learner in, and what to do."""
+    if user is not None and not user.email_verified and not user.google_id:
+        return ("Verify your email first: a join code works only for the email "
+                f"{org.name}'s staff added to their student list.")
+    email = (user.email if user is not None else "") or "your email"
+    return (f"{email} is not on {org.name}'s student list for this code. "
+            "Ask your staff to add your email, then enter the code again.")
 
 
 # --- joining -----------------------------------------------------------------

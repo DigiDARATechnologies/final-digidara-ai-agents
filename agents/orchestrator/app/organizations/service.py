@@ -315,10 +315,9 @@ def join(user_id: str, join_code: str, share_progress: bool = True, department: 
         }
         user = session.get(User, user_id)
         if user is None or not roster.is_listed(session, org.id, user, entry):
-            # Not on the organization's student list: staff decide.
-            roster.request_to_join(session, org, user_id, entry, chosen)
-            session.commit()
-            return None
+            # Only students whose email the staff (or admin) added may join
+            # with their code; anyone else is refused, with no request made.
+            raise OrgError(403, roster.not_listed_message(org, user))
         roster.drop_request(session, user_id)
         session.add(OrganizationMember(
             organization_id=org.id, user_id=user_id, role="member", progress_shared_at=datetime.utcnow(),
