@@ -53,6 +53,9 @@ export interface CodeForgeFlowState {
   problems: ProblemSummary[];
   courseSlug?: string;
   courseName?: string;
+  /** The learner's target role when courseSlug was chosen: after a role change
+   * the problem list follows the new role instead (problemListCourse). */
+  courseRole?: string;
   technologySlug?: string;
   technologyName?: string;
   topicSlug?: string;
@@ -94,8 +97,30 @@ function courseGreeting(courses: Course[], firstName?: string): string {
 /** The course the problem list opens on when none is chosen yet: the one
  * recommended for the learner's goal, so an AI engineer is not shown HTML,
  * CSS and JavaScript. Undefined without a goal (then every language). */
-export function problemListCourse(state: Pick<CodeForgeFlowState, "courseSlug" | "courses">): string | undefined {
-  return state.courseSlug ?? rankCourses(state.courses ?? []).recommended?.slug;
+export function problemListCourse(state: Pick<CodeForgeFlowState, "courseSlug" | "courses" | "courseRole">): string | undefined {
+  const recommended = rankCourses(state.courses ?? []).recommended?.slug;
+  const goal = learnerGoal();
+  if (!state.courseSlug) return recommended;
+  if (!goal) return state.courseSlug;
+  // A course chosen for an earlier role gives way to the current role's course.
+  if (state.courseRole !== undefined) return state.courseRole === currentRole() ? state.courseSlug : recommended;
+  // Chats from before courseRole was kept: the course stays only if it suits the current goal.
+  const course = (state.courses ?? []).find((c) => c.slug === state.courseSlug);
+  if (!course || goalMatchScore(goal, course.name, course.description) > 0) return state.courseSlug;
+  return recommended;
+}
+
+/** Where the problem list opens for this chat: its course (see problemListCourse)
+ * and, only while that is still the chat's own course, the language it was on. */
+export function problemListScope(state: CodeForgeFlowState | undefined): { courseSlug?: string; technologySlug?: string } {
+  if (!state) return {};
+  const courseSlug = problemListCourse(state);
+  return { courseSlug, technologySlug: courseSlug === state.courseSlug ? state.technologySlug : undefined };
+}
+
+/** The learner's target role, as courseRole records it. */
+function currentRole(): string | undefined {
+  return learnerGoal()?.targetRole.toLowerCase();
 }
 
 function courseOptions(courses: Course[]): ChatOption[] {
@@ -445,6 +470,7 @@ async function endAssessment(state: CodeForgeFlowState, reason?: string): Promis
 export async function enterAssessment(state: CodeForgeFlowState, assessment: Assessment, technology: { slug: string; name: string; courseSlug?: string }): Promise<CodeForgeResult> {
   const next: CodeForgeFlowState = {
     ...state, technologySlug: technology.slug, technologyName: technology.name, courseSlug: technology.courseSlug ?? state.courseSlug,
+    courseRole: technology.courseSlug ? currentRole() : state.courseRole,
     assessment: { id: assessment.id, deadline: assessment.deadline_at, technology: assessment.technology, items: assessment.items, position: 1 },
   };
   const opened = await openAssessmentProblem(next, 1);
@@ -547,7 +573,7 @@ export async function handleCodeForgeText(
       try {
         const { technologies } = await listTechnologies(state.sessionToken!, course.slug);
         return {
-          state: { ...state, step: "awaiting_technology", courseSlug: course.slug, courseName: course.name, technologies },
+          state: { ...state, step: "awaiting_technology", courseSlug: course.slug, courseName: course.name, courseRole: currentRole(), technologies },
           messages: [{ text: `${course.name} technologies:`, options: technologyOptions(technologies) }],
         };
       } catch (error) {
@@ -692,6 +718,7 @@ export async function openCodeForgeProblem(
     ...state,
     step: "awaiting_problem",
     courseSlug: target.courseSlug,
+    courseRole: currentRole(),
     technologySlug: target.technologySlug,
     technologyName: target.technologyName,
     // The list's open problems, so "Next problem" can follow on from this one.

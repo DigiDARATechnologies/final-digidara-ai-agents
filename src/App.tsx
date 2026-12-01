@@ -22,7 +22,7 @@ import {
   handleCodeForgeText,
   openCodeForgeChat,
   openCodeForgeProblem,
-  problemListCourse,
+  problemListScope,
   enterAssessment,
   runCodeForgeCode,
   submitCodeForgeCode,
@@ -1508,8 +1508,7 @@ export default function App() {
       if (text === "__playground__") {
         setPlaygroundOpen(true);
       } else {
-        const flow = codeforgeStates[chatId];
-        setProblemSetScope({ courseSlug: flow ? problemListCourse(flow) : undefined, technologySlug: flow?.technologySlug });
+        setProblemSetScope(problemListScope(codeforgeStates[chatId]));
         setProblemSetOpen(true);
       }
       return;
@@ -1641,6 +1640,7 @@ export default function App() {
       }
       if (text === "__problemset__") {
         setTyping(false);
+        setProblemSetScope(problemListScope(resumeSnapshot as CodeForgeFlowState | undefined));
         setProblemSetOpen(true);
         return;
       }
