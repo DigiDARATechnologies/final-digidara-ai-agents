@@ -108,8 +108,8 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
         <label className="field"><span>Your college's email domains <small>(comma separated)</small></span>
           <input value={form.domains} placeholder="abccollege.edu.in" onChange={(e) => setForm({ ...form, domains: e.target.value })} />
         </label>
-        <p className="rd-muted">A student whose verified email is on one of these joins in one click on your page, with no code or
-          approval. They still choose to join on a screen that says what you will see. Public addresses (Gmail and the like) cannot be used.</p>
+        <p className="rd-muted">A student whose verified email is on one of these <b>and</b> on one of your staff's student lists joins
+          in one click on your page, without a code. An email your staff did not add cannot join. They still choose to join on a screen that says what you will see. Public addresses (Gmail and the like) cannot be used.</p>
         <h3>Agents your students can use</h3>
         <div className="org-agent-switches">
           {settings.all_agents.map((agent) => (

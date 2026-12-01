@@ -36,7 +36,7 @@ test("a college's login page shows its name, welcome line, logo and what joining
   expect(screen.getByRole('heading', { name: 'Anna University' })).toBeInTheDocument();
   expect(screen.getByText('Welcome, Anna students!')).toBeInTheDocument();
   expect(screen.getByAltText('Anna University logo')).toHaveAttribute('src', '/organizations/public/anna-univ/logo');
-  expect(screen.getByText(/in one click with your college email/)).toBeInTheDocument();
+  expect(screen.getByText(/in one click with the college email your staff added/)).toBeInTheDocument();
   expect(screen.getByText(/admins and staff see your readiness, levels, activity and chats/)).toBeInTheDocument();
 });
 

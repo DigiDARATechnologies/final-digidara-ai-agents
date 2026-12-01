@@ -2,8 +2,9 @@
 
 - slug: <slug>.skilldara.com and skilldara.com/c/<slug> show the college's
   branded login page (public_page: name, logo, colour, welcome line only).
-- email_domains: a student whose verified email is on one of them joins in
-  one click, with no join code and no staff approval. Joining is still the
+- email_domains: a student whose verified email is on one of them, and on
+  one of the college's staff student lists, joins in one click without a
+  join code. An email the staff did not add cannot join this way. Joining is still the
   student's own act on a screen that says what the college will see
   (organizations/service.py: joining is consent), never automatic.
 - enabled_agents: the agents this college's students may use (None: all);
@@ -211,6 +212,15 @@ def _email_verified(user: User) -> bool:
     return bool(user.google_id) or bool(user.email_verified)
 
 
+def _may_join_by_email(session, org: Organization, user: User | None) -> bool:
+    """A verified email on the college's domain that its staff also added to a
+    student list (any list in the college)."""
+    from app.organizations import roster
+
+    return (user is not None and _email_verified(user) and _email_domain(user) in (org.email_domains or [])
+            and roster.is_listed(session, org.id, user))
+
+
 def offer(user_id: str, slug: str) -> dict:
     """For a signed-in learner on a college's page: can they join it in one
     click (their verified email is on the college's domain), or do they need
@@ -224,7 +234,7 @@ def offer(user_id: str, slug: str) -> dict:
         member = _membership(session, user_id)
         if member is not None:
             state = "member" if member.organization_id == org.id else "other_organization"
-        elif user is not None and _email_verified(user) and _email_domain(user) in (org.email_domains or []):
+        elif _may_join_by_email(session, org, user):
             state = "full" if is_full(org, _count(session, org.id)) or no_student_seat(session, org) else "email"
         else:
             state = "code"
@@ -249,6 +259,8 @@ def join_by_email(user_id: str, slug: str) -> dict:
         user = session.get(User, user_id)
         if user is None or not _email_verified(user) or _email_domain(user) not in (org.email_domains or []):
             raise OrgError(403, "Your email is not on this college's domain. Ask your college for a join code.")
+        if not _may_join_by_email(session, org, user):
+            raise OrgError(403, f"{user.email} is not on {org.name}'s student list. Ask your staff to add your email.")
         if is_full(org, _count(session, org.id)):
             raise OrgError(409, "This organization has reached its member limit.")
         if no_student_seat(session, org):

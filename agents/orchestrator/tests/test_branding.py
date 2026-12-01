@@ -15,7 +15,7 @@ from app.organizations import licences
 from app.organizations import routes as org_routes
 from app.rate_limit import limiter
 from app.registry import routes as registry_routes
-from test_phase2 import _make_org, agents, auth, users  # noqa: F401 - fixtures
+from test_phase2 import _list_students, _make_org, agents, auth, users  # noqa: F401 - fixtures
 
 PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 64).decode()
 
@@ -84,6 +84,11 @@ def test_settings_are_checked_and_kept_to_the_college(app_client, college, users
 
 def test_a_verified_college_email_joins_in_one_click(app_client, college, database):
     set_email(database, "other", "ravi@anna.edu.in", google=True)
+    # On the domain but not on any staff list: no one-click joining.
+    assert app_client.get("/organizations/offer/anna-univ", headers=auth("other")).json()["state"] == "code"
+    refused = app_client.post("/organizations/join-by-email", headers=auth("other"), json={"slug": "anna-univ"})
+    assert refused.status_code == 403 and "student list" in refused.json()["detail"]
+    _list_students(college["id"], "ravi@anna.edu.in")
     offer = app_client.get("/organizations/offer/anna-univ", headers=auth("other")).json()
     assert offer["state"] == "email" and offer["name"] == "Anna University"
     # Nothing happened yet: offering is not joining.
@@ -107,6 +112,7 @@ def test_email_joining_respects_the_seats(app_client, college, database):
     assert app_client.post("/organizations/join", headers=auth(), json={"join_code": college["join_code"]}).status_code == 200
     licences.record_offline(college["id"], 1, 6, "pilot", "platform")
     set_email(database, "other", "ravi@anna.edu.in", google=True)
+    _list_students(college["id"], "ravi@anna.edu.in")
     assert app_client.get("/organizations/offer/anna-univ", headers=auth("other")).json()["state"] == "full"
     full = app_client.post("/organizations/join-by-email", headers=auth("other"), json={"slug": "anna-univ"})
     assert full.status_code == 409 and "seat" in full.json()["detail"]
