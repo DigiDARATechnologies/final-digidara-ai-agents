@@ -937,14 +937,36 @@ def _xlsx(rows):
     return out.getvalue()
 
 
-def test_a_code_from_someone_not_on_the_list_waits_for_staff_approval(app_client, users):
+def _old_request(database, org_id, user_id="learner"):
+    """A join request made before unlisted students were refused outright."""
+    from app.models import OrgJoinRequest
+
+    with database() as session:
+        session.add(OrgJoinRequest(organization_id=org_id, user_id=user_id))
+        session.commit()
+
+
+def test_a_code_from_someone_not_on_the_list_is_refused(app_client, users, database):
     org = _make_org(app_client, listed=())
     org_id, code = org["organization"]["id"], org["organization"]["join_code"]
-    reply = app_client.post("/organizations/join", headers=auth(), json={"join_code": code}).json()
-    assert reply["membership"] is None and reply["pending"]["organization"]["name"] == "Anna University"
-    # No access and nothing shared while waiting.
+    refused = app_client.post("/organizations/join", headers=auth(), json={"join_code": code})
+    assert refused.status_code == 403 and "not on Anna University's student list" in refused.json()["detail"]
+    # No access, nothing shared, and no request is made.
     assert app_client.get("/organizations/me", headers=auth()).json()["membership"] is None
-    assert app_client.post("/organizations/join", headers=auth(), json={"join_code": code}).status_code == 409
+    assert app_client.get(f"/organizations/{org_id}/requests", headers=auth("admin")).json() == []
+    assert app_client.get("/organizations/me/request", headers=auth()).json()["pending"] is None
+    # An unverified email is told to verify first.
+    with database() as session:
+        session.query(User).filter_by(id="other").update({"email_verified": False, "google_id": None})
+        session.commit()
+    unverified = app_client.post("/organizations/join", headers=auth("other"), json={"join_code": code})
+    assert unverified.status_code == 403 and "Verify your email" in unverified.json()["detail"]
+
+
+def test_a_request_made_before_the_rule_can_still_be_approved(app_client, users, database):
+    org = _make_org(app_client, listed=())
+    org_id = org["organization"]["id"]
+    _old_request(database, org_id)
     waiting = app_client.get(f"/organizations/{org_id}/requests", headers=auth("admin")).json()
     assert [r["email"] for r in waiting] == ["learner@example.test"]
     # A learner cannot approve themselves.
@@ -956,14 +978,14 @@ def test_a_code_from_someone_not_on_the_list_waits_for_staff_approval(app_client
     assert app_client.get("/organizations/me/request", headers=auth()).json()["pending"] is None
 
 
-def test_a_declined_or_cancelled_request_gives_no_access(app_client, users):
+def test_a_declined_or_cancelled_request_gives_no_access(app_client, users, database):
     org = _make_org(app_client, listed=())
-    org_id, code = org["organization"]["id"], org["organization"]["join_code"]
-    app_client.post("/organizations/join", headers=auth(), json={"join_code": code})
+    org_id = org["organization"]["id"]
+    _old_request(database, org_id)
     request_id = app_client.get(f"/organizations/{org_id}/requests", headers=auth("admin")).json()[0]["id"]
     app_client.post(f"/organizations/{org_id}/requests/{request_id}", headers=auth("admin"), json={"approve": False})
     assert app_client.get("/organizations/me", headers=auth()).json()["membership"] is None
-    app_client.post("/organizations/join", headers=auth("other"), json={"join_code": code})
+    _old_request(database, org_id, "other")
     assert app_client.delete("/organizations/me/request", headers=auth("other")).status_code == 204
     assert app_client.get(f"/organizations/{org_id}/requests", headers=auth("admin")).json() == []
 
@@ -988,8 +1010,8 @@ def test_a_staff_code_lets_in_only_students_on_that_staff_list(app_client, users
     assert app_client.get("/organizations/me", headers=auth(staff_id)).json()["membership"]["role"] == "staff"
     code = app_client.post(f"/organizations/{org_id}/codes", headers=auth(staff_id), json={"label": "CSE A"}).json()["code"]
 
-    # "other" asks first, before the list arrives: waiting.
-    assert app_client.post("/organizations/join", headers=auth("other"), json={"join_code": code}).json()["pending"]
+    # "other" tries first, before the list arrives: refused, nothing waits.
+    assert app_client.post("/organizations/join", headers=auth("other"), json={"join_code": code}).status_code == 403
     data = _xlsx([["S.No", "Student Name", "Mobile Number", "Email ID"],
                   [1, "Learner One", 9876543210, "Learner@Example.test"],
                   [2, "Other", "98765 43211", "other@example.test"],
@@ -997,17 +1019,18 @@ def test_a_staff_code_lets_in_only_students_on_that_staff_list(app_client, users
     result = app_client.post(f"/organizations/{org_id}/roster/upload", headers=auth(staff_id),
                              files={"file": ("students.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}).json()
     assert result["added"] == 2 and result["invalid_count"] == 1 and result["invalid"][0]["row"] == 4
-    assert result["joined"] == 0 and result["approved"] == 1            # nobody joins without a code; the waiting request matches now
+    assert result["joined"] == 0 and result["approved"] == 0            # nobody joins without a code
     # On the list, but signing in alone does not join: the student enters the code.
     assert app_client.get("/learner/profile", headers=auth()).json()["membership"] is None
     joined = app_client.post("/organizations/join", headers=auth(), json={"join_code": code}).json()
     assert joined["role"] == "member" and joined["progress_shared"] is True
     roster = {e["email"]: e for e in app_client.get(f"/organizations/{org_id}/roster", headers=auth(staff_id)).json()}
     assert roster["learner@example.test"]["mobile"] == "9876543210" and roster["learner@example.test"]["status"] == "joined"
-    assert app_client.get("/organizations/me", headers=auth("other")).json()["membership"]["progress_shared"] is True
+    # Now on the list, "other" joins with the code too.
+    assert app_client.post("/organizations/join", headers=auth("other"), json={"join_code": code}).json()["role"] == "member"
 
 
-def test_a_student_on_another_staff_list_waits_for_this_staff(app_client, users, database):
+def test_a_student_on_another_staff_list_cannot_use_this_staff_code(app_client, users, database):
     org = _make_org(app_client, listed=())
     org_id = org["organization"]["id"]
     priya = _staff_login(app_client, database, org_id)
@@ -1015,15 +1038,14 @@ def test_a_student_on_another_staff_list_waits_for_this_staff(app_client, users,
     priya_code = app_client.post(f"/organizations/{org_id}/codes", headers=auth(priya), json={}).json()["code"]
     csv_data = "Name,Mobile,Email\nLearner,9876543210,learner@example.test\n".encode()
     app_client.post(f"/organizations/{org_id}/roster/upload", headers=auth(ravi), files={"file": ("list.csv", csv_data, "text/csv")})
-    # Listed by Ravi, but used Priya's code: Priya decides.
-    assert app_client.post("/organizations/join", headers=auth(), json={"join_code": priya_code}).json()["pending"]
-    assert [r["email"] for r in app_client.get(f"/organizations/{org_id}/requests", headers=auth(priya)).json()] == ["learner@example.test"]
+    # Listed by Ravi, but used Priya's code: refused, and nothing waits for either.
+    assert app_client.post("/organizations/join", headers=auth(), json={"join_code": priya_code}).status_code == 403
+    assert app_client.get(f"/organizations/{org_id}/requests", headers=auth(priya)).json() == []
     assert app_client.get(f"/organizations/{org_id}/requests", headers=auth(ravi)).json() == []
     # Each staff member sees their own list.
     assert [e["email"] for e in app_client.get(f"/organizations/{org_id}/roster", headers=auth(ravi)).json()] == ["learner@example.test"]
     assert app_client.get(f"/organizations/{org_id}/roster", headers=auth(priya)).json() == []
     # The owner's general code matches any list in the organization.
-    app_client.delete("/organizations/me/request", headers=auth())
     assert app_client.post("/organizations/join", headers=auth(), json={"join_code": org["organization"]["join_code"]}).json()["role"] == "member"
 
 
