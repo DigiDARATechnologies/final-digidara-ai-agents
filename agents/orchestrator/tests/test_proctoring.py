@@ -81,7 +81,7 @@ def interview_agent(api, monkeypatch):
     return calls
 
 
-def _make_org(client):
+def _make_org(client, listed=True):
     created = client.post("/organizations/platform", headers=auth("platform"), json={
         "name": "Anna University", "kind": "college", "admin_email": "admin@example.test"})
     assert created.status_code == 201, created.text
@@ -90,10 +90,11 @@ def _make_org(client):
     from app import db
     from app.models import OrgRosterEntry
 
-    session = db.get_session()
-    session.add(OrgRosterEntry(organization_id=org["organization"]["id"], email="learner@example.test"))
-    session.commit()
-    session.close()
+    if listed:
+        session = db.get_session()
+        session.add(OrgRosterEntry(organization_id=org["organization"]["id"], email="learner@example.test"))
+        session.commit()
+        session.close()
     return org["organization"]["id"], org["organization"]["join_code"]
 
 
@@ -354,7 +355,7 @@ def test_an_assessment_needs_the_creators_coins(api, interview_agent, database):
 def test_learners_see_their_organizations_assessments_and_staff_ones_only_for_their_students(api, database):
     from app.models import User
 
-    org_id, code = _make_org(api)
+    org_id, code = _make_org(api, listed=False)  # the staff list below adds the learner
     staff = api.post(f"/organizations/{org_id}/staff", headers=auth("admin"), json={"name": "Priya", "email": "priya@college.edu"}).json()
     session = database()
     staff_user = session.query(User).filter_by(email="priya@college.edu").one()

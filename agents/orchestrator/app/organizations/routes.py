@@ -568,6 +568,20 @@ async def upload_roster(org_id: str, request: Request, file: UploadFile = File(.
     return _run(roster.upload, user_id, org_id, rows)
 
 
+class RosterEntryIn(BaseModel):
+    """One student added by hand: email required, name and mobile optional."""
+    email: str = Field(max_length=255)
+    name: str = Field(default="", max_length=255)
+    mobile: str = Field(default="", max_length=32)
+
+
+@router.post("/{org_id}/roster", status_code=201)
+@limiter.limit("60/minute")
+def add_roster_entry(org_id: str, request: Request, body: RosterEntryIn, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """Staff, admins or the owner add one student to their list."""
+    return _run(roster.add_one, user_id, org_id, body.name, body.email, body.mobile)
+
+
 @router.get("/{org_id}/roster/template")
 def roster_template(org_id: str, user_id: str = Depends(get_verified_user_id)) -> Response:
     """An example Excel file to fill in: Name, Mobile, Email."""

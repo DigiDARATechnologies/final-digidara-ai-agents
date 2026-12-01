@@ -1074,7 +1074,7 @@ def test_the_student_list_template_downloads(app_client, users):
 
 
 def test_staff_see_and_look_after_only_their_own_students(app_client, users, database):
-    org = _make_org(app_client)
+    org = _make_org(app_client, listed=("other@example.test",))  # the staff list adds the rest
     org_id = org["organization"]["id"]
     staff_id = _staff_login(app_client, database, org_id)
     code = app_client.post(f"/organizations/{org_id}/codes", headers=auth(staff_id), json={"label": "CSE"}).json()["code"]
@@ -1177,7 +1177,7 @@ def test_admins_see_both_boards_of_their_organization_only(app_client, users, da
 def test_staff_are_ranked_on_their_students_readiness_and_activity(app_client, users, database):
     from app.models import TokenUsageEvent
 
-    org = _make_org(app_client)
+    org = _make_org(app_client, listed=())  # the staff list adds the rest
     org_id = org["organization"]["id"]
     priya = _staff_login(app_client, database, org_id)
     ravi = _staff_login(app_client, database, org_id, email="ravi@college.edu", name="Ravi Kumar")
@@ -1315,7 +1315,7 @@ def test_a_learner_sees_their_own_learning(app_client, users, database):
 
 
 def test_staff_see_their_students_and_admins_the_whole_organization(app_client, users, database):
-    org = _make_org(app_client)
+    org = _make_org(app_client, listed=("other@example.test",))  # the staff list adds the rest
     org_id = org["organization"]["id"]
     staff_id = _staff_login(app_client, database, org_id)
     code = app_client.post(f"/organizations/{org_id}/codes", headers=auth(staff_id), json={}).json()["code"]
@@ -1477,3 +1477,35 @@ def test_solving_a_boss_report_messages_the_learner_once_they_open_the_app(app_c
     reopened = app_client.put("/platform-admin/boss-reports/r1/status", headers=auth("platform"), json={"solved": False}).json()
     assert reopened["status"] == "open" and reopened["message"] is None
     assert app_client.put("/platform-admin/boss-reports/nope/status", headers=auth("platform"), json={"solved": True}).status_code == 404
+
+
+def test_each_student_email_is_on_the_list_once(app_client, users, database):
+    org = _make_org(app_client, listed=())
+    org_id = org["organization"]["id"]
+    priya = _staff_login(app_client, database, org_id)
+    ravi = _staff_login(app_client, database, org_id, email="ravi@college.edu", name="Ravi")
+    data = _xlsx([["Name", "Mobile", "Email"],
+                  ["Sir", "+919500406945", "digidaratechnologies.com"],        # no @
+                  ["Asha", "", "asha@college.edu"],                             # mobile is optional
+                  ["Asha again", "9876543210", "ASHA@college.edu"],             # repeated in the file
+                  ["No email", "9876543211", ""]])
+    result = app_client.post(f"/organizations/{org_id}/roster/upload", headers=auth(priya),
+                             files={"file": ("s.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}).json()
+    assert result["added"] == 1 and result["invalid_count"] == 3
+    reasons = {r["row"]: r["reason"] for r in result["invalid"]}
+    assert "needs an @" in reasons[2] and "row 3" in reasons[4] and "email is required" in reasons[5]
+    # Another staff member cannot list the same student again, by file or by hand.
+    csv_data = "Name,Mobile,Email\nAsha,1,asha@college.edu\nBala,,bala@college.edu\n".encode()
+    again = app_client.post(f"/organizations/{org_id}/roster/upload", headers=auth(ravi), files={"file": ("l.csv", csv_data, "text/csv")}).json()
+    assert again["added"] == 1 and "added by Priya" in again["invalid"][0]["reason"]
+    one = app_client.post(f"/organizations/{org_id}/roster", headers=auth(ravi), json={"email": "Asha@college.edu"})
+    assert one.status_code == 409 and "already on the student list" in one.json()["detail"]
+    # Adding one student by hand: email required, mobile optional; the same staff can update their own entry.
+    added = app_client.post(f"/organizations/{org_id}/roster", headers=auth(ravi), json={"name": "Chitra", "email": "chitra@college.edu"})
+    assert added.status_code == 201 and added.json()["email"] == "chitra@college.edu" and added.json()["mobile"] == ""
+    assert app_client.post(f"/organizations/{org_id}/roster", headers=auth(ravi), json={"email": "chitra"}).status_code == 400
+    assert app_client.post(f"/organizations/{org_id}/roster", headers=auth(), json={"email": "x@college.edu"}).status_code == 403
+    updated = app_client.post(f"/organizations/{org_id}/roster", headers=auth(ravi), json={"email": "chitra@college.edu", "mobile": "9876543212"})
+    assert updated.status_code == 201 and updated.json()["mobile"] == "9876543212"
+    assert sorted(e["email"] for e in app_client.get(f"/organizations/{org_id}/roster", headers=auth("admin")).json()) == [
+        "asha@college.edu", "bala@college.edu", "chitra@college.edu"]

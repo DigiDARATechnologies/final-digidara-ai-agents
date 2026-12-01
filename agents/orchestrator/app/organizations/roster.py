@@ -147,43 +147,82 @@ def _clean_mobile(value: str) -> str:
     return digits[:32]
 
 
+def _email_problem(email: str) -> str | None:
+    """Email is the one required field (name and mobile are optional)."""
+    if not email:
+        return "no email (email is required)"
+    if not _EMAIL.match(email) or len(email) > 255:
+        return "not a valid email: it needs an @, like name@college.edu"
+    return None
+
+
+def _owner_name(session, user_id: str | None) -> str:
+    user = session.get(User, user_id) if user_id else None
+    return (user.name or user.email or "another staff member") if user else "another staff member"
+
+
+def _add_rows(session, staff_id: str, org_id: str, rows: list[dict], first_row: int) -> dict:
+    """Each email is on the organization's list once. An email already on the
+    caller's own list gets the new name and mobile; one on someone else's list,
+    or repeated in the same upload, is refused and reported."""
+    existing = {e.email: e for e in session.query(OrgRosterEntry).filter_by(organization_id=org_id).all()}
+    added = updated = 0
+    skipped: list[dict] = []
+    seen: dict[str, int] = {}
+    for number, row in enumerate(rows, start=first_row):
+        email = str(row.get("email") or "").strip().lower()
+        problem = _email_problem(email)
+        if problem is None and email in seen:
+            problem = f"duplicate: the same email is on row {seen[email]}"
+        entry = existing.get(email) if problem is None else None
+        if entry is not None and entry.uploaded_by != staff_id:
+            problem = f"duplicate: already on the student list (added by {_owner_name(session, entry.uploaded_by)})"
+        if problem is not None:
+            skipped.append({"row": number, "email": email, "reason": problem})
+            continue
+        seen[email] = number
+        name = " ".join(str(row.get("name") or "").split())[:255]
+        mobile = _clean_mobile(str(row.get("mobile") or ""))
+        if entry is None:
+            session.add(OrgRosterEntry(organization_id=org_id, email=email, name=name, mobile=mobile, uploaded_by=staff_id))
+            added += 1
+        else:
+            entry.name = name or entry.name
+            entry.mobile = mobile or entry.mobile
+            updated += 1
+    return {"added": added, "updated": updated, "skipped": skipped, "emails": set(seen)}
+
+
 def upload(staff_id: str, org_id: str, rows: list[dict]) -> dict:
-    """Adds the rows to the organization's list (an email already there gets
-    the new name and mobile), and lets listed learners who already have a
-    verified account in no organization join now."""
+    """Adds the file's rows to the organization's list (see _add_rows)."""
     session = db.get_session()
     try:
         _require_admin(session, staff_id, org_id)
-        existing = {e.email: e for e in session.query(OrgRosterEntry).filter_by(organization_id=org_id).all()}
-        added = updated = 0
-        invalid: list[dict] = []
-        seen: set[str] = set()
-        for number, row in enumerate(rows, start=2):
-            email = str(row.get("email") or "").strip().lower()
-            if not _EMAIL.match(email) or len(email) > 255:
-                invalid.append({"row": number, "email": email, "reason": "not a valid email"})
-                continue
-            if email in seen:
-                continue
-            seen.add(email)
-            name = " ".join(str(row.get("name") or "").split())[:255]
-            mobile = _clean_mobile(str(row.get("mobile") or ""))
-            entry = existing.get(email)
-            if entry is None:
-                session.add(OrgRosterEntry(organization_id=org_id, email=email, name=name, mobile=mobile, uploaded_by=staff_id))
-                added += 1
-            else:
-                entry.name = name or entry.name
-                entry.mobile = mobile or entry.mobile
-                # A student is on one list: the latest staff member to upload them.
-                entry.uploaded_by = staff_id
-                updated += 1
+        done = _add_rows(session, staff_id, org_id, rows, first_row=2)
         session.commit()
     finally:
         session.close()
-    approved = _approve_listed_requests(org_id, seen)
-    return {"added": added, "updated": updated, "invalid": invalid[:200], "invalid_count": len(invalid),
+    approved = _approve_listed_requests(org_id, done["emails"])
+    skipped = done["skipped"]
+    return {"added": done["added"], "updated": done["updated"], "invalid": skipped[:200], "invalid_count": len(skipped),
             "joined": 0, "approved": approved}
+
+
+def add_one(staff_id: str, org_id: str, name: str, email: str, mobile: str) -> dict:
+    """Staff add a single student by hand: email required, name and mobile optional."""
+    session = db.get_session()
+    try:
+        _require_admin(session, staff_id, org_id)
+        done = _add_rows(session, staff_id, org_id, [{"name": name, "email": email, "mobile": mobile}], first_row=1)
+        if done["skipped"]:
+            reason = done["skipped"][0]["reason"]
+            raise OrgError(409 if reason.startswith("duplicate") else 400, reason[0].upper() + reason[1:] + ".")
+        session.commit()
+    finally:
+        session.close()
+    _approve_listed_requests(org_id, done["emails"])
+    email = email.strip().lower()
+    return next(e for e in entries(staff_id, org_id) if e["email"] == email)
 
 
 def entries(staff_id: str, org_id: str) -> list[dict]:
