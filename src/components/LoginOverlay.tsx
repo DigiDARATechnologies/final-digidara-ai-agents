@@ -104,7 +104,7 @@ function CollegePanel({ college }: { college: CollegePage }) {
       </div>
       <p className="lg-note lg-college-note">
         Sign in or create your account, then join {college.name}
-        {college.email_join ? " in one click with your college email" : " with the join code your college gave you"}.
+        {college.email_join ? " in one click with the college email your staff added" : " with the join code your staff gave you (for the email they added)"}.
         When you join, {college.name}'s admins and staff see your readiness, levels, activity and chats. You can leave at any time.
       </p>
       <p className="lg-college-powered">Powered by <img src={lightBgLogo} alt="SkillDARA" height={22} /></p>

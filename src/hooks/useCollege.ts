@@ -6,7 +6,9 @@ import {
 import { fetchCollegeOffer, fetchCollegePage, type CollegeOffer, type CollegePage } from "../lib/orgApi";
 import { sessionToken } from "../lib/session";
 
-const HANDOFF_PATH = "/auth/handoff";
+// The college subdomain's /login page (served by the app: nginx sends /auth/* to the API).
+const HANDOFF_PATH = "/login";
+const HANDOFF_PARAM = "handoff_code";
 
 /** Read once, before anything rewrites the address: the college whose page
  * this is (subdomain or /c/<slug>), a hand-off code arriving on a college
@@ -16,7 +18,7 @@ function readAddress() {
   const hostSlug = collegeSlugFromHost();
   const slug = hostSlug || collegeSlugFromPath();
   if (slug) rememberCollege(slug);
-  const handoffCode = hostSlug && window.location.pathname === HANDOFF_PATH ? params.get("code") : null;
+  const handoffCode = hostSlug && /^\/login\/?$/.test(window.location.pathname) ? params.get(HANDOFF_PARAM) : null;
   if (handoffCode || collegeSlugFromPath()) window.history.replaceState({}, "", "/");
   const handoffTo = !hostSlug && window.location.pathname === "/login" ? params.get("handoff") : null;
   if (handoffTo && /^[a-z0-9-]{3,40}$/.test(handoffTo)) rememberHandoff(handoffTo);
@@ -56,7 +58,7 @@ export function useCollege(signedIn: boolean, onSession: (result: TokenResponse)
     if (handoffTo) {
       rememberHandoff(null);
       createHandoff(sessionToken() || "", handoffTo)
-        .then(({ code, slug }) => { window.location.href = `${collegeAddress(slug)}${HANDOFF_PATH}?code=${encodeURIComponent(code)}`; })
+        .then(({ code, slug }) => { window.location.href = `${collegeAddress(slug)}${HANDOFF_PATH}?${HANDOFF_PARAM}=${encodeURIComponent(code)}`; })
         .catch((error: Error) => onToast(error.message));
       return;
     }
