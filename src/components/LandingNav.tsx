@@ -15,10 +15,12 @@ interface LandingNavProps {
   onLogin: () => void;
   onSignup: () => void;
   onHome?: () => void;
+  /** On a college's own page: its logo and name take the brand's place, and SkillDARA's own links are left out. */
+  college?: { name: string; logoUrl: string | null };
 }
 
 /** Top bar shared by the landing page and the login page. Styled by LandingPage.css (.lp-nav*). */
-export default function LandingNav({ logo, onNavigate, onLogin, onSignup, onHome }: LandingNavProps) {
+export default function LandingNav({ logo, onNavigate, onLogin, onSignup, onHome, college }: LandingNavProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   function go(id: string) {
@@ -29,11 +31,21 @@ export default function LandingNav({ logo, onNavigate, onLogin, onSignup, onHome
   return (
     <header className="lp-nav">
       <div className="lp-wrap lp-nav-inner">
-        <a className="lp-brand" href="/" aria-label="SkillDARA home" onClick={onHome ? (e) => { e.preventDefault(); onHome(); } : undefined}>
-          <img src={logo} alt="SkillDARA" height={44} />
-        </a>
+        {college ? (
+          <a className="lp-brand lp-brand-college" href="/" aria-label={`${college.name} home`}>
+            {college.logoUrl && <img src={college.logoUrl} alt="" className="lp-brand-college-logo" />}
+            <span className="lp-brand-college-text">
+              <strong>{college.name}</strong>
+              <small>on SkillDARA</small>
+            </span>
+          </a>
+        ) : (
+          <a className="lp-brand" href="/" aria-label="SkillDARA home" onClick={onHome ? (e) => { e.preventDefault(); onHome(); } : undefined}>
+            <img src={logo} alt="SkillDARA" height={44} />
+          </a>
+        )}
         <nav className={`lp-links ${menuOpen ? "is-open" : ""}`} aria-label="Primary">
-          {NAV_ITEMS.map((item) => (
+          {!college && NAV_ITEMS.map((item) => (
             <button key={item.id} type="button" onClick={() => go(item.id)}>{item.label}</button>
           ))}
           <button type="button" className="lp-links-login" onClick={() => { setMenuOpen(false); onLogin(); }}>Login</button>

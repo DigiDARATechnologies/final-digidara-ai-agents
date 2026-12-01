@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { googleAuthUrl } from "../lib/authApi";
 import LegalModal from "./LegalModal";
 import ForgotPasswordModal from "./ForgotPasswordModal";
@@ -8,6 +8,7 @@ import AgentIcon from "./AgentIcon";
 import { AGENTS } from "../data/landingAgents";
 import { collegeLogoUrl, type CollegePage } from "../lib/orgApi";
 import { googleViaMainUrl, isCollegeSubdomain } from "../lib/college";
+import { collegeFont, inkOn } from "../lib/collegeFonts";
 import "./LoginOverlay.css";
 
 interface LoginOverlayProps {
@@ -93,15 +94,20 @@ function CollegePanel({ college }: { college: CollegePage }) {
   return (
     <section className="lg-copy lg-college">
       <div className="lg-copy-head">
-        {college.has_logo && <img className="lg-college-logo" src={collegeLogoUrl(college.slug)} alt={`${college.name} logo`} />}
+        {college.has_logo && (
+          <div className="lg-college-logo-tile">
+            <img className="lg-college-logo" src={collegeLogoUrl(college.slug)} alt={`${college.name} logo`} />
+          </div>
+        )}
         <h2>{college.name}</h2>
         <p>{college.welcome_text || "Your college uses SkillDARA to help every student get placement-ready."}</p>
       </div>
-      <p className="lg-note">
+      <p className="lg-note lg-college-note">
         Sign in or create your account, then join {college.name}
         {college.email_join ? " in one click with your college email" : " with the join code your college gave you"}.
         When you join, {college.name}'s admins and staff see your readiness, levels, activity and chats. You can leave at any time.
       </p>
+      <p className="lg-college-powered">Powered by <img src={lightBgLogo} alt="SkillDARA" height={22} /></p>
     </section>
   );
 }
@@ -121,6 +127,14 @@ export default function LoginOverlay({ onAuthenticate, onBack, college }: LoginO
   const [consent, setConsent] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const font = useMemo(() => collegeFont(college?.font_family), [college?.font_family]);
+  const theme: CSSProperties | undefined = college ? {
+    ...(college.brand_color ? {
+      "--college-color": college.brand_color, "--college-ink": inkOn(college.brand_color),
+      "--lp-accent": college.brand_color, "--lp-blue": college.brand_color,
+    } : {}),
+    ...(font ? { fontFamily: font.stack } : {}),
+  } as CSSProperties : undefined;
 
   function switchMode(next: "login" | "signup") {
     setMode(next);
@@ -161,10 +175,11 @@ export default function LoginOverlay({ onAuthenticate, onBack, college }: LoginO
   }
 
   return (
-    <div className="login-overlay lp lp-force-light" id="loginOverlay"
-      style={college?.brand_color ? ({ "--college-color": college.brand_color } as CSSProperties) : undefined}>
+    <div className={`login-overlay lp lp-force-light${college ? " lg-is-college" : ""}`} id="loginOverlay"
+      style={theme}>
       <LandingNav
         logo={lightBgLogo}
+        college={college ? { name: college.name, logoUrl: college.has_logo ? collegeLogoUrl(college.slug) : null } : undefined}
         onHome={onBack}
         onNavigate={(id) => { sessionStorage.setItem("lp_scroll", id); onBack?.(); }}
         onLogin={() => switchMode("login")}
@@ -180,7 +195,7 @@ export default function LoginOverlay({ onAuthenticate, onBack, college }: LoginO
             <p className="login-sub">
               {mode === "signup"
                 ? "Start free and put every specialized AI agent to work."
-                : "Log in to pick up where your agents left off."}
+                : college ? `Log in to ${college.name} on SkillDARA.` : "Log in to pick up where your agents left off."}
             </p>
 
             <button type="button" className="btn btn-outline btn-full google-btn" onClick={handleGoogleClick}>

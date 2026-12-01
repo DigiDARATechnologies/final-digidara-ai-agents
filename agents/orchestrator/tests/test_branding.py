@@ -37,7 +37,7 @@ def app_client(database, monkeypatch):
 def college(app_client, users):  # noqa: F811
     org = _make_org(app_client)["organization"]
     saved = app_client.put(f"/organizations/{org['id']}/branding", headers=auth("admin"), json={
-        "slug": "anna-univ", "brand_color": "#1D4ED8", "welcome_text": "Welcome,  Anna students!", "logo": PNG,
+        "slug": "anna-univ", "brand_color": "#1D4ED8", "font_family": "Poppins", "welcome_text": "Welcome,  Anna students!", "logo": PNG,
         "email_domains": ["@Anna.edu.in", "anna.edu.in"]})
     assert saved.status_code == 200, saved.text
     return org
@@ -53,7 +53,7 @@ def set_email(database, user_id, email, google=False, verified=True):
 def test_the_public_page_shows_only_the_look(app_client, college):
     page = app_client.get("/organizations/public/anna-univ").json()
     assert page == {"slug": "anna-univ", "name": "Anna University", "kind": "college", "brand_color": "#1d4ed8",
-                    "welcome_text": "Welcome, Anna students!", "has_logo": True, "email_join": True}
+                    "font_family": "poppins", "welcome_text": "Welcome, Anna students!", "has_logo": True, "email_join": True}
     logo = app_client.get("/organizations/public/ANNA-UNIV/logo")
     assert logo.status_code == 200 and logo.headers["content-type"] == "image/png"
     assert app_client.get("/organizations/public/nobody").status_code == 404
@@ -61,7 +61,7 @@ def test_the_public_page_shows_only_the_look(app_client, college):
 
 def test_settings_are_checked_and_kept_to_the_college(app_client, college, users):  # noqa: F811
     org_id = college["id"]
-    bad = [{"slug": "www"}, {"slug": "a"}, {"slug": "Bad Slug"}, {"brand_color": "blue"},
+    bad = [{"slug": "www"}, {"slug": "a"}, {"slug": "Bad Slug"}, {"brand_color": "blue"}, {"font_family": "Comic Sans"},
            {"email_domains": ["gmail.com"]}, {"email_domains": ["not a domain"]}, {"enabled_agents": []},
            {"enabled_agents": ["nope_agent"]}, {"logo": "data:image/png;base64,AAAA"}]
     for body in bad:

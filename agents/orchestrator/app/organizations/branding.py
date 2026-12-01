@@ -32,6 +32,8 @@ RESERVED_SLUGS = frozenset({
     "digidara", "platform", "dashboard", "c",
 })
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+# The fonts a college can choose for its page (the frontend serves each: src/lib/collegeFonts.ts).
+FONTS = ("jakarta", "inter", "poppins", "roboto", "montserrat", "open-sans", "lora")
 DOMAIN = re.compile(r"^(?=.{4,120}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$")
 # Domains anyone can sign up on: never a college's own.
 PUBLIC_DOMAINS = frozenset({
@@ -100,7 +102,7 @@ def _check_logo(data_url: str) -> str:
 
 def _view(session, org: Organization) -> dict:
     return {
-        "slug": org.slug, "brand_color": org.brand_color, "welcome_text": org.welcome_text,
+        "slug": org.slug, "brand_color": org.brand_color, "font_family": org.font_family, "welcome_text": org.welcome_text,
         "email_domains": list(org.email_domains or []), "enabled_agents": org.enabled_agents,
         "all_agents": [{"id": name, "name": label} for name, label in LEVELED_AGENTS.items()],
         "has_logo": session.get(OrgLogo, org.id) is not None,
@@ -135,6 +137,11 @@ def update(user_id: str, org_id: str, fields: dict) -> dict:
             if color and not COLOR.match(color):
                 raise OrgError(400, "Choose the colour as #RRGGBB.")
             org.brand_color = color.lower() or None
+        if "font_family" in fields:
+            font = (fields["font_family"] or "").strip().lower()
+            if font and font not in FONTS:
+                raise OrgError(400, "Choose one of the listed fonts.")
+            org.font_family = font or None
         if "welcome_text" in fields:
             org.welcome_text = " ".join(str(fields["welcome_text"] or "").split())[:200] or None
         if "email_domains" in fields:
@@ -171,6 +178,7 @@ def public_page(slug: str) -> dict:
             raise OrgError(404, "No college uses this address.")
         return {
             "slug": org.slug, "name": org.name, "kind": org.kind, "brand_color": org.brand_color,
+            "font_family": org.font_family,
             "welcome_text": org.welcome_text, "has_logo": session.get(OrgLogo, org.id) is not None,
             # Only whether email joining is on, so the page can say so; not the domains.
             "email_join": bool(org.email_domains),

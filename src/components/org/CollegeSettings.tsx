@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { collegeAddress, COLLEGE_BASE_DOMAIN } from "../../lib/college";
+import { COLLEGE_FONTS } from "../../lib/collegeFonts";
 import { collegeLogoUrl, fetchCollegeSettings, saveCollegeSettings, type CollegeSettings as Settings } from "../../lib/orgApi";
 
 const MAX_LOGO_BYTES = 200_000;
@@ -20,7 +21,7 @@ function readLogo(file: File): Promise<string> {
  * agents its students may use. */
 export default function CollegeSettings({ orgId, onToast }: { orgId: string; onToast: (message: string) => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [form, setForm] = useState({ slug: "", brand_color: "#365f91", welcome_text: "", domains: "" });
+  const [form, setForm] = useState({ slug: "", brand_color: "#365f91", font_family: "jakarta", welcome_text: "", domains: "" });
   const [agents, setAgents] = useState<string[]>([]);
   const [logo, setLogo] = useState<string | undefined>(undefined);   // undefined: unchanged, "": remove
   const [error, setError] = useState("");
@@ -29,7 +30,7 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
 
   function apply(next: Settings) {
     setSettings(next);
-    setForm({ slug: next.slug ?? "", brand_color: next.brand_color ?? "#365f91", welcome_text: next.welcome_text ?? "",
+    setForm({ slug: next.slug ?? "", brand_color: next.brand_color ?? "#365f91", font_family: next.font_family ?? "jakarta", welcome_text: next.welcome_text ?? "",
       domains: next.email_domains.join(", ") });
     setAgents(next.enabled_agents ?? next.all_agents.map((a) => a.id));
     setLogo(undefined);
@@ -46,7 +47,8 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
     setError("");
     try {
       const next = await saveCollegeSettings(orgId, {
-        slug: form.slug.trim().toLowerCase() || null, brand_color: form.brand_color, welcome_text: form.welcome_text,
+        slug: form.slug.trim().toLowerCase() || null, brand_color: form.brand_color,
+        font_family: form.font_family === "jakarta" ? null : form.font_family, welcome_text: form.welcome_text,
         email_domains: form.domains.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean), enabled_agents: agents,
         ...(logo !== undefined ? { logo } : {}),
       });
@@ -82,6 +84,11 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
         )}
         <label className="field"><span>Main colour</span>
           <input type="color" value={form.brand_color} onChange={(e) => setForm({ ...form, brand_color: e.target.value })} />
+        </label>
+        <label className="field"><span>Font <small>(your login page)</small></span>
+          <select value={form.font_family} onChange={(e) => setForm({ ...form, font_family: e.target.value })}>
+            {COLLEGE_FONTS.map((f) => <option key={f.id} value={f.id} style={{ fontFamily: f.stack }}>{f.label}</option>)}
+          </select>
         </label>
         <label className="field"><span>Welcome line <small>(shown on your login page)</small></span>
           <input value={form.welcome_text} maxLength={200} placeholder="Welcome, ABC College students!"

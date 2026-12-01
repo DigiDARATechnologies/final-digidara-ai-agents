@@ -20,6 +20,8 @@ export interface SidebarProps {
   activeView?: string;
   /** Assessments come from an organization: the item shows only for its members. */
   inOrganization?: boolean;
+  /** On a college's own subdomain: its logo and name in place of SkillDARA's. */
+  college?: { name: string; logoUrl: string | null } | null;
   chats: Chat[];
   currentChatId: string | null;
   userMenuOpen: boolean;
@@ -53,6 +55,7 @@ export default function Sidebar({
   homeActive,
   activeView,
   inOrganization = false,
+  college = null,
   chats,
   currentChatId,
   userMenuOpen,
@@ -145,11 +148,22 @@ export default function Sidebar({
       <div className="sidebar-top">
         <button type="button" className="brand brand-home" onClick={onGoHome} aria-label="SkillDARA agents home"
           aria-current={homeActive ? "page" : undefined}>
-          <Logo
-            variant={collapsed ? "icon" : "full"}
-            size={collapsed ? 40 : 42}
-            src={collapsed ? undefined : darkBgLogo}
-          />
+          {college ? (
+            <span className="brand-college">
+              {college.logoUrl
+                ? <img className="brand-college-logo" src={college.logoUrl} alt="" />
+                : <span className="brand-college-initial" aria-hidden="true">{college.name.charAt(0).toUpperCase()}</span>}
+              {!collapsed && (
+                <span className="brand-college-text"><strong>{college.name}</strong><small>on SkillDARA</small></span>
+              )}
+            </span>
+          ) : (
+            <Logo
+              variant={collapsed ? "icon" : "full"}
+              size={collapsed ? 40 : 42}
+              src={collapsed ? undefined : darkBgLogo}
+            />
+          )}
         </button>
         <button className="icon-btn sidebar-close-mobile" onClick={onCloseMobile} aria-label="Close menu">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>

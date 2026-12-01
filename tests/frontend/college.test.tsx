@@ -84,3 +84,19 @@ test("agents the student's college turned off are hidden", () => {
   act(() => setCollegeAgents(null));
   expect(result.current).toHaveLength(LIVE_AGENTS.length);
 });
+
+test('text on a college colour stays readable, and the app keeps its own look off the college subdomain', async () => {
+  const { inkOn } = await import('../../src/lib/collegeFonts');
+  expect(inkOn('#1d4ed8')).toBe('#fff');
+  expect(inkOn('#fde047')).toBe('#14142b');
+  const { useCollegeTheme } = await import('../../src/hooks/useCollegeTheme');
+  const { result } = renderHook(() => useCollegeTheme({ ...page, font_family: 'poppins' }));
+  expect(result.current).toBeNull();
+  expect(document.documentElement.style.getPropertyValue('--accent1')).toBe('');
+});
+
+test("a college's login page shows its name in the top bar instead of SkillDARA's links", () => {
+  render(<LoginOverlay college={page} onAuthenticate={jest.fn()} />);
+  expect(screen.getByText('on SkillDARA')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Pricing' })).toBeNull();
+});

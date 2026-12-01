@@ -181,6 +181,7 @@ class BrandingIn(BaseModel):
     """Only the fields sent are changed."""
     slug: str | None = Field(default=None, max_length=40)
     brand_color: str | None = Field(default=None, max_length=7)
+    font_family: str | None = Field(default=None, max_length=20)
     welcome_text: str | None = Field(default=None, max_length=200)
     # A data URL (JPEG/PNG/WebP, under 200 KB); "" removes the logo.
     logo: str | None = Field(default=None, max_length=300_000)
