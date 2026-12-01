@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import OrgAssistant from "../org/OrgAssistant";
 import OrgDashboard from "../org/OrgDashboard";
 import PlatformLicenceForm from "./PlatformLicenceForm";
+import { collegeAddress, COLLEGE_BASE_DOMAIN } from "../../lib/college";
 import {
-  fetchPlatformOrgs, platformCreateOrg, platformDeleteOrg, platformGiveCoins, platformUpdateOrg, type OrgCoins, type PlatformCreateResult, type PlatformOrg,
+  fetchPlatformOrgs, platformCreateOrg, saveCollegeSettings, platformDeleteOrg, platformGiveCoins, platformUpdateOrg, type OrgCoins, type PlatformCreateResult, type PlatformOrg,
 } from "../../lib/orgApi";
 import "../org/Org.css";
 
@@ -22,7 +23,7 @@ const COIN_FIELDS: { key: keyof OrgCoins; label: string }[] = [
   { key: "student_coins", label: "For each student" },
 ];
 
-interface OrgEdit { id: string; name: string; kind: string; member_limit: number; calls_per_minute: number; parent_id: string; coins: OrgCoins }
+interface OrgEdit { id: string; name: string; kind: string; member_limit: number; calls_per_minute: number; parent_id: string; slug: string; coins: OrgCoins }
 
 /** "Licence: 120 of 200 seats, until 1 Dec 2027", or "No seat licence". */
 function licenceText(org: PlatformOrg): string {
@@ -111,7 +112,7 @@ export default function OrganizationsPanel() {
   }
 
   function startEdit(org: PlatformOrg) {
-    setCoinEdit({ id: org.id, name: org.name, kind: org.kind, member_limit: org.member_limit, calls_per_minute: org.calls_per_minute ?? 0, parent_id: org.parent_id ?? "", coins: coinsOf(org) });
+    setCoinEdit({ id: org.id, name: org.name, kind: org.kind, member_limit: org.member_limit, calls_per_minute: org.calls_per_minute ?? 0, parent_id: org.parent_id ?? "", slug: org.slug ?? "", coins: coinsOf(org) });
   }
 
   async function remove(org: PlatformOrg) {
@@ -143,6 +144,9 @@ export default function OrganizationsPanel() {
     try {
       await platformUpdateOrg(org.id, { name: coinEdit.name.trim(), kind: coinEdit.kind, member_limit: coinEdit.member_limit,
         calls_per_minute: coinEdit.calls_per_minute, parent_id: coinEdit.parent_id, ...coinEdit.coins });
+      // The address is the college page's setting (organizations/branding.py); saved only when it changed.
+      const slug = coinEdit.slug.trim().toLowerCase();
+      if (slug !== (org.slug ?? "")) await saveCollegeSettings(org.id, { slug: slug || null });
       if (giveNow) {
         const given = await platformGiveCoins(org.id);
         setToast(given.people ? `${given.coins.toLocaleString()} coins given to ${given.people} ${given.people === 1 ? "person" : "people"}.`
@@ -168,7 +172,9 @@ export default function OrganizationsPanel() {
     );
   }
 
-  const visible = orgs.filter((o) => `${o.name} ${o.admins.map((a) => a.email).join(" ")}`.toLowerCase().includes(search.toLowerCase()));
+  const visible = orgs.filter((o) => `${o.name} ${o.slug ?? ""} ${o.admins.map((a) => a.email).join(" ")}`.toLowerCase().includes(search.toLowerCase()));
+  const nameOf = (id: string | null | undefined) => orgs.find((o) => o.id === id)?.name;
+  const collegesUnder = (id: string) => orgs.filter((o) => o.parent_id === id).length;
   const totals = { orgs: orgs.length, members: orgs.reduce((sum, o) => sum + (o.member_count ?? 0), 0), active: orgs.filter((o) => o.status === "active").length };
 
   return (
@@ -232,7 +238,7 @@ export default function OrganizationsPanel() {
         <section className="org-card">
           <div className="org-card-head">
             <h3>Organizations</h3>
-            <input className="org-search" placeholder="Search name or admin email" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className="org-search" placeholder="Search name, address or admin email" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           <ul className="org-code-list">
             {visible.map((org) => (
@@ -242,6 +248,13 @@ export default function OrganizationsPanel() {
                   <span>{org.member_count ?? 0} / {org.member_limit ? org.member_limit : "Unlimited"} members · {org.active_codes} active code{org.active_codes === 1 ? "" : "s"}</span>
                   <span className="org-staff-class">Coins: admin {coinsOf(org).admin_coins} · staff {coinsOf(org).staff_coins} · student {coinsOf(org).student_coins}</span>
                   <span className="org-staff-class">{licenceText(org)}</span>
+                  <span className="org-address">
+                    {org.slug
+                      ? <a href={collegeAddress(org.slug)} target="_blank" rel="noreferrer">{`${org.slug}.${COLLEGE_BASE_DOMAIN}`}</a>
+                      : <em>No address yet: set it in Edit</em>}
+                    {org.kind === "university" && <span> · University with {collegesUnder(org.id)} college{collegesUnder(org.id) === 1 ? "" : "s"}</span>}
+                    {org.parent_id && nameOf(org.parent_id) && <span> · Under {nameOf(org.parent_id)}</span>}
+                  </span>
                   <small>{org.admins.map((a) => a.email).join(", ") || "No admin"}{org.status === "suspended" ? " · suspended" : ""}</small>
                 </div>
                 {coinEdit?.id !== org.id && (
@@ -261,6 +274,13 @@ export default function OrganizationsPanel() {
                   <div className="org-staff-edit">
                     <label className="field"><span>Organization name</span>
                       <input value={coinEdit.name} required minLength={2} maxLength={255} onChange={(e) => setCoinEdit({ ...coinEdit, name: e.target.value })} />
+                    </label>
+                    <label className="field"><span>Address <small>(its own page)</small></span>
+                      <div className="org-slug-field">
+                        <input value={coinEdit.slug} maxLength={40} placeholder="abc-college"
+                          onChange={(e) => setCoinEdit({ ...coinEdit, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} />
+                        <span className="rd-muted">.{COLLEGE_BASE_DOMAIN}</span>
+                      </div>
                     </label>
                     <label className="field"><span>Type</span>
                       <select value={coinEdit.kind} onChange={(e) => setCoinEdit({ ...coinEdit, kind: e.target.value })}>

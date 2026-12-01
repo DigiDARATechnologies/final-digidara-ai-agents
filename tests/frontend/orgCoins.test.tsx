@@ -1,4 +1,6 @@
+jest.mock('../../src/lib/collegeEnv', () => ({ COLLEGE_BASE_DOMAIN: 'skilldara.com', MAIN_ORIGIN: 'https://www.skilldara.com' }));
 jest.mock('../../src/lib/orgApi', () => ({
+  saveCollegeSettings: jest.fn(),
   fetchPlatformOrgs: jest.fn(), platformCreateOrg: jest.fn(), platformUpdateOrg: jest.fn(), platformGiveCoins: jest.fn(), platformDeleteOrg: jest.fn(),
 }));
 jest.mock('../../src/components/org/OrgDashboard', () => ({ __esModule: true, default: () => null }));
@@ -82,4 +84,22 @@ test('a college is put under a university', async () => {
   fireEvent.change(item.getByLabelText('Under university'), { target: { value: 'u1' } });
   fireEvent.click(item.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(api.platformUpdateOrg).toHaveBeenCalledWith('o1', expect.objectContaining({ parent_id: 'u1' })));
+});
+
+test("every organization's own address is shown, and set from Edit", async () => {
+  const uni = { ...org, id: 'u1', name: 'State University', kind: 'university', slug: null };
+  const college = { ...org, slug: 'abc-college', parent_id: 'u1' };
+  api.fetchPlatformOrgs.mockResolvedValue([college, uni]);
+  api.platformUpdateOrg.mockResolvedValue(college);
+  api.saveCollegeSettings.mockResolvedValue({} as never);
+  render(<OrganizationsPanel />);
+  expect(await screen.findByRole('link', { name: 'abc-college.skilldara.com' })).toHaveAttribute('href', 'https://abc-college.skilldara.com');
+  expect(screen.getByText(/Under State University/)).toBeInTheDocument();
+  expect(screen.getByText(/University with 1 college/)).toBeInTheDocument();
+  expect(screen.getByText(/No address yet/)).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+  const item = within(screen.getByText('State University').closest('li') as HTMLElement);
+  fireEvent.change(item.getByPlaceholderText('abc-college'), { target: { value: 'State Uni' } });
+  fireEvent.click(item.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.saveCollegeSettings).toHaveBeenCalledWith('u1', { slug: 'stateuni' }));
 });

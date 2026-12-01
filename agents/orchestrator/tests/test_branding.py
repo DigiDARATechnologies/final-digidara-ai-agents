@@ -77,6 +77,9 @@ def test_settings_are_checked_and_kept_to_the_college(app_client, college, users
     # Only the sent fields change; the domains were cleaned.
     view = app_client.put(f"/organizations/{org_id}/branding", headers=auth("admin"), json={"welcome_text": "Hi"}).json()
     assert view["slug"] == "anna-univ" and view["email_domains"] == ["anna.edu.in"] and view["welcome_text"] == "Hi"
+    # The platform admin's list shows every organization's address.
+    listed = {o["id"]: o for o in app_client.get("/organizations/all", headers=auth("platform")).json()}
+    assert listed[org_id]["slug"] == "anna-univ" and listed[other_id]["slug"] is None
 
 
 def test_a_verified_college_email_joins_in_one_click(app_client, college, database):
