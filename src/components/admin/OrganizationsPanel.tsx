@@ -236,7 +236,7 @@ export default function OrganizationsPanel() {
           </div>
           <ul className="org-code-list">
             {visible.map((org) => (
-              <li key={org.id} className={`${org.status === "active" ? "" : "off"}${coinEdit?.id === org.id ? " org-staff-editing" : ""}`}>
+              <li key={org.id} className={`${org.status === "active" ? "" : "off"}${coinEdit?.id === org.id || licenceOrgId === org.id ? " org-staff-editing" : ""}`}>
                 <div>
                   <b>{org.name}</b>
                   <span>{org.member_count ?? 0} / {org.member_limit ? org.member_limit : "Unlimited"} members · {org.active_codes} active code{org.active_codes === 1 ? "" : "s"}</span>
