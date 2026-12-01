@@ -335,3 +335,14 @@ button.org-bar-row:hover { background: var(--surf-2); }
 .org-slug-field input { flex: 1; }
 .org-logo-preview { max-height: 64px; max-width: 200px; object-fit: contain; display: block; margin: 6px 0; }
 .org-agent-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; margin-bottom: 8px; }
+
+/* Platform admin licence form under a college's row (PlatformLicenceForm.tsx):
+   full row width, fields wrap instead of squeezing three into a narrow column. */
+.org-staff-edit { flex-basis: 100%; }
+.org-licence-admin { display: grid; gap: 16px; }
+.org-licence-admin form { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line-1); }
+.org-licence-admin h4 { margin: 0; font-size: 15px; }
+.org-licence-admin h4 small { font-weight: 400; color: var(--text-muted, #667085); }
+.org-licence-admin .org-class-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 0; }
+.org-licence-admin .field span { white-space: normal; }
+.org-licence-admin > .btn, .org-licence-admin form > .btn { justify-self: start; }
