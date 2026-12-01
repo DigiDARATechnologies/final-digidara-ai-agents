@@ -80,8 +80,27 @@
 .login-overlay .forgot-resend{ font-size:13.5px; text-align:center; margin-top:12px; color:#475467; }
 .login-overlay .form-notice{ color:#067647; background:#ecfdf3; border:1px solid #abefc6; border-radius:8px; padding:8px 12px; font-size:14px; margin:8px 0; }
 
-/* A college's own login page (LoginOverlay college prop) */
-.lg-college .lg-copy-head h2 { color: var(--college-color, inherit); }
-.lg-college-logo { max-height: 72px; max-width: 220px; object-fit: contain; margin-bottom: 16px; display: block; }
-.lg-college .lg-note { max-width: 46ch; line-height: 1.5; }
-#loginOverlay[style*="--college-color"] .btn-primary { background: var(--college-color); border-color: var(--college-color); }
+/* A college's own login page (LoginOverlay college prop): its logo, name and colour everywhere */
+.lg-college { align-items: center; justify-content: center; gap: 22px; padding: 48px 32px; }
+.lg-is-college .lg-college { background:
+  radial-gradient(520px 360px at 10% 0%, color-mix(in srgb, var(--college-color, #8b7bff) 26%, transparent), transparent 70%),
+  radial-gradient(520px 380px at 100% 100%, color-mix(in srgb, var(--college-color, #5ec8ff) 18%, transparent), transparent 70%),
+  color-mix(in srgb, var(--college-color, #4f46e5) 5%, #fff); }
+.lg-college .lg-copy-head { display: flex; flex-direction: column; align-items: center; }
+.lg-college .lg-copy-head h2 { color: var(--college-color, var(--lp-text)); }
+.lg-college-logo-tile { display: flex; align-items: center; justify-content: center; width: 140px; height: 140px; margin-bottom: 22px; padding: 14px;
+  border-radius: 28px; background: #fff; border: 1px solid color-mix(in srgb, var(--college-color, #4f46e5) 20%, #e3e7f2);
+  box-shadow: 0 20px 44px -24px color-mix(in srgb, var(--college-color, #4f46e5) 60%, transparent); }
+.lg-college-logo { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.lg-college .lg-college-note { display: block; max-width: 46ch; margin: 0 auto; line-height: 1.6; font-weight: 500; color: var(--lp-dim); }
+.lg-college-powered { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--lp-dim); }
+.lg-college-powered img { display: block; }
+.lg-is-college[style*="--college-color"] .btn-primary,
+.lg-is-college[style*="--college-color"] .lp-btn-primary { background: var(--college-color); border-color: var(--college-color);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--college-color) 35%, transparent); }
+.lg-is-college[style*="--college-color"] .btn-primary:hover,
+.lg-is-college[style*="--college-color"] .lp-btn-primary:hover { background: color-mix(in srgb, var(--college-color) 85%, #000); }
+.login-overlay.lp.lg-is-college[style*="--college-color"] .login-card .link-btn { color: var(--college-color); }
+.login-overlay.lp.lg-is-college[style*="--college-color"] .login-card .link-btn:hover { color: color-mix(in srgb, var(--college-color) 80%, #000); }
+.lg-is-college[style*="--college-color"] .lp-nav { border-bottom: 3px solid var(--college-color); }
+.lg-is-college[style*="--college-color"] .field input:focus { border-color: var(--college-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--college-color) 18%, transparent); }
