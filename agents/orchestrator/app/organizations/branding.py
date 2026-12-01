@@ -223,8 +223,11 @@ def _may_join_by_email(session, org: Organization, user: User | None) -> bool:
 
 def offer(user_id: str, slug: str) -> dict:
     """For a signed-in learner on a college's page: can they join it in one
-    click (their verified email is on the college's domain), or do they need
-    a join code? Says nothing about the college's members or domains."""
+    click (their verified email is on the college's domain), do they need a
+    join code, or is their email on no staff list yet (not_listed)? Says
+    nothing about the college's members or domains."""
+    from app.organizations import roster
+
     session = db.get_session()
     try:
         org = _by_slug(session, slug)
@@ -236,9 +239,14 @@ def offer(user_id: str, slug: str) -> dict:
             state = "member" if member.organization_id == org.id else "other_organization"
         elif _may_join_by_email(session, org, user):
             state = "full" if is_full(org, _count(session, org.id)) or no_student_seat(session, org) else "email"
+        elif user is None or not roster.is_listed(session, org.id, user):
+            # On no staff list (or the email is not verified): no join code can let them in.
+            state = "not_listed"
         else:
             state = "code"
-        return {"organization_id": org.id, "name": org.name, "slug": org.slug, "state": state}
+        return {"organization_id": org.id, "name": org.name, "slug": org.slug, "state": state,
+                "email": user.email if user is not None else None,
+                "email_verified": bool(user is not None and _email_verified(user))}
     finally:
         session.close()
 

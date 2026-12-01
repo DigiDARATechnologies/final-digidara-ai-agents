@@ -324,7 +324,11 @@ export interface CollegePage {
   email_join: boolean;
 }
 /** member: already in it; email: one click with their college email; code: needs a join code; full: no seat left. */
-export interface CollegeOffer { organization_id: string; name: string; slug: string; state: "member" | "other_organization" | "email" | "code" | "full" }
+/** not_listed: their email is on no staff list yet, so no join code can let them in. */
+export interface CollegeOffer {
+  organization_id: string; name: string; slug: string; state: "member" | "other_organization" | "email" | "code" | "full" | "not_listed";
+  email?: string | null; email_verified?: boolean;
+}
 export interface CollegeSettings {
   slug: string | null; brand_color: string | null; font_family?: string | null; welcome_text: string | null; email_domains: string[];
   /** null: every agent. */

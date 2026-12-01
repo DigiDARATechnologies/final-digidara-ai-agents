@@ -84,8 +84,9 @@ def test_settings_are_checked_and_kept_to_the_college(app_client, college, users
 
 def test_a_verified_college_email_joins_in_one_click(app_client, college, database):
     set_email(database, "other", "ravi@anna.edu.in", google=True)
-    # On the domain but not on any staff list: no one-click joining.
-    assert app_client.get("/organizations/offer/anna-univ", headers=auth("other")).json()["state"] == "code"
+    # On the domain but not on any staff list: no one-click joining, and the offer says why.
+    offer = app_client.get("/organizations/offer/anna-univ", headers=auth("other")).json()
+    assert offer["state"] == "not_listed" and offer["email"] == "ravi@anna.edu.in"
     refused = app_client.post("/organizations/join-by-email", headers=auth("other"), json={"slug": "anna-univ"})
     assert refused.status_code == 403 and "student list" in refused.json()["detail"]
     _list_students(college["id"], "ravi@anna.edu.in")
@@ -101,6 +102,9 @@ def test_a_verified_college_email_joins_in_one_click(app_client, college, databa
 
 def test_another_or_unverified_email_needs_a_join_code(app_client, college, database):
     set_email(database, "other", "ravi@gmail.com", google=True)
+    assert app_client.get("/organizations/offer/anna-univ", headers=auth("other")).json()["state"] == "not_listed"
+    # On a staff list: the join code is the way in.
+    _list_students(college["id"], "ravi@gmail.com")
     assert app_client.get("/organizations/offer/anna-univ", headers=auth("other")).json()["state"] == "code"
     assert app_client.post("/organizations/join-by-email", headers=auth("other"), json={"slug": "anna-univ"}).status_code == 403
     # On the domain but the address was never proven.

@@ -60,6 +60,15 @@ test('without a college email the student is sent to the join-code screen', () =
   expect(onUseCode).toHaveBeenCalled();
 });
 
+test('an email on no staff list is told to ask staff, not sent to a code that cannot work', () => {
+  const onUseCode = jest.fn();
+  render(<CollegeJoinPrompt offer={{ organization_id: 'o1', name: 'Anna University', slug: 'anna-univ', state: 'not_listed',
+    email: 'ravi@gmail.com', email_verified: true }} onJoined={jest.fn()} onUseCode={onUseCode} onClose={jest.fn()} onToast={jest.fn()} />);
+  expect(screen.getByText('ravi@gmail.com')).toBeTruthy();
+  expect(screen.getByText(/Ask your staff to add this email/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Enter join code' })).toBeNull();
+});
+
 test("the college's admin sets its address, email domains and agents", async () => {
   const settings = { slug: null, brand_color: null, welcome_text: null, email_domains: [], enabled_agents: null, has_logo: false,
     all_agents: [{ id: 'aptitude_agent', name: 'Aptitude Trainer' }, { id: 'job_agent', name: 'Job Agent' }] };
