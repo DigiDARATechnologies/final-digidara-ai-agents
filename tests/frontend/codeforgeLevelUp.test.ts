@@ -96,3 +96,22 @@ test('the problem list opens on the course recommended for the learner goal', as
   expect(problemListCourse({ courses })).toBe('ai-machine-learning');
   expect(problemListCourse({ courses, courseSlug: 'data-science' })).toBe('data-science');
 });
+
+test('after the learner switches role, the problem list follows the new role', async () => {
+  const { problemListCourse, problemListScope } = await import('../../src/lib/codeforgeFlow');
+  const courses = [
+    { slug: 'python-full-stack', name: 'Python Full Stack Development', description: 'Backend, database, and browser technologies.' },
+    { slug: 'ai-machine-learning', name: 'AI and Machine Learning', description: 'Python and numerical foundations used in machine learning.' },
+  ] as never;
+  const asRole = (role: string, skills: string[]) => setLearnerContext({ profile: { onboarding_completed: true, target_role: role,
+    degree: 'b.e', skills, experience: 'fresher' }, levels: [] } as never);
+  // Chosen while a full stack developer.
+  asRole('full stack developer', ['python', 'react']);
+  const chat = { courses, courseSlug: 'python-full-stack', courseRole: 'full stack developer', technologySlug: 'react-js' } as never;
+  expect(problemListCourse(chat)).toBe('python-full-stack');
+  // Now an AI engineer: the list opens on the AI course, not on the old course's language.
+  asRole('ai engineer', ['machine learning']);
+  expect(problemListScope(chat)).toEqual({ courseSlug: 'ai-machine-learning', technologySlug: undefined });
+  // A chat from before courseRole was kept: the old course gives way when it does not suit the new role.
+  expect(problemListCourse({ courses, courseSlug: 'python-full-stack' })).toBe('ai-machine-learning');
+});

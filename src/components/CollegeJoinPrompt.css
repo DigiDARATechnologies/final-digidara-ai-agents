@@ -1,0 +1,7 @@
+/* The "Join <college>" prompt on a college's subdomain (CollegeJoinPrompt) */
+.cjp-card { max-width: 460px; width: calc(100% - 32px); }
+.cjp-card .modal-body p { margin: 0 0 12px; line-height: 1.55; }
+.cjp-card .modal-body p.rd-muted { font-size: 14px; }
+.cjp-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+.cjp-actions .btn { min-width: 110px; justify-content: center; }
+@media (max-width: 480px) { .cjp-actions .btn { flex: 1 1 100%; } }
