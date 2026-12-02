@@ -70,7 +70,7 @@ PLANS: dict[str, dict] = {
     # the share of these tokens that its price is of INR 4,999 (399/4,999 =
     # 7.98%, and so on); top-up coins are unchanged.
     "lifetime": {
-        "name": "DigiDARA AI Agents",
+        "name": "SkillDARA AI Agents",
         "kind": "main",
         "amount": 423644,
         "currency": "INR",
