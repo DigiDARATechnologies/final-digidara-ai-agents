@@ -47,6 +47,7 @@ import { onSessionSwitched, sessionToken, setSessionToken } from "./lib/session"
 import { setCollegeAgents } from "./lib/collegeAgents";
 import { useCollege } from "./hooks/useCollege";
 import { useCollegeTheme } from "./hooks/useCollegeTheme";
+import CollegeNotFound from "./components/CollegeNotFound";
 import CollegeJoinPrompt from "./components/CollegeJoinPrompt";
 import RatingPrompt from "./components/RatingPrompt";
 import { fetchBillingSummary } from "./lib/billingApi";
@@ -356,7 +357,7 @@ export default function App() {
 
   // A college's own address (<slug>.skilldara.com or /c/<slug>): its login
   // page, sign-ins handed over from www, and joining it after signing in.
-  const { college, offer: collegeOffer, dismissOffer: dismissCollegeOffer } = useCollege(Boolean(user), (result) => {
+  const { college, offer: collegeOffer, dismissOffer: dismissCollegeOffer, collegeHost, collegeHostName, retryHost } = useCollege(Boolean(user), (result) => {
     const newUser = toUser(result.user);
     setSessionToken(result.access_token);
     localStorage.setItem("digidara_user", JSON.stringify(newUser));
@@ -2073,6 +2074,11 @@ export default function App() {
     setSettingsOpen(false);
     showToast("Chat history cleared.");
   }
+
+  // A <name>.skilldara.com address no college uses shows only "not found";
+  // while a college address loads, nothing flashes the main landing page.
+  if (collegeHost === "missing") return <CollegeNotFound name={collegeHostName ?? ""} onRetry={retryHost} />;
+  if (collegeHost === "loading" && !user) return <div className="college-loading" aria-busy="true" />;
 
   if (!user) {
     if (googleAuthPending) {
