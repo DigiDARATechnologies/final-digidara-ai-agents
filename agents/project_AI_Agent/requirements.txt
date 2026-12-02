@@ -1,14 +1,14 @@
-fastapi>=0.162.0,<1
-uvicorn[standard]==0.54.0
-python-multipart==0.0.32
-sqlalchemy==2.1.6
-pymysql==1.2.3
+fastapi>=0.165.0,<1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+sqlalchemy==2.1.9
+pymysql==1.2.4
 cryptography==50.0.2
 python-dotenv==1.2.4
-langgraph==1.2.18
-langgraph-checkpoint==4.3.1
-langgraph-sdk==0.4.10
-langchain-core==1.7.1
+langgraph==1.2.24
+langgraph-checkpoint==4.3.2
+langgraph-sdk==0.4.14
+langchain-core==1.8.5
 langgraph-checkpoint-mysql[pymysql]==3.0.0
 # Kept at 1.103.1: 1.104+ requires filelock<4, and every filelock 3.x has known
 # vulnerabilities (fixed in 4.0.9), which fails the security scan.
@@ -17,13 +17,13 @@ python-docx==1.2.0
 pytesseract==0.3.13
 Pillow==13.0.0
 # Builds the final project report PDF (app/reports/final_report.py).
-reportlab>=5.1.0,<6
+reportlab>=5.1.2,<6
 # Renders the certificate PDF to an image for the preview (app/reports/certificate.py).
-pypdfium2>=5.14.0,<6
+pypdfium2>=5.15.2,<6
 # litellm 1.103.1 needs pydantic>=2.11.
-pydantic>=2.14.2,<3
-httpx==0.28.1
-playwright==1.64.1
+pydantic>=2.14.4,<3
+httpx==0.29.0
+playwright==1.65.2
 # Production process manager target (see ecosystem.config.js) — not used by
 # `uvicorn --reload` in local dev, and doesn't run as a server on Windows.
 gunicorn==23.0.0
