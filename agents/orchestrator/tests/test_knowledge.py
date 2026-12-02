@@ -290,3 +290,25 @@ def test_a_shuffled_test_gives_each_learner_their_own_steady_order(api, fake_mod
     assert order == [q["id"] for q in again["questions"]]                     # steady across reloads
     assert order != [q["id"] for q in test["questions"]]                       # not the written order
     assert sorted(order) == sorted(q["id"] for q in test["questions"])
+
+
+def test_staff_see_and_change_only_their_own_knowledge_tests(api, database):
+    org_id = _org(api)
+    staff = {}
+    for email, name in (("priya@college.edu", "Priya"), ("ravi@college.edu", "Ravi")):
+        api.post(f"/organizations/{org_id}/staff", headers=auth("admin"), json={"name": name, "email": email})
+        with database() as session:
+            user = session.query(User).filter_by(email=email).one()
+            user.email_verified, user.token_balance = True, 1000
+            session.commit()
+            staff[name] = user.id
+    base = f"/organizations/{org_id}/knowledge-tests"
+    made = api.post(base, headers=auth(staff["Priya"]), json={"title": "Priya's unit test", "question_type": "mcq", "num_questions": 5})
+    assert made.status_code in (200, 201), made.text
+    test_id = made.json()["id"]
+    assert [t["title"] for t in api.get(base, headers=auth(staff["Priya"])).json()] == ["Priya's unit test"]
+    assert api.get(base, headers=auth(staff["Ravi"])).json() == []
+    assert api.get(f"{base}/{test_id}", headers=auth(staff["Ravi"])).status_code == 404
+    assert api.delete(f"{base}/{test_id}", headers=auth(staff["Ravi"])).status_code == 404
+    # The owner still sees every test.
+    assert [t["id"] for t in api.get(base, headers=auth("admin")).json()] == [test_id]

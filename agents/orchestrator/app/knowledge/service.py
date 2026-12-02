@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from app import db
 from app.knowledge import extract, generate
 from app.models import (
+    OrganizationMember,
     Assessment,
     KnowledgeAttempt,
     KnowledgeDocument,
@@ -61,16 +62,25 @@ def _clean(value: object, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
-def _admin(session, user_id: str, org_id: str) -> None:
+def _admin(session, user_id: str, org_id: str):
     try:
-        org_service._require_admin(session, user_id, org_id)
+        return org_service._require_admin(session, user_id, org_id)
     except org_service.OrgError as exc:
         raise KnowledgeError(exc.status_code, exc.message) from exc
 
 
-def _test(session, org_id: str, test_id: str) -> KnowledgeTest:
+def _is_staff(session, user_id: str | None, org_id: str) -> bool:
+    """A staff member (not the owner, an admin or the platform admin): they see
+    and change only the tests they made."""
+    if not user_id:
+        return False
+    member = session.query(OrganizationMember).filter_by(user_id=user_id, organization_id=org_id).first()
+    return member is not None and member.role == "staff"
+
+
+def _test(session, org_id: str, test_id: str, user_id: str | None = None) -> KnowledgeTest:
     test = session.get(KnowledgeTest, test_id)
-    if test is None or test.organization_id != org_id:
+    if test is None or test.organization_id != org_id or (_is_staff(session, user_id, org_id) and test.created_by != user_id):
         raise KnowledgeError(404, "No such knowledge test in this organization.")
     if test.status == "generating" and test.updated_at and _now() - test.updated_at > STUCK_AFTER:
         test.status, test.error = "failed", "Writing the questions was interrupted. Please generate again."
@@ -126,7 +136,10 @@ def list_tests(user_id: str, org_id: str) -> list[dict]:
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        tests = session.query(KnowledgeTest).filter_by(organization_id=org_id).order_by(KnowledgeTest.created_at.desc()).all()
+        tests = session.query(KnowledgeTest).filter_by(organization_id=org_id)
+        if _is_staff(session, user_id, org_id):
+            tests = tests.filter_by(created_by=user_id)        # staff see only their own tests
+        tests = tests.order_by(KnowledgeTest.created_at.desc()).all()
         return [_test_dict(session, test) for test in tests]
     finally:
         session.close()
@@ -157,7 +170,7 @@ def get_test(user_id: str, org_id: str, test_id: str) -> dict:
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        return _test_dict(session, _test(session, org_id, test_id), full=True)
+        return _test_dict(session, _test(session, org_id, test_id, user_id), full=True)
     finally:
         session.close()
 
@@ -166,7 +179,7 @@ def update_test(user_id: str, org_id: str, test_id: str, data: dict) -> dict:
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        test = _test(session, org_id, test_id)
+        test = _test(session, org_id, test_id, user_id)
         if "title" in data:
             title = _clean(data.get("title"), 200)
             if len(title) < 3:
@@ -191,7 +204,7 @@ def delete_test(user_id: str, org_id: str, test_id: str) -> None:
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        test = _test(session, org_id, test_id)
+        test = _test(session, org_id, test_id, user_id)
         for assessment in session.query(Assessment).filter_by(organization_id=org_id, kind="knowledge_test").all():
             if (assessment.config or {}).get("test_id") == test.id:
                 assessment.active = False
@@ -206,7 +219,7 @@ def add_documents(user_id: str, org_id: str, test_id: str, files: list[tuple[str
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        test = _test(session, org_id, test_id)
+        test = _test(session, org_id, test_id, user_id)
         if _locked(session, test):
             raise KnowledgeError(409, "Learners have already taken this test, so its material cannot change. Create a new test instead.")
         existing = session.query(KnowledgeDocument).filter_by(test_id=test.id).count()
@@ -239,7 +252,7 @@ def add_documents(user_id: str, org_id: str, test_id: str, files: list[tuple[str
     charge(user_id, meter.tokens, "read_documents")
     session = db.get_session()
     try:
-        test = _test(session, org_id, test_id)
+        test = _test(session, org_id, test_id, user_id)
         for name, kind, text in readable:
             session.add(KnowledgeDocument(test_id=test.id, filename=name, kind=kind, chars=len(text), text=text))
         session.commit()
@@ -252,7 +265,7 @@ def delete_document(user_id: str, org_id: str, test_id: str, document_id: str) -
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        test = _test(session, org_id, test_id)
+        test = _test(session, org_id, test_id, user_id)
         if _locked(session, test):
             raise KnowledgeError(409, "Learners have already taken this test, so its material cannot change.")
         document = session.get(KnowledgeDocument, document_id)
@@ -289,7 +302,7 @@ def start_generation(user_id: str, org_id: str, test_id: str) -> dict:
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        test = _test(session, org_id, test_id)
+        test = _test(session, org_id, test_id, user_id)
         if _locked(session, test):
             raise KnowledgeError(409, "Learners have already taken this test, so its questions cannot change. Create a new test instead.")
         if test.status == "generating":
@@ -347,7 +360,7 @@ def update_question(user_id: str, org_id: str, test_id: str, question_id: str, d
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        test = _test(session, org_id, test_id)
+        test = _test(session, org_id, test_id, user_id)
         if _locked(session, test):
             raise KnowledgeError(409, "Learners have already taken this test, so its questions cannot change.")
         q = session.get(KnowledgeQuestion, question_id)
@@ -382,7 +395,7 @@ def delete_question(user_id: str, org_id: str, test_id: str, question_id: str) -
     session = db.get_session()
     try:
         _admin(session, user_id, org_id)
-        test = _test(session, org_id, test_id)
+        test = _test(session, org_id, test_id, user_id)
         if _locked(session, test):
             raise KnowledgeError(409, "Learners have already taken this test, so its questions cannot change.")
         q = session.get(KnowledgeQuestion, question_id)
@@ -399,12 +412,13 @@ def delete_question(user_id: str, org_id: str, test_id: str, question_id: str) -
         session.close()
 
 
-def assessment_config(org_id: str, test_id: str, shuffle: bool = False) -> dict:
-    """What an assessment link stores about the test it runs."""
+def assessment_config(org_id: str, test_id: str, shuffle: bool = False, user_id: str | None = None) -> dict:
+    """What an assessment link stores about the test it runs (a staff member
+    may link only a test they made)."""
     session = db.get_session()
     try:
         test = session.get(KnowledgeTest, str(test_id or ""))
-        if test is None or test.organization_id != org_id:
+        if test is None or test.organization_id != org_id or (_is_staff(session, user_id, org_id) and test.created_by != user_id):
             raise KnowledgeError(400, "Choose one of this organization's knowledge tests.")
         count = session.query(KnowledgeQuestion).filter_by(test_id=test.id).count()
         if test.status != "ready" or count == 0:

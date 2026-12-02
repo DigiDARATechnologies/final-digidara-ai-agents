@@ -120,3 +120,28 @@ test('a very light college colour gets a readable shade for text, on white and o
   expect(contrastRatio(readableOnDark('#1e1b4b'), '#111827')).toBeGreaterThanOrEqual(4.5);
   expect(readableOnDark('#ffffff')).toBe('#ffffff');
 });
+
+test('an address no college uses shows only "not found", with a way to SkillDARA', async () => {
+  const { default: CollegeNotFound } = await import('../../src/components/CollegeNotFound');
+  const onRetry = jest.fn();
+  render(<CollegeNotFound name="you" onRetry={onRetry} />);
+  expect(screen.getByText('you.skilldara.com')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Go to SkillDARA' }).getAttribute('href')).toBe('https://www.skilldara.com');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(onRetry).toHaveBeenCalled();
+});
+
+test('the college page resets its look to the defaults, keeping address and logo', async () => {
+  const settings = { slug: 'anna-univ', brand_color: '#ffffff', font_family: 'lora', welcome_text: 'Hi', email_domains: ['anna.edu.in'],
+    enabled_agents: ['aptitude_agent'], has_logo: true,
+    all_agents: [{ id: 'aptitude_agent', name: 'Aptitude Trainer' }, { id: 'job_agent', name: 'Job Agent' }] };
+  api.fetchCollegeSettings.mockResolvedValue(settings);
+  api.saveCollegeSettings.mockResolvedValue({ ...settings, brand_color: null, font_family: null, welcome_text: null, enabled_agents: null });
+  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  const onToast = jest.fn();
+  render(<CollegeSettings orgId="o1" onToast={onToast} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reset to default' }));
+  await waitFor(() => expect(api.saveCollegeSettings).toHaveBeenCalledWith('o1', {
+    brand_color: null, font_family: null, welcome_text: '', enabled_agents: ['aptitude_agent', 'job_agent'] }));
+  expect(onToast).toHaveBeenCalledWith('College page reset to the defaults.');
+});

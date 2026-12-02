@@ -186,3 +186,32 @@ export interface MyAssessment {
 }
 export interface MyAssessments { member: boolean; organization: string | null; assessments: MyAssessment[] }
 export const fetchMyAssessments = () => request<MyAssessments>("/my-assessments");
+
+/** A student's mock interview, for those who may see the sitting: every question
+ * with the answer, verdict, reason and ideal answer, and the overall feedback. */
+export interface InterviewResult {
+  learner: string; email: string; status: string; round_type: string; role: string;
+  overall_score: number | null; feedback: string; strengths: string[]; weaknesses: string[];
+  total_marks: number | null; max_marks: number | null;
+  questions: { number: number; question: string; answer: string; verdict: string; reason: string; ideal_answer: string;
+    timed_out: boolean; followup: boolean; time_taken: number | null }[];
+}
+export const fetchInterviewResult = (orgId: string, sessionId: string) =>
+  request<InterviewResult>(`/organizations/${orgId}/proctoring/${sessionId}/interview`);
+
+/** Downloads the interview and its proctoring as a PDF. */
+export async function downloadInterviewPdf(orgId: string, sessionId: string, name: string): Promise<void> {
+  const response = await fetch(`${BASE}/organizations/${orgId}/proctoring/${sessionId}/interview.pdf`,
+    { headers: { Authorization: `Bearer ${sessionToken() || ""}` } });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(typeof body.detail === "string" ? body.detail : "The PDF could not be made. Please try again.");
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = `mock-interview_${name.replace(/[^\w-]+/g, "_").slice(0, 40) || "student"}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}

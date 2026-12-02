@@ -40,14 +40,25 @@ export function useCollege(signedIn: boolean, onSession: (result: TokenResponse)
   const [address] = useState(readAddress);
   const [college, setCollege] = useState<CollegePage | null>(null);
   const [offer, setOffer] = useState<CollegeOffer | null>(null);
+  // On a <slug>.skilldara.com address: is there a college there? Only the
+  // subdomains of real colleges show anything; any other name is "not found".
+  const [host, setHost] = useState<"none" | "loading" | "found" | "missing">(address.hostSlug ? "loading" : "none");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!address.slug) return;
     let active = true;
-    fetchCollegePage(address.slug).then((page) => { if (active) setCollege(page); })
-      .catch(() => { if (active) rememberCollege(null); });
+    fetchCollegePage(address.slug).then((page) => {
+      if (!active) return;
+      setCollege(page);
+      if (address.hostSlug) setHost("found");
+    }).catch(() => {
+      if (!active) return;
+      rememberCollege(null);
+      if (address.hostSlug) setHost("missing");
+    });
     return () => { active = false; };
-  }, [address.slug]);
+  }, [address.slug, address.hostSlug, attempt]);
 
   useEffect(() => {
     if (!address.handoffCode) return;
@@ -110,5 +121,7 @@ export function useCollege(signedIn: boolean, onSession: (result: TokenResponse)
     setOffer(null);
   }
 
-  return { college, offer, dismissOffer };
+  const retryHost = () => { setHost("loading"); setAttempt((n) => n + 1); };
+
+  return { college, offer, dismissOffer, collegeHost: host, collegeHostName: address.hostSlug, retryHost };
 }

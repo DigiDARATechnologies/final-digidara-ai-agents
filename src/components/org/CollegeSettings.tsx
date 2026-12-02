@@ -58,6 +58,23 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
+  /** Back to SkillDARA's own look: no colour, the default font, no welcome
+   * line, every agent on. The address, logo and email domains stay. */
+  async function resetLook() {
+    if (!settings) return;
+    if (!window.confirm("Reset the colour, font and welcome line to SkillDARA's defaults and turn every agent back on? "
+      + "Your address, logo and email domains stay as they are.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await saveCollegeSettings(orgId, {
+        brand_color: null, font_family: null, welcome_text: "", enabled_agents: settings.all_agents.map((a) => a.id),
+      });
+      apply(next);
+      onToast("College page reset to the defaults.");
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
   async function chooseLogo(file: File | undefined) {
     if (!file) return;
     try { setLogo(await readLogo(file)); setError(""); } catch (e) { setError((e as Error).message); }
@@ -126,7 +143,10 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
         </div>
         <p className="rd-muted">Turned-off agents are hidden from your students and refused if opened. Staff and admins still see them.</p>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        <div className="org-actions">
+          <button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+          <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void resetLook()}>Reset to default</button>
+        </div>
       </section>
     </form>
   );
