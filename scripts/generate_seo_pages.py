@@ -125,7 +125,7 @@ AGENTS = [
 ]
 
 # The main plan (billing/plans.py "lifetime"), then the free start and the top-ups.
-MAIN_PLAN = ("DigiDARA AI Agents", "₹4,999", "3,000 coins",
+MAIN_PLAN = ("SkillDARA AI Agents", "₹4,999", "3,000 coins",
              "Lifetime access to every SkillDARA agent. One payment, GST included, never expires.")
 PLANS = [
     ("Free", "₹0", "25 coins on signup", "Try the agents and see how SkillDARA works."),
@@ -137,7 +137,7 @@ PLANS = [
 FAQS = [
     ("What is SkillDARA?", "SkillDARA is a platform of eight AI agents that help students and professionals upgrade their skills and become job-ready: coding practice, aptitude training, communication coaching, mock interviews, a resume builder, a job agent, capstone projects and AI certification, all under one account."),
     ("Who is SkillDARA for?", "Students preparing for placements, fresh graduates, job seekers and working professionals who want to upgrade their skills. Colleges and training institutes can also use it to run assessments and track their learners."),
-    ("Do I need to pay to start?", "No. You can create a free account and get 25 free coins. The main plan, DigiDARA AI Agents, is a one-time ₹4,999 payment (GST included) for lifetime access with 3,000 coins; top-ups add more coins whenever you need them."),
+    ("Do I need to pay to start?", "No. You can create a free account and get 25 free coins. The main plan, SkillDARA AI Agents, is a one-time ₹4,999 payment (GST included) for lifetime access with 3,000 coins; top-ups add more coins whenever you need them."),
     ("How do coins work?", "Each agent request uses a few coins. Coins never expire, and your balance is shown inside the app. The main plan includes 3,000 coins; top-ups (₹399, ₹799 and ₹999, plus GST) add more."),
     ("Which AI agents does SkillDARA have?", "Coding Practice, Aptitude Trainer, Communication Coach, Mock Interview Agent, Resume Builder, Job Agent, Capstone Project Agent and AI Certification Agent."),
     ("Can my college or institute use SkillDARA?", f"Yes. Organizations get an admin dashboard, staff and class management, assessments with proctoring and reports. Contact {SUPPORT} and we will set it up."),
@@ -293,7 +293,7 @@ def agents_index() -> None:
 def pricing_page() -> None:
     path = "/pricing/"
     title = "Pricing: Lifetime Plan ₹4,999 and Coin Top-ups | SkillDARA"
-    desc = "DigiDARA AI Agents: lifetime access with 3,000 coins for ₹4,999, GST included. Start free with 25 coins; top-ups from ₹399 plus GST."
+    desc = "SkillDARA AI Agents: lifetime access with 3,000 coins for ₹4,999, GST included. Start free with 25 coins; top-ups from ₹399 plus GST."
     main_name, main_price, main_coins, main_text = MAIN_PLAN
     main = (f'<div class="sp-card sp-main-plan"><p class="sp-kicker">Main plan · lifetime</p><h3>{e(main_name)}</h3>'
             f'<p class="sp-price">{e(main_price)}</p><p><strong>{e(main_coins)}</strong></p><p>{e(main_text)}</p></div>')
@@ -302,7 +302,7 @@ def pricing_page() -> None:
         for n, p, c, t in PLANS
     )
     prod = {
-        "@context": "https://schema.org", "@type": "Product", "name": "DigiDARA AI Agents",
+        "@context": "https://schema.org", "@type": "Product", "name": "SkillDARA AI Agents",
         "description": "Lifetime access to SkillDARA's AI agents with coins; one-time coin top-ups. Coins never expire.",
         "brand": BRAND_REF, "manufacturer": ORG_REF,
         "offers": [
@@ -312,7 +312,7 @@ def pricing_page() -> None:
     }
     body = f"""      <nav class="sp-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Pricing</nav>
       <h1>One plan for life, top-ups when you need them</h1>
-      <p class="sp-lead">Get DigiDARA AI Agents once and keep it for life. Each agent request uses a few coins; coins never expire.</p>
+      <p class="sp-lead">Get SkillDARA AI Agents once and keep it for life. Each agent request uses a few coins; coins never expire.</p>
       <div class="sp-grid">{main}</div>
       <h2>Free start and coin top-ups</h2>
       <p class="sp-lead">Top-up prices are before GST.</p>
@@ -430,7 +430,7 @@ def llms() -> None:
 Students preparing for placements, fresh graduates, job seekers and working professionals. Colleges and training institutes as organizations.
 
 ## Pricing
-Main plan: DigiDARA AI Agents, Rs 4,999 one-time (GST included), lifetime access with 3,000 coins. Free to start (25 coins). Coin top-ups: Basic Rs 399 (250 coins), Standard Rs 799 (500 coins), Premium Rs 999 (750 coins), plus GST. Coins never expire.
+Main plan: SkillDARA AI Agents, Rs 4,999 one-time (GST included), lifetime access with 3,000 coins. Free to start (25 coins). Coin top-ups: Basic Rs 399 (250 coins), Standard Rs 799 (500 coins), Premium Rs 999 (750 coins), plus GST. Coins never expire.
 
 ## Links
 - Home: {SITE}/
