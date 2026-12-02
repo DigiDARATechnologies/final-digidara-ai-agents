@@ -251,6 +251,38 @@ def entries(staff_id: str, org_id: str) -> list[dict]:
         session.close()
 
 
+def edit_entry(staff_id: str, org_id: str, entry_id: str, fields: dict) -> dict:
+    """Staff correct a student on their list: name, mobile, or email (which must
+    stay valid and unique in the organization). A student who already joined
+    stays joined. Staff edit only their own list; owners and admins any entry."""
+    session = db.get_session()
+    try:
+        viewer = _require_admin(session, staff_id, org_id)
+        entry = session.get(OrgRosterEntry, entry_id)
+        if entry is None or entry.organization_id != org_id or (viewer.role == "staff" and entry.uploaded_by != staff_id):
+            raise OrgError(404, "That student is not on the list.")
+        if "email" in fields:
+            email = str(fields["email"] or "").strip().lower()
+            problem = _email_problem(email)
+            if problem:
+                raise OrgError(400, problem[0].upper() + problem[1:] + ".")
+            taken = (session.query(OrgRosterEntry).filter(OrgRosterEntry.organization_id == org_id, OrgRosterEntry.email == email,
+                                                         OrgRosterEntry.id != entry_id).first())
+            if taken is not None:
+                raise OrgError(409, f"Duplicate: {email} is already on the student list (added by {_owner_name(session, taken.uploaded_by)}).")
+            entry.email = email
+        if "name" in fields:
+            entry.name = " ".join(str(fields["name"] or "").split())[:255]
+        if "mobile" in fields:
+            entry.mobile = _clean_mobile(str(fields["mobile"] or ""))
+        session.commit()
+        email = entry.email
+    finally:
+        session.close()
+    _approve_listed_requests(org_id, {email})
+    return next(e for e in entries(staff_id, org_id) if e["email"] == email)
+
+
 def remove_entry(staff_id: str, org_id: str, entry_id: str) -> None:
     """Takes an email off the list. A student who already joined stays."""
     session = db.get_session()

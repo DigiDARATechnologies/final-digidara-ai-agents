@@ -1,5 +1,5 @@
 jest.mock('../../src/lib/orgApi', () => ({
-  addRosterEntry: jest.fn(), decideJoinRequest: jest.fn(), downloadRosterTemplate: jest.fn(),
+  addRosterEntry: jest.fn(), editRosterEntry: jest.fn(), decideJoinRequest: jest.fn(), downloadRosterTemplate: jest.fn(),
   fetchJoinRequests: jest.fn(), fetchRoster: jest.fn(), removeRosterEntry: jest.fn(), uploadRoster: jest.fn(),
 }));
 
@@ -40,4 +40,22 @@ test('an upload shows every skipped row and why', async () => {
   expect(await screen.findByText('digidaratechnologies.com')).toBeTruthy();
   expect(screen.getByText(/it needs an @/)).toBeTruthy();
   expect(onToast).toHaveBeenCalledWith('No student was added: see the skipped rows below.');
+});
+
+
+test('staff edit a student in place and delete one', async () => {
+  const onToast = jest.fn();
+  const entry = { id: 'e1', name: 'Asha', email: 'asha@college.edu', mobile: '', status: 'not_signed_up' as const, added_at: null };
+  api.fetchRoster.mockResolvedValue([entry]);
+  api.editRosterEntry.mockResolvedValue({ ...entry, name: 'Asha K' });
+  api.removeRosterEntry.mockResolvedValue(undefined);
+  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<StudentListPanel orgId="o1" orgName="ABC" onChanged={jest.fn()} onToast={onToast} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Asha K' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.editRosterEntry).toHaveBeenCalledWith('o1', 'e1', { name: 'Asha K', email: 'asha@college.edu', mobile: '' }));
+  expect(onToast).toHaveBeenCalledWith('Student updated.');
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(api.removeRosterEntry).toHaveBeenCalledWith('o1', 'e1'));
 });

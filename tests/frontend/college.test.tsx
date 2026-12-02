@@ -109,3 +109,14 @@ test("a college's login page shows its name in the top bar instead of SkillDARA'
   expect(screen.getByText('on SkillDARA')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Pricing' })).toBeNull();
 });
+
+
+test('a very light college colour gets a readable shade for text, on white and on the dark sidebar', async () => {
+  const { readableOnWhite, readableOnDark } = await import('../../src/lib/collegeFonts');
+  const { contrastRatio } = await import('../../src/lib/accessibility');
+  expect(contrastRatio(readableOnWhite('#ffffff'), '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(readableOnWhite('#fde047'), '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  expect(readableOnWhite('#1d4ed8')).toBe('#1d4ed8');            // already readable: unchanged
+  expect(contrastRatio(readableOnDark('#1e1b4b'), '#111827')).toBeGreaterThanOrEqual(4.5);
+  expect(readableOnDark('#ffffff')).toBe('#ffffff');
+});

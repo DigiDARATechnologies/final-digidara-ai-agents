@@ -197,6 +197,9 @@ button.og-band { cursor: pointer; }
 .og-lines { width: 100%; box-sizing: border-box; margin: 4px 0 10px; padding: 10px 12px; border: 1px solid var(--line-1); border-radius: 10px; background: var(--surf-2); color: var(--tx-1); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
 .og-results { margin-top: 14px; }
 .og-leave { margin-top: 24px; text-align: center; }
+/* The leave link in the page's own text colour, never the college colour (which may be very light). */
+.og-leave .link-btn { color: var(--tx-2, var(--text)); font-weight: 600; }
+.og-leave .link-btn:hover { color: var(--tx-1, var(--text)); }
 .rd-page .btn-outline { background: transparent; color: var(--tx-1); border-color: var(--line-1); }
 .rd-page .btn-outline:hover { background: var(--ov-1); color: var(--tx-1); border-color: var(--accent3); }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   addRosterEntry,
+  editRosterEntry,
   decideJoinRequest,
   downloadRosterTemplate,
   fetchJoinRequests,
@@ -40,6 +41,8 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
   const [one, setOne] = useState({ name: "", email: "", mobile: "" });
   const [oneError, setOneError] = useState("");
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; name: string; email: string; mobile: string } | null>(null);
+  const [editError, setEditError] = useState("");
   const input = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -104,8 +107,22 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
     }
   }
 
+  async function saveEdit() {
+    if (!editing) return;
+    if (!editing.email.trim()) { setEditError("Email is required."); return; }
+    try {
+      await editRosterEntry(orgId, editing.id, { name: editing.name.trim(), email: editing.email.trim(), mobile: editing.mobile.trim() });
+      setEditing(null);
+      setEditError("");
+      onToast("Student updated.");
+      await load();
+    } catch (err) {
+      setEditError((err as Error).message);
+    }
+  }
+
   async function remove(entry: RosterEntry) {
-    if (!window.confirm(`Take ${entry.email} off the list? ${entry.status === "joined" ? "They stay in the organization." : ""}`)) return;
+    if (!window.confirm(`Delete ${entry.email} from the student list? ${entry.status === "joined" ? "They stay in the organization." : "They will not be able to join with a code."}`)) return;
     try {
       await removeRosterEntry(orgId, entry.id);
       await load();
@@ -222,14 +239,29 @@ export default function StudentListPanel({ orgId, orgName, staff = [], onChanged
         {entries === null ? <div className="org-skeleton" /> : (
           <div className="org-table-wrap">
             <table className="org-table compact">
-              <thead><tr><th>Name</th><th>Email</th><th>Mobile</th>{staff.length > 0 && <th>Staff</th>}<th>Status</th><th /></tr></thead>
+              <thead><tr><th>Name</th><th>Email</th><th>Mobile</th>{staff.length > 0 && <th>Staff</th>}<th>Status</th><th>Actions</th></tr></thead>
               <tbody>
-                {shown.slice(0, 500).map((e) => (
+                {shown.slice(0, 500).map((e) => editing?.id === e.id ? (
+                  <tr key={e.id} className="org-roster-editing">
+                    <td><input aria-label="Name" value={editing.name} maxLength={255} onChange={(ev) => setEditing({ ...editing, name: ev.target.value })} /></td>
+                    <td><input aria-label="Email" type="email" value={editing.email} maxLength={255} onChange={(ev) => setEditing({ ...editing, email: ev.target.value })} /></td>
+                    <td><input aria-label="Mobile" value={editing.mobile} maxLength={32} onChange={(ev) => setEditing({ ...editing, mobile: ev.target.value })} /></td>
+                    {staff.length > 0 && <td>{staffName(e) || <span className="rd-muted">—</span>}</td>}
+                    <td>{editError ? <span className="form-error">{editError}</span> : <span className={`org-chip status-${e.status}`}>{STATUS_TEXT[e.status]}</span>}</td>
+                    <td className="org-row-actions">
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void saveEdit()}>Save</button>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => { setEditing(null); setEditError(""); }}>Cancel</button>
+                    </td>
+                  </tr>
+                ) : (
                   <tr key={e.id}>
                     <td>{e.name || "—"}</td><td>{e.email}</td><td>{e.mobile || "—"}</td>
                     {staff.length > 0 && <td>{staffName(e) || <span className="rd-muted">—</span>}</td>}
                     <td><span className={`org-chip status-${e.status}`}>{STATUS_TEXT[e.status]}</span></td>
-                    <td><button type="button" className="link-btn" onClick={() => void remove(e)}>Remove</button></td>
+                    <td className="org-row-actions">
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => { setEditing({ id: e.id, name: e.name, email: e.email, mobile: e.mobile }); setEditError(""); }}>Edit</button>
+                      <button type="button" className="btn btn-outline btn-sm org-danger" onClick={() => void remove(e)}>Delete</button>
+                    </td>
                   </tr>
                 ))}
                 {shown.length === 0 && <tr><td colSpan={staff.length > 0 ? 6 : 5} className="org-empty">{entries.length ? "No student matches." : "No list uploaded yet."}</td></tr>}

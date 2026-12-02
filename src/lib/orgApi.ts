@@ -242,6 +242,9 @@ export interface JoinRequest {
   department: string | null; year: string | null; section: string | null;
 }
 export const fetchRoster = (orgId: string) => request<RosterEntry[]>(`/organizations/${orgId}/roster`);
+/** Corrects a student on the list (only the fields sent change). */
+export const editRosterEntry = (orgId: string, entryId: string, body: { name?: string; email?: string; mobile?: string }) =>
+  request<RosterEntry>(`/organizations/${orgId}/roster/${entryId}`, json("PATCH", body));
 /** Adds one student by hand: email required, name and mobile optional. */
 export const addRosterEntry = (orgId: string, body: { name: string; email: string; mobile: string }) =>
   request<RosterEntry>(`/organizations/${orgId}/roster`, json("POST", body));

@@ -1509,3 +1509,24 @@ def test_each_student_email_is_on_the_list_once(app_client, users, database):
     assert updated.status_code == 201 and updated.json()["mobile"] == "9876543212"
     assert sorted(e["email"] for e in app_client.get(f"/organizations/{org_id}/roster", headers=auth("admin")).json()) == [
         "asha@college.edu", "bala@college.edu", "chitra@college.edu"]
+
+
+def test_staff_edit_and_delete_students_on_their_list(app_client, users, database):
+    org = _make_org(app_client, listed=())
+    org_id = org["organization"]["id"]
+    priya = _staff_login(app_client, database, org_id)
+    ravi = _staff_login(app_client, database, org_id, email="ravi@college.edu", name="Ravi")
+    asha = app_client.post(f"/organizations/{org_id}/roster", headers=auth(priya), json={"name": "Asha", "email": "asha@college.edu"}).json()
+    app_client.post(f"/organizations/{org_id}/roster", headers=auth(priya), json={"email": "bala@college.edu"})
+    edited = app_client.patch(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth(priya),
+                              json={"name": "Asha K", "mobile": "98765 43210", "email": "ASHA.K@college.edu"})
+    assert edited.status_code == 200 and edited.json()["email"] == "asha.k@college.edu" and edited.json()["mobile"] == "9876543210"
+    # Checked like adding: a valid email, never one already on the list.
+    assert app_client.patch(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth(priya), json={"email": "bala@college.edu"}).status_code == 409
+    assert app_client.patch(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth(priya), json={"email": "nope"}).status_code == 400
+    # Another staff member cannot touch Priya's list; the owner can.
+    assert app_client.patch(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth(ravi), json={"name": "X"}).status_code == 404
+    assert app_client.patch(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth("admin"), json={"name": "Asha Kumar"}).json()["name"] == "Asha Kumar"
+    assert app_client.delete(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth(ravi)).status_code == 404
+    assert app_client.delete(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth(priya)).status_code == 204
+    assert [e["email"] for e in app_client.get(f"/organizations/{org_id}/roster", headers=auth("admin")).json()] == ["bala@college.edu"]

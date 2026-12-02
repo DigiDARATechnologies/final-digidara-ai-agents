@@ -31,3 +31,31 @@ export function inkOn(hex: string): string {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? "#14142b" : "#fff";
 }
+
+/** The colour, darkened just enough to read as text on white (WCAG 4.5:1):
+ * a college may pick a very light main colour (even white) that would make its
+ * links and headings disappear. Already readable colours come back unchanged. */
+export function readableOnWhite(hex: string): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return hex;
+  const rgb = m.slice(1).map((h) => parseInt(h, 16));
+  const lum = (c: number[]) => c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; })
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (c: number[]) => 1.05 / (lum(c) + 0.05);
+  let current = rgb;
+  for (let step = 0; step < 20 && contrast(current) < 4.5; step += 1) current = current.map((v) => Math.round(v * 0.85));
+  return `#${current.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The colour, lightened just enough to read on a dark background such as the
+ * sidebar (4.5:1 against #111827). */
+export function readableOnDark(hex: string): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return hex;
+  const lum = (c: number[]) => c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; })
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const dark = lum([17, 24, 39]);
+  let current = m.slice(1).map((h) => parseInt(h, 16));
+  for (let step = 0; step < 20 && (lum(current) + 0.05) / (dark + 0.05) < 4.5; step += 1) current = current.map((v) => Math.round(v + (255 - v) * 0.18));
+  return `#${current.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}

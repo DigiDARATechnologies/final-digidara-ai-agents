@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { collegeAddress, COLLEGE_BASE_DOMAIN } from "../../lib/college";
-import { COLLEGE_FONTS } from "../../lib/collegeFonts";
+import { COLLEGE_FONTS, readableOnWhite } from "../../lib/collegeFonts";
 import { collegeLogoUrl, fetchCollegeSettings, saveCollegeSettings, type CollegeSettings as Settings } from "../../lib/orgApi";
 
 const MAX_LOGO_BYTES = 200_000;
@@ -85,6 +85,10 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
         <label className="field"><span>Main colour</span>
           <input type="color" value={form.brand_color} onChange={(e) => setForm({ ...form, brand_color: e.target.value })} />
         </label>
+        {readableOnWhite(form.brand_color) !== form.brand_color.toLowerCase() && (
+          <p className="rd-muted">This colour is very light. Buttons keep it, but text and links use a darker shade
+            <span className="org-color-chip" style={{ background: readableOnWhite(form.brand_color) }} /> so they stay readable.</p>
+        )}
         <label className="field"><span>Font <small>(your login page)</small></span>
           <select value={form.font_family} onChange={(e) => setForm({ ...form, font_family: e.target.value })}>
             {COLLEGE_FONTS.map((f) => <option key={f.id} value={f.id} style={{ fontFamily: f.stack }}>{f.label}</option>)}

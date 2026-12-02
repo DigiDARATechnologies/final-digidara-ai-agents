@@ -148,7 +148,18 @@ export function startReadingRuler(): () => void {
   ruler.className = "a11y-ruler";
   ruler.setAttribute("aria-hidden", "true");
   document.body.appendChild(ruler);
-  const move = (event: MouseEvent) => { ruler.style.transform = `translateY(${event.clientY - 24}px)`; };
+  let frame = 0;
+  const move = (event: MouseEvent) => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      // With the content scale on, the page is zoomed: the mouse is in screen
+      // pixels but the ruler moves in zoomed ones, so it would drift away from
+      // the cursor. Its measured height against its CSS height gives the zoom.
+      const zoom = ruler.offsetHeight ? ruler.getBoundingClientRect().height / ruler.offsetHeight : 1;
+      ruler.style.transform = `translateY(${event.clientY / (zoom || 1) - ruler.offsetHeight / 2}px)`;
+      ruler.style.opacity = "1";
+    });
+  };
   window.addEventListener("mousemove", move, { passive: true });
-  return () => { window.removeEventListener("mousemove", move); ruler.remove(); };
+  return () => { cancelAnimationFrame(frame); window.removeEventListener("mousemove", move); ruler.remove(); };
 }
