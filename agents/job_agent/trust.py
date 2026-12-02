@@ -103,7 +103,12 @@ def evaluate_job_trust(job: Dict[str, Any]) -> Dict[str, Any]:
         and not any(d in parsed_domain for d in JOB_BOARD_DOMAINS)
     )
 
-    if is_adzuna:
+    if external_id.startswith("manual-"):
+        # Posted by SkillDARA's own team on the admin page.
+        source_label = "Added by SkillDARA"
+        score += 10
+        signals.append("Posted by the SkillDARA team")
+    elif is_adzuna:
         source_label = "Adzuna Job API"
         score += 3
         signals.append("Listing supplied by Adzuna; employer verification not established")

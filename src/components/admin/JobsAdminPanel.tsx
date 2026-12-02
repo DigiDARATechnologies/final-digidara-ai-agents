@@ -23,6 +23,7 @@ import {
 } from "../../lib/jobFetchApi";
 import { fetchUsers, type AdminUserRow } from "../../lib/adminApi";
 import { formatDate } from "./adminFormat";
+import AddJobForm from "./AddJobForm";
 
 
 const PLATFORM_LABELS: Record<string, string> = {
@@ -131,6 +132,7 @@ export default function JobsAdminPanel() {
   const [jobLocationFilter, setJobLocationFilter] = useState("");
   const [locationInput, setLocationInput] = useState("");
   const [categories, setCategories] = useState<Array<{ id: string; label: string }>>([]);
+  const [addingJob, setAddingJob] = useState(false);
 
 
   const [sources, setSources] = useState<Array<Record<string, any>>>([]);
@@ -412,7 +414,15 @@ export default function JobsAdminPanel() {
               </div>
             </div>
             <button className="admin-filter-clear" onClick={clearJobFilters}>Clear Filters</button>
+            <button type="button" className="btn btn-primary btn-sm admin-add-job-btn" onClick={() => setAddingJob((v) => !v)}>
+              {addingJob ? "Close form" : "+ Add a job"}
+            </button>
           </div>
+
+          {addingJob && (
+            <AddJobForm categories={categories} onCancel={() => setAddingJob(false)}
+              onAdded={(title) => { setAddingJob(false); setNotice(`“${title}” is live. Learners whose role, location and degree match will see it.`); loadJobs(); }} />
+          )}
 
           <div
             style={{
