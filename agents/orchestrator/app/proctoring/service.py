@@ -660,11 +660,42 @@ def _assessment_dict(assessment: Assessment, attempts: int = 0) -> dict:
     }
 
 
-def _admin(session, user_id: str, org_id: str) -> None:
+def _admin(session, user_id: str, org_id: str) -> OrganizationMember:
     try:
-        org_service._require_admin(session, user_id, org_id)
+        return org_service._require_admin(session, user_id, org_id)
     except org_service.OrgError as exc:
         raise ProctorError(exc.status_code, exc.message) from exc
+
+
+class _Scope:
+    """What a viewer of an organization's assessments and proctoring may see.
+    Owners, admins and the platform admin: everything. A staff member: only the
+    assessments they made, and only their own students' sittings -- at their
+    assessments, at the owner's or admins' assessments, or practice the student
+    agreed to share. Never another staff member's assessments or students."""
+
+    def __init__(self, session, user_id: str, org_id: str):
+        viewer = _admin(session, user_id, org_id)
+        self.user_id = user_id
+        self.staff = viewer.role == "staff"
+        self.students = org_service.staff_students(session, user_id, org_id) if self.staff else None
+        staff_ids = {m.user_id for m in session.query(OrganizationMember.user_id)
+                     .filter_by(organization_id=org_id, role="staff").all()}
+        # Assessments a staff member may see: their own, and those not made by any staff member.
+        self.assessments = {a.id for a in session.query(Assessment.id, Assessment.created_by).filter_by(organization_id=org_id).all()
+                            if not self.staff or a.created_by == user_id or a.created_by not in staff_ids}
+        self.own = {a.id for a in session.query(Assessment.id).filter_by(organization_id=org_id, created_by=user_id).all()}
+
+    def manages(self, assessment: Assessment) -> bool:
+        """May list, open or switch this assessment (staff: only their own)."""
+        return not self.staff or assessment.created_by == self.user_id
+
+    def sees(self, ps: ProctorSession, sharing: set[str]) -> bool:
+        if self.staff and ps.user_id not in (self.students or set()):
+            return False
+        if ps.assessment_id:
+            return ps.assessment_id in self.assessments
+        return ps.user_id in sharing
 
 
 def list_assessments(user_id: str, org_id: str) -> list[dict]:
@@ -672,8 +703,9 @@ def list_assessments(user_id: str, org_id: str) -> list[dict]:
 
     session = db.get_session()
     try:
-        _admin(session, user_id, org_id)
-        rows = session.query(Assessment).filter_by(organization_id=org_id).order_by(Assessment.created_at.desc()).all()
+        scope = _Scope(session, user_id, org_id)
+        rows = [a for a in session.query(Assessment).filter_by(organization_id=org_id).order_by(Assessment.created_at.desc()).all()
+                if scope.manages(a)]
         counts = dict(session.query(ProctorSession.assessment_id, func.count(ProctorSession.id))
                       .filter(ProctorSession.assessment_id.in_([a.id for a in rows] or [""]))
                       .group_by(ProctorSession.assessment_id).all())
@@ -706,7 +738,7 @@ def create_assessment(user_id: str, org_id: str, data: dict) -> dict:
 
         try:
             config = knowledge_service.assessment_config(org_id, (data.get("config") or {}).get("test_id"),
-                                                         bool((data.get("config") or {}).get("shuffle")))
+                                                         bool((data.get("config") or {}).get("shuffle")), user_id)
         except knowledge_service.KnowledgeError as exc:
             raise ProctorError(exc.status_code, exc.message) from exc
     else:
@@ -727,9 +759,9 @@ def create_assessment(user_id: str, org_id: str, data: dict) -> dict:
         session.close()
 
 
-def _org_assessment(session, org_id: str, assessment_id: str) -> Assessment:
+def _org_assessment(session, org_id: str, assessment_id: str, scope: _Scope | None = None) -> Assessment:
     assessment = session.get(Assessment, assessment_id)
-    if assessment is None or assessment.organization_id != org_id:
+    if assessment is None or assessment.organization_id != org_id or (scope is not None and not scope.manages(assessment)):
         raise ProctorError(404, "No such assessment in this organization.")
     return assessment
 
@@ -737,8 +769,7 @@ def _org_assessment(session, org_id: str, assessment_id: str) -> Assessment:
 def set_assessment_active(user_id: str, org_id: str, assessment_id: str, active: bool) -> dict:
     session = db.get_session()
     try:
-        _admin(session, user_id, org_id)
-        assessment = _org_assessment(session, org_id, assessment_id)
+        assessment = _org_assessment(session, org_id, assessment_id, _Scope(session, user_id, org_id))
         assessment.active = active
         session.commit()
         return _assessment_dict(assessment)
@@ -759,12 +790,12 @@ def _summary_row(ps: ProctorSession, user: User | None) -> dict:
 def assessment_attempts(user_id: str, org_id: str, assessment_id: str) -> list[dict]:
     session = db.get_session()
     try:
-        _admin(session, user_id, org_id)
-        _org_assessment(session, org_id, assessment_id)
+        scope = _Scope(session, user_id, org_id)
+        _org_assessment(session, org_id, assessment_id, scope)
         rows = (session.query(ProctorSession, User).outerjoin(User, User.id == ProctorSession.user_id)
                 .filter(ProctorSession.assessment_id == assessment_id)
                 .order_by(ProctorSession.started_at.desc()).limit(2000).all())
-        return [_summary_row(ps, user) for ps, user in rows]
+        return [_summary_row(ps, user) for ps, user in rows if not scope.staff or ps.user_id in (scope.students or set())]
     finally:
         session.close()
 
@@ -774,13 +805,11 @@ def member_sessions(user_id: str, org_id: str, member_user_id: str) -> list[dict
     interviews and vivas) and their attempts at this organization's links."""
     session = db.get_session()
     try:
-        _admin(session, user_id, org_id)
-        org_assessments = {a.id for a in session.query(Assessment.id).filter_by(organization_id=org_id).all()}
+        scope = _Scope(session, user_id, org_id)
         rows = (session.query(ProctorSession).filter_by(user_id=member_user_id)
                 .order_by(ProctorSession.started_at.desc()).all())
         user = session.get(User, member_user_id)
-        return [_summary_row(ps, user) for ps in rows
-                if ps.assessment_id is None or ps.assessment_id in org_assessments]
+        return [_summary_row(ps, user) for ps in rows if scope.sees(ps, {member_user_id})]
     finally:
         session.close()
 
@@ -790,34 +819,33 @@ def organization_sessions(user_id: str, org_id: str) -> list[dict]:
     their attempts at its links, and practice sittings of those who agreed to share."""
     session = db.get_session()
     try:
-        _admin(session, user_id, org_id)
+        scope = _Scope(session, user_id, org_id)
         students = session.query(OrganizationMember).filter_by(organization_id=org_id, role="member").all()
         sharing = {member.user_id for member in students if member.progress_shared_at is not None}
-        org_assessments = {a.id for a in session.query(Assessment.id).filter_by(organization_id=org_id).all()}
         ids = [member.user_id for member in students]
         if not ids:
             return []
         rows = (session.query(ProctorSession, User).outerjoin(User, User.id == ProctorSession.user_id)
                 .filter(ProctorSession.user_id.in_(ids))
                 .order_by(ProctorSession.started_at.desc()).all())
-        return [_summary_row(ps, user) for ps, user in rows
-                if ps.assessment_id in org_assessments or (ps.assessment_id is None and ps.user_id in sharing)]
+        return [_summary_row(ps, user) for ps, user in rows if scope.sees(ps, sharing)]
     finally:
         session.close()
 
 
 def _session_for_admin(session, admin_id: str, org_id: str, session_id: str) -> ProctorSession:
-    _admin(session, admin_id, org_id)
+    scope = _Scope(session, admin_id, org_id)
     ps = session.get(ProctorSession, session_id)
     if ps is None:
         raise ProctorError(404, "No such proctored session.")
     if ps.assessment_id:
         assessment = session.get(Assessment, ps.assessment_id)
-        if assessment is not None and assessment.organization_id == org_id:
+        if assessment is not None and assessment.organization_id == org_id and scope.sees(ps, set()):
             return ps
     else:
         member = session.query(OrganizationMember).filter_by(user_id=ps.user_id).first()
-        if member is not None and member.organization_id == org_id and member.progress_shared_at is not None:
+        if (member is not None and member.organization_id == org_id and member.progress_shared_at is not None
+                and scope.sees(ps, {ps.user_id})):
             return ps
     raise ProctorError(404, "No such proctored session.")
 

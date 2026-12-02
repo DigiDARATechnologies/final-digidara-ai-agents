@@ -157,3 +157,27 @@ def session_detail(org_id: str, session_id: str, user_id: str = Depends(get_veri
 def snapshot_image(org_id: str, session_id: str, snapshot_id: str, user_id: str = Depends(get_verified_user_id)) -> Response:
     image = _run(service.snapshot_image, user_id, org_id, session_id, snapshot_id)
     return Response(content=image, media_type="image/jpeg", headers={"cache-control": "private, no-store"})
+
+
+@router.get("/organizations/{org_id}/proctoring/{session_id}/interview")
+async def interview_result(org_id: str, session_id: str, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """A mock interview's questions, answers, verdicts and feedback (access checked and logged)."""
+    from app.proctoring import interview_report
+
+    try:
+        return await interview_report.result(user_id, org_id, session_id)
+    except ProctorError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@router.get("/organizations/{org_id}/proctoring/{session_id}/interview.pdf")
+async def interview_pdf(org_id: str, session_id: str, user_id: str = Depends(get_verified_user_id)) -> Response:
+    """The mock interview and its proctoring as a PDF."""
+    from app.proctoring import interview_report
+
+    try:
+        content, name = await interview_report.pdf(user_id, org_id, session_id)
+    except ProctorError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return Response(content=content, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "cache-control": "private, no-store"})

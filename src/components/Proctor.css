@@ -74,3 +74,27 @@
   .proctor-cam video { width: 96px; height: 72px; }
   .assess-card { padding: 18px; }
 }
+
+/* Proctoring list: the whole row opens the results; a visible button too */
+.proctor-row { cursor: pointer; }
+.proctor-row:hover td { background: color-mix(in srgb, var(--accent-soft, #eef2ff) 60%, transparent); }
+.proctor-view { white-space: nowrap; color: var(--tx-1, #17154a) !important; border-color: var(--line-1, #d0d5dd); }
+
+/* A mock interview's answers in the proctoring report */
+.interview-answers { margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--line-1, #e3e7f2); border-radius: 14px; }
+.interview-answers-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.interview-answers-head h3 { margin: 0; font-size: 15px; }
+.interview-feedback { margin: 10px 0; line-height: 1.55; }
+.interview-sw { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 12px; font-size: 14px; }
+.interview-sw ul { margin: 4px 0 0; padding-left: 18px; }
+.interview-qa { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.interview-qa li { padding: 12px 14px; border-radius: 12px; background: var(--surf-2, #f7f8fc); }
+.interview-qa p { margin: 0 0 6px; line-height: 1.5; font-size: 14px; }
+.interview-qa p:last-child { margin-bottom: 0; }
+.interview-q { font-size: 14.5px !important; }
+.interview-label { display: inline-block; min-width: 96px; margin-right: 8px; font-weight: 700; color: var(--tx-2, #5b6180); }
+.interview-verdict { display: inline-block; margin-right: 8px; padding: 1px 9px; border-radius: 99px; font-size: 12.5px; font-weight: 700; background: #eef2ff; color: #3730a3; }
+.interview-verdict.v-correct { background: #ecfdf3; color: #067647; }
+.interview-verdict.v-partially_correct { background: #fffaeb; color: #b54708; }
+.interview-verdict.v-incorrect, .interview-verdict.v-wrong { background: #fef3f2; color: #b42318; }
+@media (max-width: 640px) { .interview-sw { grid-template-columns: 1fr; } }
