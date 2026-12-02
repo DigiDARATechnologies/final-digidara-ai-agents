@@ -2948,3 +2948,17 @@ html body .pv-avatar{ box-shadow:0 0 0 5px rgba(255,255,255,.9), 0 22px 44px -16
 .main-plan-buy button:disabled{opacity:.55;}
 .main-plan-buy .plan-page-note{margin:4px 0 0;font-size:11.5px;color:var(--tx-2);}
 @media (max-width:760px){.main-plan{grid-template-columns:1fr;}}
+
+/* Admin → Job Agent: a job added by hand (AddJobForm) */
+.admin-add-job-btn{margin-left:auto;align-self:flex-end;white-space:nowrap;}
+.admin-add-job{margin:14px 0;padding:18px 20px;border:1px solid var(--line-1);border-radius:14px;background:var(--surf-1);}
+.admin-add-job-head h3{margin:0 0 4px;font-size:16px;color:var(--tx-1);}
+.admin-add-job-head p{margin:0 0 14px;font-size:12.5px;color:var(--tx-2);}
+.admin-add-job-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+.admin-add-job-grid .field{margin:0;}
+.admin-add-job-grid textarea{width:100%;resize:vertical;font:inherit;padding:10px 12px;border:1px solid var(--line-1);border-radius:10px;background:var(--surf-2);color:var(--tx-1);}
+.admin-add-job-wide{grid-column:span 2;}
+.admin-add-job-full{grid-column:1/-1;}
+.admin-add-job-actions{display:flex;gap:8px;margin-top:14px;}
+@media (max-width:900px){.admin-add-job-grid{grid-template-columns:1fr 1fr;}}
+@media (max-width:560px){.admin-add-job-grid{grid-template-columns:1fr;}.admin-add-job-wide{grid-column:auto;}}

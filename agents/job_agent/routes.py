@@ -1247,6 +1247,24 @@ def admin_jobs():
 
         data = request.get_json(silent=True) or {}
         requested_category = str(data.get("category") or "").strip()
+        # Added by hand on the admin page: the same details a fetched job has,
+        # worked out the same way (_clean_job), so it is matched and shown to
+        # learners exactly like one. Optional: salary, experience, closing date.
+        try:
+            exp_min = None if data.get("experience_min") in (None, "") else float(data["experience_min"])
+            exp_max = None if data.get("experience_max") in (None, "") else float(data["experience_max"])
+        except (TypeError, ValueError):
+            return jsonify({"error": "Experience must be a number of years"}), 400
+        if (exp_min is not None and not 0 <= exp_min <= 40) or (exp_max is not None and not 0 <= exp_max <= 40)                 or (exp_min is not None and exp_max is not None and exp_max < exp_min):
+            return jsonify({"error": "Experience must be between 0 and 40 years, minimum first"}), 400
+        expires_at = None
+        if str(data.get("expires_at") or "").strip():
+            try:
+                expires_at = datetime.strptime(str(data["expires_at"]).strip()[:10], "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+            except ValueError:
+                return jsonify({"error": "The closing date must be a date (YYYY-MM-DD)"}), 400
+            if expires_at < datetime.utcnow():
+                return jsonify({"error": "The closing date is in the past"}), 400
         job = _clean_job({
             "external_id": str(data.get("external_id") or "manual-" + datetime.utcnow().strftime("%Y%m%d%H%M%S%f")),
             "title": str(data.get("title") or "").strip(),
@@ -1261,6 +1279,9 @@ def admin_jobs():
             "apply_url": str(data.get("apply_url") or "").strip(),
             "source_url": str(data.get("apply_url") or "").strip(),
             "published_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+            "salary_text": str(data.get("salary_text") or "").strip()[:120],
+            "experience_min": exp_min,
+            "experience_max": exp_max,
         })
         if not job:
             return jsonify({"error": "Title, company, and apply URL are required"}), 400
@@ -1271,13 +1292,17 @@ def admin_jobs():
         try:
             cursor.execute(
                 """INSERT INTO jobs (external_id,title,company,location,work_mode,employment_type,
-                   department,category,description,skills,apply_url,source_url,published_at,status,content_hash)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'active',%s)""",
+                   department,category,location_district,location_region,location_type,
+                   experience_min,experience_max,salary_text,description,skills,apply_url,source_url,
+                   published_at,expires_at,status,content_hash)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'active',%s)""",
                 (
                     job["external_id"], job["title"], job["company"], job.get("location"),
                     job.get("work_mode"), job.get("employment_type"), job.get("department"), job.get("category"),
+                    job.get("location_district"), job.get("location_region"), job.get("location_type"),
+                    job.get("experience_min"), job.get("experience_max"), job.get("salary_text") or None,
                     job.get("description"), job["skills"], job["apply_url"], job.get("source_url"),
-                    job.get("published_at"), job["content_hash"],
+                    job.get("published_at"), expires_at, job["content_hash"],
                 ),
             )
         except mysql.connector.IntegrityError:
