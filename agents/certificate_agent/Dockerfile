@@ -29,7 +29,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+# /app/certificates is a volume (docker-compose: certificate_files); creating it
+# here owned by appuser lets a new, empty volume start writable by the agent.
 RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin appuser \
+    && mkdir -p /app/certificates \
     && chown -R appuser:appuser /app
 USER appuser
 

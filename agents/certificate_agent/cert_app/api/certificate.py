@@ -12,6 +12,7 @@ from cert_app.schemas.exam import (
 )
 from cert_app.services.certificate_concierge import interpret_certificate_request
 from cert_app.services.exam_service import (
+    ensure_certificate_file,
     get_user_certificates,
     regenerate_certificate_with_recipient_name,
     request_certificate_email_verification,
@@ -101,22 +102,13 @@ def verify_certificate_email(
 
 @router.get("/download/{cert_id}")
 def download(cert_id: int, user=Depends(get_current_user)):
-    conn = get_connection()
-    cursor = conn.cursor(dictionary=True)
+    # A PDF lost with an old container is drawn again from the certificate record.
     try:
-        cursor.execute(
-            "SELECT * FROM certificates WHERE id=%s AND user_id=%s",
-            (cert_id, int(user["sub"]))
-        )
-        cert = cursor.fetchone()
-    finally:
-        cursor.close()
-        conn.close()
-
-    if not cert:
+        cert = ensure_certificate_file(int(user["sub"]), cert_id)
+    except ValueError:
         raise HTTPException(status_code=404, detail="Certificate not found")
-    if not cert.get("file_path") or not os.path.exists(cert["file_path"]):
-        raise HTTPException(status_code=404, detail="Certificate file missing")
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="The certificate file could not be prepared. Please try again shortly.")
 
     return FileResponse(
         cert["file_path"],

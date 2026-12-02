@@ -182,6 +182,10 @@ services:
     restart: unless-stopped
     env_file:
       - ./agents/certificate_agent/.env
+    # Issued certificate PDFs must survive redeploys (same as capstone_uploads):
+    # without this every deploy deleted them and downloads/emails failed.
+    volumes:
+      - certificate_files:/app/certificates
     depends_on:
       mysql:
         condition: service_healthy
@@ -248,4 +252,5 @@ volumes:
   course_files:
   job_uploads:
   capstone_uploads:
+  certificate_files:
   qdrant_data:
