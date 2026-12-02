@@ -32,6 +32,8 @@ class ExamResult(BaseModel):
 class CertificateIntentRequest(BaseModel):
     message: str
     context: Optional[str] = None
+    # The certificate the learner is working on, for "what name is on it?".
+    certificate_id: Optional[int] = None
 
 
 class CertificateRecipientUpdate(BaseModel):
