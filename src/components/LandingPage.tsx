@@ -46,7 +46,7 @@ function CollegeSignIn() {
 }
 
 /** The main plan (billing/plans.py "lifetime", paid on Razorpay), then the free start and the top-ups. */
-const MAIN_PLAN = { name: "DigiDARA AI Agents", price: "₹4,999", coins: "769 coins",
+const MAIN_PLAN = { name: "DigiDARA AI Agents", price: "₹4,999", coins: "3,000 coins",
   points: ["Lifetime access: never expires", "Every SkillDARA agent", "One payment, GST included"] };
 
 const PLANS = [
@@ -59,8 +59,8 @@ const PLANS = [
 const FAQS = [
   { q: "What is SkillDARA?", a: "SkillDARA is an AI agent workspace for students and job seekers. Each agent focuses on one part of getting career-ready: coding practice, aptitude, communication, resumes, mock interviews, capstone projects, certification and job search." },
   { q: "Who is SkillDARA for?", a: "Students, fresh graduates and job seekers who want to practise and prepare. Colleges and training institutes can also use it to run assessments and track their learners." },
-  { q: "Do I need to pay to start?", a: "No. You can create a free account and try the agents with 25 coins. The main plan, DigiDARA AI Agents, is a one-time ₹4,999 payment (GST included) for lifetime access with 769 coins. Top-ups add more coins whenever you need them." },
-  { q: "How do coins work?", a: "Each agent request uses a few coins. Coins never expire, and you can see your balance inside the app. The main plan includes 769 coins; top-ups (₹399, ₹799 and ₹999, plus GST) add more." },
+  { q: "Do I need to pay to start?", a: "No. You can create a free account and try the agents with 25 coins. The main plan, DigiDARA AI Agents, is a one-time ₹4,999 payment (GST included) for lifetime access with 3,000 coins. Top-ups add more coins whenever you need them." },
+  { q: "How do coins work?", a: "Each agent request uses a few coins. Coins never expire, and you can see your balance inside the app. The main plan includes 3,000 coins; top-ups (₹399, ₹799 and ₹999, plus GST) add more." },
   { q: "Can my college or institute use SkillDARA?", a: "Yes. Organizations get an admin dashboard, staff and class management, assessments with proctoring and reports. Contact us and we will set it up." },
   { q: "Is my data safe?", a: "Sessions are secured, agent requests are signed, and privacy controls follow data-protection principles including data export and account deletion." },
 ];

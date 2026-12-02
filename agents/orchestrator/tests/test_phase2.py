@@ -1390,7 +1390,7 @@ def test_an_organization_gives_coins_to_its_admin_staff_and_students(app_client,
     assert (org["admin_coins"], org["staff_coins"], org["student_coins"]) == (100, 50, 20)
     assert created["admin"]["coins"] == 100
     from app.organizations.coins import TOKENS_PER_COIN as RATE
-    assert RATE == 15_600                                    # a bought coin: Basic's 3,900,000 tokens / 250 coins
+    assert RATE == 15_600                                    # fixed, so existing college balances keep their coins
     assert balance("admin@example.test") == before["admin@example.test"] + 100 * RATE
     _staff_login(app_client, database, org["id"], email="staff@example.test")
     from app.billing.plans import free_signup_tokens
