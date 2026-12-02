@@ -525,6 +525,38 @@ def get_user_certificates(user_id: int) -> List[Dict]:
         conn.close()
 
 
+def certificate_facts(user_id: int) -> List[Dict]:
+    """What the learner can ask about their certificates, as printed on them:
+    the name (the recipient name, else the account name it was issued in),
+    course, score, number and issue date. Read from the database for the
+    signed-in learner only, never taken from the browser."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """SELECT c.id, c.topic, c.score_percentage, c.certificate_number, c.recipient_name,
+                      c.issued_at, u.name AS account_name
+               FROM certificates c JOIN users u ON u.id = c.user_id
+               WHERE c.user_id = %s ORDER BY c.issued_at DESC""",
+            (user_id,),
+        )
+        rows = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    return [
+        {
+            "id": row["id"],
+            "course": row["topic"],
+            "score_percentage": float(row["score_percentage"]),
+            "certificate_number": row["certificate_number"],
+            "printed_name": (row.get("recipient_name") or row.get("account_name") or "").strip().upper(),
+            "issued_on": row["issued_at"].strftime("%d %b %Y") if row.get("issued_at") else None,
+        }
+        for row in rows
+    ]
+
+
 def _get_owned_certificate(user_id: int, certificate_id: int) -> Dict:
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
