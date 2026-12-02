@@ -22,15 +22,17 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.auth.service import add_credit
-from app.billing.plans import PLANS
 from app.models import Organization, OrganizationMember, Payment, User
 
 logger = logging.getLogger(__name__)
 
 PLAN_ID = "org_coins"
-# A coin given by an organization is worth what a bought coin is (the Basic
-# plan's tokens per coin), so a coin means the same everywhere.
-TOKENS_PER_COIN = PLANS["basic"]["tokens"] / PLANS["basic"]["points"]
+# A coin given by an organization (and a licence coin) is worth a fixed 15,600
+# tokens: the bought-coin rate when college coins were introduced. Fixed, not
+# read from a plan: the plans' tokens changed on 2 Dec 2026 (billing/plans.py)
+# and existing college balances, stored in tokens, must keep showing the same
+# number of coins.
+TOKENS_PER_COIN = 15_600
 MAX_COINS = 1_000_000
 # Organization role -> (Organization column, the role group a grant is for).
 ROLE_FIELDS = {"owner": "admin_coins", "admin": "admin_coins", "staff": "staff_coins", "member": "student_coins"}
