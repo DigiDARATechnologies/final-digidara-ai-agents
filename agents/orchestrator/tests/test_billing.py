@@ -101,19 +101,51 @@ def signature(order_id, payment_id):
 
 # --- catalog ---------------------------------------------------------------
 
-def test_catalog_is_399_799_and_999_with_no_custom_plan(env):
+def test_catalog_is_the_lifetime_main_plan_and_399_799_999_top_ups(env):
     body = env.client.get("/billing/plans").json()
     offered = {plan["id"]: plan for plan in body["plans"]}
-    assert list(offered) == ["basic", "standard", "premium"]
-    assert [offered[i]["amount"] for i in offered] == [39900, 79900, 99900]
+    assert list(offered) == ["lifetime", "basic", "standard", "premium"]
+    assert [offered[i]["kind"] for i in offered] == ["main", "topup", "topup", "topup"]
+    assert [offered[i]["amount"] for i in offered] == [423644, 39900, 79900, 99900]
     assert [i for i in offered if offered[i]["popular"]] == ["standard"]
     assert "custom" not in body
     assert "pro_monthly" not in offered and "pro_yearly" not in offered
-    # Every plan is paid in the in-app checkout (email locked), price + 18% GST.
-    assert [offered[i]["payment_page_url"] for i in offered] == [None, None, None]
-    assert [offered[i]["amount_with_gst"] for i in offered] == [47082, 94282, 117882]
+    # The main plan is INR 4,999 with GST included, on its Razorpay page, for life;
+    # top-ups are paid in the in-app checkout (email locked), price + 18% GST.
+    main = offered["lifetime"]
+    assert (main["amount_with_gst"], main["period"], main["points"], main["tokens"]) == (499900, "lifetime", 769, 12_000_000)
+    assert main["payment_page_url"] == "https://rzp.io/rzp/0EcGYGX"
+    assert [offered[i]["payment_page_url"] for i in ("basic", "standard", "premium")] == [None, None, None]
+    assert [offered[i]["amount_with_gst"] for i in ("basic", "standard", "premium")] == [47082, 94282, 117882]
     assert {offered[i]["gst_percent"] for i in offered} == {18}
     assert "test_page" not in offered["basic"]
+
+
+def test_the_lifetime_main_plan_keeps_a_90_percent_margin():
+    plan = plan_catalog.PLANS["lifetime"]
+    revenue = plan["amount"] / 100                                 # INR 4,236.44 before GST
+    fee = plan["amount_with_gst"] / 100 * 0.0236                    # Razorpay 2% + GST on the fee
+    ai = plan["tokens"] / 1_000_000 * plan_catalog.inr_per_million_tokens()
+    assert (revenue - fee - ai) / revenue >= 0.90
+    assert plan_catalog.gst_breakdown("lifetime", 499900) == (423644, 76256)
+
+
+def test_the_4999_page_credits_the_lifetime_plan_and_it_never_expires(env):
+    from datetime import datetime, timedelta
+
+    set_balance(env, 0)
+    assert page_payment(env, amount=499900).status_code == 200
+    assert balance(env) == 12_000_000 and points(env) == 769
+    summary = env.client.get("/billing/summary").json()
+    assert summary["plan"] == "lifetime" and summary["payments"][0]["amount"] == 499900
+    session = env.database()
+    try:
+        from app.models import Payment
+        paid = session.query(Payment).filter_by(user_id=env.user.id, status="paid").all()
+        plan_id, expires = plan_catalog.active_plan(paid, now=datetime.utcnow() + timedelta(days=365 * 50))
+    finally:
+        session.close()
+    assert plan_id == "lifetime" and expires is not None
 
 
 def test_plans_sell_fixed_tokens_shown_as_points():
