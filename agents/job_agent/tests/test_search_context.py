@@ -194,3 +194,27 @@ def test_a_bare_get_me_jobs_goes_to_the_profile_search_not_a_role_named_me():
 def test_me_before_a_real_role_keeps_the_role():
     context = _resolve_search_context("show me react jobs", profile(), [])
     assert context["titles"] == ["React Developer"] or context["titles"] == ["React"]
+
+
+def test_a_place_described_with_based_is_a_location_never_the_role():
+    context = _resolve_search_context("show me a chennai based jobs", profile())
+    assert context["locations"] == ["Chennai"]
+    assert context["titles"] == ["Data Analyst"]          # the learner's own role, not "A Chennai Based"
+    assert "chennai" not in " ".join(context["titles"]).lower()
+
+
+def test_when_the_portal_has_nothing_live_jobs_are_fetched_and_two_are_shown():
+    live = {"provider": "adzuna", "stored": 3, "fetched": 3}
+    found = [job(7, title="Data Analyst", city="Madurai"), job(8, title="Data Analyst", city="Madurai")]
+    with (patch("job_agent.live_search.fetch_live", return_value=live) as fetch,
+          patch("job_agent.chat_service._get_top_matched_jobs", side_effect=[([], None), (found, None)])):
+        result = chat("send data analyst jobs in Madurai", profile(), [])
+    fetch.assert_called_once_with("Data Analyst", "Madurai")
+    assert [item["id"] for item in result["matched_jobs"]] == [7, 8]
+    assert "searched live job listings" in result["reply"]
+
+
+def test_no_live_provider_keeps_the_honest_no_results_reply():
+    with patch("job_agent.live_search.fetch_live", return_value={"provider": None, "stored": 0, "fetched": 0}):
+        result = chat("send machine learning jobs in Madurai", profile(), [])
+    assert result["matched_jobs"] == [] and "no close alternatives" in result["reply"]
