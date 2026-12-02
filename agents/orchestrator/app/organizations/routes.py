@@ -597,6 +597,19 @@ def list_roster(org_id: str, user_id: str = Depends(get_verified_user_id)) -> li
     return _run(roster.entries, user_id, org_id)
 
 
+class RosterEditIn(BaseModel):
+    """Only the fields sent change."""
+    email: str | None = Field(default=None, max_length=255)
+    name: str | None = Field(default=None, max_length=255)
+    mobile: str | None = Field(default=None, max_length=32)
+
+
+@router.patch("/{org_id}/roster/{entry_id}")
+def edit_roster_entry(org_id: str, entry_id: str, body: RosterEditIn, user_id: str = Depends(get_verified_user_id)) -> dict:
+    """Staff, admins or the owner correct a student on the list."""
+    return _run(roster.edit_entry, user_id, org_id, entry_id, body.model_dump(exclude_unset=True))
+
+
 @router.delete("/{org_id}/roster/{entry_id}", status_code=204)
 def remove_roster_entry(org_id: str, entry_id: str, user_id: str = Depends(get_verified_user_id)) -> Response:
     _run(roster.remove_entry, user_id, org_id, entry_id)

@@ -378,3 +378,9 @@ button.org-bar-row:hover { background: var(--surf-2); }
 .org-nav-menu button:hover, .org-nav-menu button:focus-visible { background: var(--accent-soft); color: var(--accent1); }
 .org-nav-menu button.on { color: var(--accent1); background: var(--accent-soft); }
 @media (max-width: 640px) { .org-nav-item { padding: 8px 12px; font-size: 13.5px; } .org-nav-menu { min-width: 180px; } }
+.org-color-chip { display: inline-block; width: 14px; height: 14px; margin: 0 4px; border-radius: 4px; vertical-align: -2px; border: 1px solid rgba(0,0,0,.2); }
+/* Student list rows: Edit / Delete, and the row being edited */
+.org-row-actions { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
+.org-row-actions .org-danger { color: #b42318; border-color: #fecdca; }
+.org-row-actions .org-danger:hover { background: #fef3f2; }
+.org-roster-editing input { width: 100%; min-width: 120px; padding: 7px 9px; border: 1px solid var(--line-1); border-radius: 8px; background: var(--surf-1); color: var(--tx-1); font: inherit; }

@@ -2932,5 +2932,5 @@ html body .pv-avatar{ box-shadow:0 0 0 5px rgba(255,255,255,.9), 0 22px 44px -16
 .brand-college-logo{ flex:none; width:40px; height:40px; object-fit:contain; border-radius:10px; background:#fff; padding:3px; box-shadow:0 0 0 1px var(--line, rgba(0,0,0,.08)); }
 .brand-college-initial{ flex:none; width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:18px; color:#fff; background:var(--accent-grad); }
 .brand-college-text{ display:flex; flex-direction:column; min-width:0; line-height:1.2; }
-.brand-college-text strong{ font-size:15.5px; font-weight:800; letter-spacing:-.01em; color:var(--accent1); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.brand-college-text small{ font-size:11.5px; font-weight:700; color:var(--accent1); opacity:.9; letter-spacing:.01em; }
+.brand-college-text strong{ font-size:15.5px; font-weight:800; letter-spacing:-.01em; color:var(--college-on-dark, #fff); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.brand-college-text small{ font-size:11.5px; font-weight:700; color:var(--college-on-dark, #fff); opacity:.9; letter-spacing:.01em; }
