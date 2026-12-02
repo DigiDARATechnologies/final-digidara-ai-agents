@@ -101,6 +101,25 @@ function finishedExamOptions(certificateId?: number): ChatOption[] {
       ];
 }
 
+/** One button per certificate, for "which certificate?" choices. */
+function certificateChoiceOptions(certificates: Array<Record<string, unknown>>, action: string): ChatOption[] {
+  return certificates.map((c) => ({
+    label: `${c.topic || "Certification"} · ${c.score_percentage ?? 0}% · ${String(c.issued_at || "").slice(0, 10) || "date unknown"}`,
+    value: `${action}:${c.id}`,
+  }));
+}
+
+/** A typed message that may be about an earned certificate (email it, change
+ * its name, download it). Only these are sent to the certificate request
+ * check; topics such as "Python" go straight to the exam assistant. */
+const CERTIFICATE_REQUEST_TEXT = /\b(e-?mail|mail|inbox)\b|\b(certificates?|cert|pdf)\b.*\b(send|rename|change|update|correct|fix|download|name)\b|\b(send|rename|change|update|correct|fix|download)\b.*\b(certificates?|cert|pdf)\b/i;
+
+/** Where a chat returns after a certificate task (rename, email) ends: the
+ * finished-exam step when this chat held an exam, else the normal chat. */
+function stepAfterCertificateTask(state: CertificateFlowState): CertificateStep {
+  return state.hasCompletedExam || state.passed !== undefined ? "completed" : "awaiting_topic";
+}
+
 /** Each exam attempt gets its own chat: once an attempt in this chat has
  * finished, a further exam is started in a new chat instead. */
 function openNextExamInNewChat(state: CertificateFlowState, initialText = "start_exam"): CertificateFlowResponse {
@@ -483,15 +502,37 @@ export async function handleCertificateText(
     // Certificate management is deliberately a short, explicit dialogue:
     // natural language chooses the task; the sensitive action only occurs
     // after the learner has reviewed and confirmed the exact value.
-    const selectedCertificateId = state.selectedCertificateId ?? state.certificateId;
-    if (val === "change_certificate_name" && selectedCertificateId) {
+    // "email_certificate:12" is the button of one certificate in the
+    // "which certificate?" choice below.
+    const certificateChoice = val.match(/^(email_certificate|change_certificate_name):(\d+)$/);
+    const certificateAction = certificateChoice ? certificateChoice[1] : val;
+    const chosenCertificateId = certificateChoice ? Number(certificateChoice[2]) : undefined;
+    if ((certificateAction === "email_certificate" || certificateAction === "change_certificate_name")
+        && chosenCertificateId === undefined && !state.certificateId && (state.certificates?.length ?? 0) > 1) {
+      // Several certificates and none earned in this chat: ask which one
+      // rather than quietly using the first in the list.
+      return {
+        state,
+        messages: [{
+          text: certificateAction === "email_certificate"
+            ? "Which certificate should I email?"
+            : "Which certificate's name should I update?",
+          options: [
+            ...certificateChoiceOptions(state.certificates!, certificateAction),
+            { label: "Main Menu", value: "menu" },
+          ],
+        }],
+      };
+    }
+    const selectedCertificateId = chosenCertificateId ?? state.selectedCertificateId ?? state.certificateId;
+    if (certificateAction === "change_certificate_name" && selectedCertificateId) {
       return {
         state: { ...state, step: "awaiting_certificate_name", selectedCertificateId },
         messages: [verifiedNamePrompt(user?.name)],
       };
     }
 
-    if (val === "email_certificate" && selectedCertificateId) {
+    if (certificateAction === "email_certificate" && selectedCertificateId) {
       return {
         state: { ...state, step: "awaiting_certificate_email", selectedCertificateId },
         messages: [{
@@ -508,7 +549,7 @@ export async function handleCertificateText(
       "awaiting_certificate_email_code",
     ].includes(state.step)) {
       return {
-        state: { ...state, step: "completed", pendingRecipientName: undefined, pendingCertificateEmail: undefined },
+        state: { ...state, step: stepAfterCertificateTask(state), pendingRecipientName: undefined, pendingCertificateEmail: undefined },
         messages: [{ text: "No changes were made. Your current certificate is still available whenever you need it." }],
       };
     }
@@ -612,7 +653,7 @@ export async function handleCertificateText(
       return {
         state: {
           ...state,
-          step: "completed",
+          step: stepAfterCertificateTask(state),
           certificateId: updated.certificate_id,
           certificateNumber: updated.certificate_number,
           pendingRecipientName: undefined,
@@ -651,7 +692,7 @@ export async function handleCertificateText(
       } catch {
         const certificateId = state.selectedCertificateId;
         return {
-          state: { ...state, step: "completed", pendingCertificateEmail: undefined },
+          state: { ...state, step: stepAfterCertificateTask(state), pendingCertificateEmail: undefined },
           messages: [{
             text: "I couldn’t deliver the certificate email just now. Your certificate is still safe and ready to download. Please try emailing it again a little later.",
             options: [
@@ -716,7 +757,7 @@ export async function handleCertificateText(
           code,
         );
         return {
-          state: { ...state, step: "completed", pendingCertificateEmail: undefined },
+          state: { ...state, step: stepAfterCertificateTask(state), pendingCertificateEmail: undefined },
           messages: [{
             text: `✅ Your official certificate PDF has been sent to **${sent.email}**. You can also download it here whenever you need it.`,
             options: [{ label: "Download PDF Certificate", value: `download_${sent.certificate_id}` }],
@@ -869,6 +910,46 @@ export async function handleCertificateText(
       if (!state.token && user) {
         const profile = await ensureCertificateProfile(user.id, user.name, user.email);
         state.token = profile.token || profile.sessionToken;
+      }
+
+      // "Send my certificate to my email" typed in the normal chat (for
+      // example after My Certificates) is a certificate task, not an exam
+      // topic: the exam assistant would refuse it. Requests to email, rename,
+      // download or list certificates go to their own flows; anything else,
+      // or a failed check, continues to the exam assistant as before.
+      if (state.token && CERTIFICATE_REQUEST_TEXT.test(val)) {
+        let intent: string | undefined;
+        try {
+          intent = (await interpretCertificateRequest(state.token, val)).intent;
+        } catch {
+          intent = undefined;
+        }
+        if (intent === "email_certificate" || intent === "rename_certificate"
+            || intent === "download_certificate" || intent === "list_certificates") {
+          const certs = state.certificates?.length ? state.certificates : await getMyCertificates(state.token);
+          if (!certs?.length) {
+            return {
+              state,
+              messages: [{
+                text: "You don't have a certificate yet. Pass a certification exam to earn one.",
+                options: [
+                  { label: "Take Certification Exam", value: "start_exam" },
+                  { label: "Main Menu", value: "menu" },
+                ],
+              }],
+            };
+          }
+          if (intent === "download_certificate" || intent === "list_certificates") {
+            return handleCertificateText(state, "my_certificates", user, allowTokenRefresh);
+          }
+          const onlyCertificateId = certs.length === 1 ? Number(certs[0].id) : undefined;
+          return handleCertificateText(
+            { ...state, certificates: certs, selectedCertificateId: onlyCertificateId ?? state.selectedCertificateId },
+            intent === "email_certificate" ? "email_certificate" : "change_certificate_name",
+            user,
+            allowTokenRefresh,
+          );
+        }
       }
 
       let currentSessionId = state.sessionId;
