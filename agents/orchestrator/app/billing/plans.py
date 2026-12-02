@@ -64,18 +64,20 @@ LIFETIME_DAYS = 36500
 PLANS: dict[str, dict] = {
     # The main plan, sold on SkillDARA's Razorpay payment page; the others are
     # top-ups. INR 4,999 is the final price, GST included (INR 4,236.44 +
-    # INR 762.56 GST). Tokens set for a ~90% margin after the AI cost and
-    # Razorpay's fee (2 Dec 2026): 12,000,000 tokens cost ~INR 303 at the
-    # gpt-4o-mini rate above, the fee ~INR 118. Coins at the usual 15,600 a coin.
+    # INR 762.56 GST). 9,800,000 tokens (what the INR 999 plan used to give)
+    # and 3,000 coins, decided 2 Dec 2026: ~INR 248 of AI at the gpt-4o-mini
+    # rate above plus ~INR 118 Razorpay fee, a ~91.4% margin. Each top-up gets
+    # the share of these tokens that its price is of INR 4,999 (399/4,999 =
+    # 7.98%, and so on); top-up coins are unchanged.
     "lifetime": {
         "name": "DigiDARA AI Agents",
         "kind": "main",
         "amount": 423644,
         "currency": "INR",
-        "tokens": 12_000_000,
-        "points": 769,
+        "tokens": 9_800_000,
+        "points": 3000,
         "period_days": LIFETIME_DAYS,
-        "description": "Lifetime access to every SkillDARA agent with 769 coins, one payment.",
+        "description": "Lifetime access to every SkillDARA agent with 3,000 coins, one payment.",
         "payment_page_url": os.getenv("RAZORPAY_LIFETIME_PAGE_URL", "https://rzp.io/rzp/0EcGYGX"),
         # What the page charges: INR 4,999, GST included.
         "amount_with_gst": int(os.getenv("RAZORPAY_LIFETIME_PAGE_AMOUNT", "499900")),
@@ -84,9 +86,9 @@ PLANS: dict[str, dict] = {
         "name": "Basic",
         "amount": 39900,
         "currency": "INR",
-        # Tokens set for a ~72.5% margin after the AI cost and Razorpay's
-        # fee (30 Oct 2026); the coins sold stay the same.
-        "tokens": 3_900_000,
+        # 399 / 4,999 = 7.98% of the main plan's 9,800,000 tokens (2 Dec 2026;
+        # was 3,900,000). The coins sold stay the same.
+        "tokens": 782_000,
         "points": 250,
         "description": "For getting started and light, occasional use.",
         "payment_page_url": os.getenv("RAZORPAY_BASIC_PAGE_URL", ""),
@@ -97,7 +99,8 @@ PLANS: dict[str, dict] = {
         "name": "Standard",
         "amount": 79900,
         "currency": "INR",
-        "tokens": 7_800_000,
+        # 799 / 4,999 = 15.98% of 9,800,000 (was 7,800,000).
+        "tokens": 1_566_000,
         "points": 500,
         "description": "For regular learners who use several agents each week.",
         "popular": True,
@@ -109,7 +112,8 @@ PLANS: dict[str, dict] = {
         "name": "Premium",
         "amount": 99900,
         "currency": "INR",
-        "tokens": 9_800_000,
+        # 999 / 4,999 = 19.98% of 9,800,000 (was 9,800,000).
+        "tokens": 1_958_000,
         "points": 750,
         "description": "For heavy daily use across every agent.",
         "payment_page_url": os.getenv("RAZORPAY_PREMIUM_PAGE_URL", ""),
@@ -140,10 +144,10 @@ def gst_breakdown(plan_id: str, amount_paise: int) -> tuple[int, int] | None:
 
 def exact_credit(plan_id: str, amount_paise: int, currency: str) -> tuple[int, int] | None:
     """The one place that decides what a payment credits: exactly the plan's
-    tokens and points, and only for exactly its price -- INR 399 (or the
-    INR 470.82 charged with GST) -> 3,900,000, INR 799 (or INR 942.82 with
-    GST) -> 7,800,000, INR 999 (or INR 1,178.82 with GST) ->
-    9,800,000.
+    tokens and points, and only for exactly its price -- INR 4,999 (GST
+    included) -> 9,800,000, INR 399 (or the INR 470.82 charged with GST) ->
+    782,000, INR 799 (or INR 942.82 with GST) -> 1,566,000, INR 999 (or
+    INR 1,178.82 with GST) -> 1,958,000.
     Never scaled, never rounded up.
 
     Anything else credits nothing: a different amount, a plan no longer sold,
