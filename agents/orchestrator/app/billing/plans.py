@@ -58,7 +58,28 @@ GST_RATE_PERCENT = 18
 # on a hosted Razorpay payment page instead only when its RAZORPAY_*_PAGE_URL
 # is set -- a page cannot lock the email, so its payment is matched to an
 # account by whatever email is typed there.
+# Lifetime plans stay "active" this long (in effect, for good).
+LIFETIME_DAYS = 36500
+
 PLANS: dict[str, dict] = {
+    # The main plan, sold on SkillDARA's Razorpay payment page; the others are
+    # top-ups. INR 4,999 is the final price, GST included (INR 4,236.44 +
+    # INR 762.56 GST). Tokens set for a ~90% margin after the AI cost and
+    # Razorpay's fee (2 Dec 2026): 12,000,000 tokens cost ~INR 303 at the
+    # gpt-4o-mini rate above, the fee ~INR 118. Coins at the usual 15,600 a coin.
+    "lifetime": {
+        "name": "DigiDARA AI Agents",
+        "kind": "main",
+        "amount": 423644,
+        "currency": "INR",
+        "tokens": 12_000_000,
+        "points": 769,
+        "period_days": LIFETIME_DAYS,
+        "description": "Lifetime access to every SkillDARA agent with 769 coins, one payment.",
+        "payment_page_url": os.getenv("RAZORPAY_LIFETIME_PAGE_URL", "https://rzp.io/rzp/0EcGYGX"),
+        # What the page charges: INR 4,999, GST included.
+        "amount_with_gst": int(os.getenv("RAZORPAY_LIFETIME_PAGE_AMOUNT", "499900")),
+    },
     "basic": {
         "name": "Basic",
         "amount": 39900,
@@ -208,9 +229,10 @@ def offered_plans() -> list[dict]:
     for plan_id, plan in PLANS.items():
         bonus = bonus_percent(plan)
         page = plan.get("payment_page_url")
+        lifetime = plan.get("period_days") == LIFETIME_DAYS
         features = [
             f"{plan['points']:,} coins" + (" added after Razorpay confirms the payment" if page else " credited instantly"),
-            "Coins never expire",
+            *(["Lifetime access: never expires", "One payment, GST included"] if lifetime else ["Coins never expire"]),
             "Works across every agent",
         ]
         result.append({
@@ -218,7 +240,9 @@ def offered_plans() -> list[dict]:
             "name": plan["name"],
             "amount": plan["amount"],
             "currency": plan["currency"],
-            "period": "month",
+            "period": "lifetime" if lifetime else "month",
+            # "main": the main plan; "topup": a coin top-up.
+            "kind": plan.get("kind", "topup"),
             "tokens": plan["tokens"],
             "points": plan["points"],
             "bonus_percent": bonus,
@@ -288,7 +312,7 @@ def payment_label(plan_id: str) -> str:
 
 def plan_period_days(plan_id: str) -> int | None:
     if plan_id in PLANS:
-        return PLAN_PERIOD_DAYS
+        return PLANS[plan_id].get("period_days", PLAN_PERIOD_DAYS)
     if plan_id in LEGACY_PLANS:
         return LEGACY_PLANS[plan_id]["period_days"]
     return None
