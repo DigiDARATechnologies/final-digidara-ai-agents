@@ -83,7 +83,7 @@ const STATS = [
   { n: "1", l: "Place for your whole prep" },
 ];
 
-const SUPPORT_EMAIL = "support@digidaraaiagents.com";
+const SUPPORT_EMAIL = "support@digidaratechnologies.com";
 const composeUrl = (subject: string) => `https://mail.google.com/mail/?view=cm&fs=1&to=${SUPPORT_EMAIL}&su=${encodeURIComponent(subject)}`;
 const COLLEGE_URL = composeUrl("SkillDARA for our college / institute");
 
@@ -338,8 +338,8 @@ export default function LandingPage({ onLogin }: LandingPageProps) {
             <h4>Company</h4>
             <a href={composeUrl("Contact DigiDARA Technologies")} target="_blank" rel="noopener noreferrer">Contact us</a>
             <a href={COLLEGE_URL} target="_blank" rel="noopener noreferrer">Institution enquiries</a>
-            <button type="button" onClick={() => setLegalTab("terms")}>Terms of Service</button>
-            <button type="button" onClick={() => setLegalTab("privacy")}>Privacy Policy</button>
+            <a href="/terms" onClick={(e) => { e.preventDefault(); setLegalTab("terms"); }}>Terms of Service</a>
+            <a href="/privacy" onClick={(e) => { e.preventDefault(); setLegalTab("privacy"); }}>Privacy Policy</a>
           </div>
         </div>
         <div className="lp-wrap lp-footer-bottom">

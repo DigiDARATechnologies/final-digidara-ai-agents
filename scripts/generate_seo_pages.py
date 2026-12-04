@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "public"
 SITE = "https://www.skilldara.com"
 TODAY = date.today().isoformat()
-SUPPORT = "support@digidaraaiagents.com"
+SUPPORT = "support@digidaratechnologies.com"
 # The organization behind the product, and the product brand. The home page (index.html)
 # defines both with these @ids; every other page points at the same ids.
 ORG_ID = f"{SITE}/#org"
@@ -404,6 +404,9 @@ def sitemap() -> None:
     pages = [("/", home_sources, "1.0", "weekly"), ("/agents/", (f"public/agents/index.html",), "0.9", "weekly")]
     pages += [(f"/agents/{a['slug']}/", (f"public/agents/{a['slug']}/index.html",), "0.8", "monthly") for a in AGENTS]
     pages += [(f"/{d}/", (f"public/{d}/index.html",), pr, "monthly") for d, pr in (("pricing", "0.8"), ("for-colleges", "0.7"), ("faq", "0.7"))]
+    # The public legal pages (src/lib/legalPaths.ts), rendered by the app from LegalModal's text.
+    legal_sources = ("src/components/LegalModal.tsx", "src/components/LegalPage.tsx")
+    pages += [(f"/{d}", legal_sources, "0.3", "yearly") for d in ("privacy", "terms", "data-deletion")]
     rows = "\n".join(
         f"  <url><loc>{SITE}{p}</loc><lastmod>{lastmod(*src)}</lastmod><changefreq>{f}</changefreq><priority>{pr}</priority></url>"
         for p, src, pr, f in pages

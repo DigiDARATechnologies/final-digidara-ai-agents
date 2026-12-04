@@ -1,0 +1,16 @@
+/* /privacy, /terms, /data-deletion: the popup's legal text (.legal-doc) on a page of its
+   own, under the home page's top bar. Only sizes for reading a full page are added here. */
+.lp-legal { min-height: 100vh; background: var(--lp-bg); color: var(--lp-text); }
+.lp-legal-main { max-width: 820px; padding-top: 40px; padding-bottom: 64px; }
+.lp-legal .legal-doc h2 { font-size: clamp(26px, 4vw, 34px); margin: 0 0 6px; color: var(--lp-text); }
+.lp-legal .legal-doc .legal-meta { font-size: 14px; color: var(--lp-dim); margin-bottom: 28px; }
+.lp-legal .legal-doc h3 { font-size: 18px; margin: 32px 0 10px; color: var(--lp-text); }
+.lp-legal .legal-doc p,
+.lp-legal .legal-doc li { font-size: 16px; line-height: 1.7; color: var(--lp-dim); }
+.lp-legal .legal-doc ul,
+.lp-legal .legal-doc ol { margin: 0 0 14px; padding-left: 22px; }
+.lp-legal .legal-doc li { margin-bottom: 6px; }
+.lp-legal .legal-doc a { color: #2563eb; }
+.lp-legal-foot { border-top: 1px solid var(--lp-line); padding: 24px 0 32px; font-size: 14px; color: var(--lp-dim); }
+.lp-legal-foot a { color: var(--lp-dim); text-decoration: none; }
+.lp-legal-foot a:hover { color: var(--lp-text); text-decoration: underline; }
