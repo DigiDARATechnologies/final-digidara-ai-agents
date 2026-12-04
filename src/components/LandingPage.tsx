@@ -7,6 +7,7 @@ import "./LandingPage.css";
 import AgentIcon from "./AgentIcon";
 import LegalModal from "./LegalModal";
 import LandingNav from "./LandingNav";
+import AppInstallButtons from "./AppInstallButtons";
 import { AGENTS } from "../data/landingAgents";
 
 interface LandingPageProps {
@@ -136,6 +137,7 @@ export default function LandingPage({ onLogin }: LandingPageProps) {
                 <button type="button" className="lp-btn lp-btn-primary lp-btn-lg" onClick={onLogin}>Start free →</button>
                 <button type="button" className="lp-btn lp-btn-outline lp-btn-lg" onClick={() => go("agents")}>Meet the agents</button>
               </div>
+              <AppInstallButtons />
               <ul className="lp-trust">
                 <li>25 free coins on signup</li>
                 <li>No setup needed</li>
