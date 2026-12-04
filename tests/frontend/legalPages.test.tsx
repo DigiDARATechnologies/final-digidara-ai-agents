@@ -33,7 +33,7 @@ test('/data-deletion explains the Settings steps and the email route', () => {
   render(<LegalPage page="data-deletion" />);
   expect(screen.getByRole('heading', { name: 'Delete your SkillDARA account and data' })).toBeInTheDocument();
   expect(screen.getAllByText('Settings → Privacy & data').length).toBeGreaterThan(0);
-  expect(screen.getByRole('link', { name: 'privacy@digidaraaiagents.com' })).toHaveAttribute('href', 'mailto:privacy@digidaraaiagents.com');
+  expect(screen.getByRole('link', { name: 'support@digidaratechnologies.com' })).toHaveAttribute('href', 'mailto:support@digidaratechnologies.com');
 });
 
 test('the home page footer links to the pages but still opens the popup when clicked', () => {

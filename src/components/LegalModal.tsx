@@ -101,7 +101,7 @@ export function TermsContent() {
       </p>
 
       <h3>9. Contact</h3>
-      <p>Questions about these terms: <a href="mailto:legal@digidaraaiagents.com">legal@digidaraaiagents.com</a></p>
+      <p>Questions about these terms: <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a></p>
     </article>
   );
 }
@@ -186,7 +186,7 @@ export function PrivacyContent() {
         <li><strong>Grievance redressal</strong>, as described in section 9.</li>
         <li><strong>Nominate</strong> another individual to exercise these rights on your behalf in the event of your death or incapacity, by emailing our Grievance Officer.</li>
       </ul>
-      <p>To exercise any right that isn't self-serve in Settings, email <a href="mailto:privacy@digidaraaiagents.com">privacy@digidaraaiagents.com</a>. We'll acknowledge your request within 7 days and resolve it as soon as reasonably possible.</p>
+      <p>To exercise any right that isn't self-serve in Settings, email <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a>. We'll acknowledge your request within 7 days and resolve it as soon as reasonably possible.</p>
 
       <h3>7. Cookies and local storage</h3>
       <p>
@@ -202,7 +202,7 @@ export function PrivacyContent() {
         Passwords are hashed with bcrypt. Session tokens are signed and
         expiring. Inter-agent calls are authenticated with a shared secret.
         No system is perfectly secure — report suspected vulnerabilities to
-        <a href="mailto:security@digidaraaiagents.com"> security@digidaraaiagents.com</a>.
+        <a href="mailto:support@digidaratechnologies.com"> support@digidaratechnologies.com</a>.
       </p>
 
       <h3>9. Grievance Officer</h3>
@@ -210,7 +210,7 @@ export function PrivacyContent() {
         In accordance with the DPDP Act, SkillDARA has appointed a Grievance
         Officer to handle complaints about the processing of your personal
         data. Reach out at{" "}
-        <a href="mailto:grievance@digidaraaiagents.com">grievance@digidaraaiagents.com</a>{" "}
+        <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a>{" "}
         with your account email and the nature of your complaint. We
         acknowledge grievances within 7 days and aim to resolve them within
         30 days. If you're unsatisfied with our response, you may escalate
@@ -234,7 +234,7 @@ export function PrivacyContent() {
         and does not carry out behavioural monitoring, tracking, or
         targeted advertising directed at children. If you believe a child
         has created an account without appropriate parental consent, email{" "}
-        <a href="mailto:privacy@digidaraaiagents.com">privacy@digidaraaiagents.com</a>{" "}
+        <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a>{" "}
         and we will remove the account.
       </p>
 
@@ -247,7 +247,7 @@ export function PrivacyContent() {
       </p>
 
       <h3>13. Contact</h3>
-      <p>Questions about this policy: <a href="mailto:privacy@digidaraaiagents.com">privacy@digidaraaiagents.com</a></p>
+      <p>Questions about this policy: <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a></p>
     </article>
   );
 }

@@ -98,7 +98,7 @@ function DataDeletionContent() {
 
       <h3>Can't sign in?</h3>
       <p>
-        Email <a href="mailto:privacy@digidaraaiagents.com">privacy@digidaraaiagents.com</a> from the
+        Email <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a> from the
         email address on your account and ask us to delete it. We'll acknowledge your request within
         7 days and resolve it as soon as reasonably possible.
       </p>

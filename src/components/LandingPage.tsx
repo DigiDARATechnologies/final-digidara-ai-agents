@@ -83,7 +83,7 @@ const STATS = [
   { n: "1", l: "Place for your whole prep" },
 ];
 
-const SUPPORT_EMAIL = "support@digidaraaiagents.com";
+const SUPPORT_EMAIL = "support@digidaratechnologies.com";
 const composeUrl = (subject: string) => `https://mail.google.com/mail/?view=cm&fs=1&to=${SUPPORT_EMAIL}&su=${encodeURIComponent(subject)}`;
 const COLLEGE_URL = composeUrl("SkillDARA for our college / institute");
 
