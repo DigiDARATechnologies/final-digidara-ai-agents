@@ -30,7 +30,7 @@ export default function LegalModal({ open, initialTab, onClose }: Props) {
   );
 }
 
-function TermsContent() {
+export function TermsContent() {
   return (
     <article className="legal-doc">
       <h2>SkillDARA Terms of Service</h2>
@@ -39,8 +39,8 @@ function TermsContent() {
       <h3>1. Acceptance of terms</h3>
       <p>
         By creating an account or using any SkillDARA agent (Capstone Project,
-        CodeForge, Communication Coach, Aptitude Trainer, Resume Builder, or
-        Certificate agent), you agree to these Terms of Service and the
+        CodeForge, Communication Coach, Aptitude Trainer, Resume Builder, Job
+        Agent, Mock Interview Agent, or AI Certification Agent), you agree to these Terms of Service and the
         accompanying Privacy Policy. If you do not agree, do not use the
         platform.
       </p>
@@ -106,7 +106,7 @@ function TermsContent() {
   );
 }
 
-function PrivacyContent() {
+export function PrivacyContent() {
   return (
     <article className="legal-doc">
       <h2>SkillDARA Privacy Policy</h2>
@@ -122,6 +122,8 @@ function PrivacyContent() {
       <ul>
         <li><strong>Account data:</strong> name, email, mobile number, and password (stored hashed, never in plain text).</li>
         <li><strong>Usage data:</strong> chat messages and actions sent to each agent, code submissions and evaluation results (CodeForge), practice session transcripts and scores (Communication Coach, Aptitude Trainer), uploaded submission files (Capstone — `.docx`/`.zip`), and resumes/documents you upload (Resume Builder).</li>
+        <li><strong>Voice recordings:</strong> only when you turn on the microphone (Communication Coach, Mock Interview Agent and voice input), after you allow it in your browser or device. A recording is sent to the AI provider described in section 4 to turn it into text and score it. Mock Interview Agent keeps each answer's recording with that interview until you delete your account; other features keep only the transcript, not the recording.</li>
+        <li><strong>Camera images (proctored tests):</strong> only during a proctored test or interview, after you allow the camera. Still images are taken from time to time during the test, checked by an AI provider (section 4) for whether one face is present, and may be seen by the college or organization that set the test. They are deleted automatically after 30 days. The camera is not used anywhere else.</li>
         <li><strong>LLM usage metadata:</strong> token counts, model name, and request type per call, used for billing and rate-limiting — not the content of every prompt.</li>
         <li><strong>Technical data:</strong> IP address and browser user-agent, standard web server logs.</li>
         <li><strong>Consent record:</strong> the date/time you accepted this policy and the Terms of Service, and which version you accepted.</li>

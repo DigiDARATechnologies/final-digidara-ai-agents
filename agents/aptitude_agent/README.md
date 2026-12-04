@@ -384,10 +384,10 @@ LOCAL_USER_EMAIL=kiruthika@example.edu
 LOCAL_USER_NAME=Kiruthika
 ```
 
-URL-encode reserved password characters in SQLAlchemy URLs. For example, the password `March&10&may` becomes `March%2610%26may`:
+URL-encode reserved password characters in SQLAlchemy URLs. For example, the password `Fake&Pass&123` becomes `Fake%26Pass%26123`:
 
 ```dotenv
-DATABASE_URL=mysql+pymysql://aptitude_user:March%2610%26may@localhost:3306/aptitude_ai_dev
+DATABASE_URL=mysql+pymysql://aptitude_user:Fake%26Pass%26123@localhost:3306/aptitude_ai_dev
 ```
 
 ### 4. Apply MySQL migrations

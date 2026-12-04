@@ -7,7 +7,7 @@ import requests
 
 from job_agent.providers.adzuna import AdzunaAPIError, fetch_and_normalize
 
-SECRET_ID, SECRET_KEY = "ac26e503", "1ed8899214a6e6c8da6df1fa6df6a2ca"
+SECRET_ID, SECRET_KEY = "aaaaaaaa", "b" * 32
 LEAKY = requests.ConnectionError(
     f"HTTPSConnectionPool(host='api.adzuna.com', port=443): Max retries exceeded with url: "
     f"/v1/api/jobs/in/search/1?app_id={SECRET_ID}&app_key={SECRET_KEY} [Errno 101] Network is unreachable"
