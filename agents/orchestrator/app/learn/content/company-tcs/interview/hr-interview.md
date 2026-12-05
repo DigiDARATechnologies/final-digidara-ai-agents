@@ -39,6 +39,21 @@ Be honest; your documents will show the truth. If you have a backlog, say when y
 ### Q [Medium] Why should we hire you?
 Link three points to the job: your skills (with proof), your attitude (learning, flexible, team player) and your commitment. Finish with one sentence: "I will learn fast and give my best on any project you assign me."
 
+### Q [Medium] You are from a non-computer branch. Why IT?
+Show real interest with proof: "During college I started coding in Python, completed a certification and built a small project. I enjoy solving problems with software, and IT lets me use my engineering thinking in many industries, including my own branch's domain." TCS hires from all branches, so this is a fair question, not a trap.
+
+### Q [Medium] Do you plan to go for higher studies?
+Be honest but show commitment: "My priority now is to start my career and gain real experience. If I study further later, I would like it to be alongside work and connected to my role." Avoid saying you will leave soon for an MS or MBA.
+
+### Q [Medium] Tell me about a failure and what you learned.
+Pick a real, modest failure: an exam, a project deadline, a competition. Spend one sentence on what happened and most of the answer on what you changed afterwards and the better result that followed.
+
+### Q [Medium] How do you handle pressure?
+"I break the work into small tasks, do the most important ones first and tell people early if something is at risk. During my final-year project demo week, this helped me finish on time." Always support it with a real example.
+
+### Q [Easy] What are your salary expectations?
+For TCS fresher roles the package is fixed for each track, so keep it simple: "I am aware of the standard package for this role and I am comfortable with it. My focus is on learning and growing at TCS."
+
 ### Q [Easy] Do you have any questions for us?
 Always ask one or two. Good choices: "What does the training for freshers cover?" or "What do you value most in new joiners in their first year?" Avoid asking about salary or leave first.
 

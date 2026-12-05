@@ -29,20 +29,20 @@ Use the **Numerical Ability** and **Reasoning Ability** lessons of this course, 
 
 - Day 8 – 9: grammar, error spotting, vocabulary
 - Day 10: reading comprehension and email writing
-- Day 11 – 12: interest, number system, probability, permutation
-- Day 13 – 14: input/output in your chosen language; the easy problems in the **coding lesson**
+- Day 11 – 12: interest, number system, probability, permutation; then the **Advanced Quantitative** and **Advanced Reasoning** lessons
+- Day 13 – 14: input/output in your chosen language; the problems in **TCS NQT coding section** and **String problems**
 
 ## Week 3: coding and speed
 
-- Solve three problems a day: arrays, strings, simple maths
-- Retype every coding-lesson solution without looking, then try changes (descending order, ignore negatives)
+- Solve three problems a day from **Number and array problems**, then **Advanced coding** (Digital and Prime)
+- Retype every solution without looking, then try changes (descending order, ignore negatives)
 - Take one **timed section** a day: 25 minutes, no pauses
 
 ## Week 4: mocks and interviews
 
-- Day 22 – 25: one full timed aptitude test a day; review every wrong answer
-- Day 26: revise your project, OOP, SQL and OS answers from the **technical interview** lesson
-- Day 27: managerial and HR answers; prepare your "Tell me about yourself"
+- Day 22: **Mock test 1 (Foundation)**; Day 23: **Mock test 2 (Advanced)**; Day 24 – 25: timed tests in the Aptitude Trainer and review every wrong answer
+- Day 26: revise your project and the **technical** and **programming language** interview lessons (add **Digital and Prime** questions if you aim higher)
+- Day 27: **managerial** and **HR** answers; prepare your "Tell me about yourself"; read **Cut-offs, common mistakes and after the offer**
 - Day 28 – 29: mock interviews
 - Day 30: rest, check your documents and test-day instructions
 

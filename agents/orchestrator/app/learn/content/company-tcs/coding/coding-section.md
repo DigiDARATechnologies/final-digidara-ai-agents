@@ -26,6 +26,42 @@ a, b = map(int, input().split())          # two numbers on one line
 s = input().strip()                       # one line of text
 ```
 
+## Reading input in Java and C++
+
+If you code in Java or C++, practise these templates until you can type them without thinking.
+
+```java
+import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        int n = sc.nextInt();
+        int[] a = new int[n];
+        for (int i = 0; i < n; i++) a[i] = sc.nextInt();
+        // solve and print with System.out.println(...)
+    }
+}
+```
+
+```cpp
+#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n;
+    cin >> n;
+    vector<int> a(n);
+    for (int i = 0; i < n; i++) cin >> a[i];
+    // solve and print with cout << ... << "\n";
+    return 0;
+}
+```
+
+:::tip
+In Java the class is usually named `Main` on online judges; check the editor's default before you start. To read a whole line of text in Java use `sc.nextLine()`, and in C++ use `getline(cin, s)`.
+:::
+
 The problems below are written in the TCS style for practice. They are not copied from any real paper. Every solution here has been run and tested.
 
 ## Easy problems

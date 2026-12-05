@@ -7,43 +7,84 @@
   "color": "#334155",
   "order": 1,
   "kind": "tutorial",
-  "summary": "The TCS NQT and interview process for freshers: tracks, test pattern, practice questions, coding problems and real interview questions with answers.",
+  "summary": "The complete TCS NQT and interview preparation for freshers: tracks and pattern, 160 solved aptitude questions, 34 coding problems with tested solutions, 105 interview questions with answers, and two timed mock tests.",
   "outcomes": [
     "Know the Ninja, Digital and Prime tracks and what each needs",
     "Plan your time for every section of the TCS NQT",
-    "Solve TCS-style aptitude, reasoning, verbal and coding questions",
-    "Answer the technical, managerial and HR questions TCS interviewers ask"
+    "Solve Foundation and Advanced aptitude, reasoning and verbal questions in the TCS style",
+    "Solve TCS-style coding problems from easy to Digital and Prime level",
+    "Answer technical, programming, managerial, HR and Digital/Prime interview questions",
+    "Test yourself with two timed mock tests"
   ],
   "chapters": [
     {
       "id": "about",
       "title": "About the TCS process",
-      "summary": "Tracks, eligibility, salary and how the NQT is built.",
-      "lessons": ["hiring-process", "nqt-test-pattern"]
+      "summary": "Tracks, eligibility, salary, the NQT pattern, targets and what happens after the offer.",
+      "lessons": [
+        "hiring-process",
+        "nqt-test-pattern",
+        "selection-tips"
+      ]
     },
     {
       "id": "aptitude",
-      "title": "NQT aptitude sections",
+      "title": "NQT Foundation sections",
       "summary": "Numerical, reasoning and verbal questions in the TCS style, with solutions.",
-      "lessons": ["numerical-ability", "reasoning-ability", "verbal-ability"]
+      "lessons": [
+        "numerical-ability",
+        "reasoning-ability",
+        "verbal-ability"
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": "NQT Advanced section (Digital and Prime)",
+      "summary": "Harder quantitative and reasoning questions that decide Digital and Prime.",
+      "lessons": [
+        "advanced-quantitative",
+        "advanced-reasoning"
+      ]
     },
     {
       "id": "coding",
       "title": "NQT coding",
-      "summary": "How the coding section works, and solved problems from easy to advanced.",
-      "lessons": ["coding-section"]
+      "summary": "How the coding round works, then strings, numbers, arrays and advanced patterns with tested solutions.",
+      "lessons": [
+        "coding-section",
+        "string-problems",
+        "number-and-array-problems",
+        "advanced-coding"
+      ]
     },
     {
       "id": "interview",
       "title": "TCS interview rounds",
-      "summary": "Technical, managerial and HR questions with answers you can adapt.",
-      "lessons": ["technical-interview", "managerial-interview", "hr-interview"]
+      "summary": "Technical, programming, Digital/Prime, managerial and HR questions with answers you can adapt.",
+      "lessons": [
+        "technical-interview",
+        "programming-languages-interview",
+        "digital-prime-interview",
+        "managerial-interview",
+        "hr-interview"
+      ]
+    },
+    {
+      "id": "mock",
+      "title": "Mock tests",
+      "summary": "Two timed practice tests with answer keys and solutions.",
+      "lessons": [
+        "mock-test-foundation",
+        "mock-test-advanced"
+      ]
     },
     {
       "id": "plan",
       "title": "Preparation plan",
       "summary": "A 30-day plan from today to test day.",
-      "lessons": ["30-day-plan"]
+      "lessons": [
+        "30-day-plan"
+      ]
     }
   ]
 }
