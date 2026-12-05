@@ -30,7 +30,7 @@ interface Company {
 
 const COMPANIES: Company[] = [
   { id: "tcs", name: "TCS", mark: "TCS", group: "indian", programs: "Ninja · Digital · Prime", rounds: ["NQT", "Technical", "Managerial", "HR"], package: "₹3.4 – 11.5 LPA", hue: 222 },
-  { id: "infosys", name: "Infosys", mark: "INF", group: "indian", programs: "Systems Engineer · DSE · SP", rounds: ["Online test", "Technical", "HR"], hue: 205 },
+  { id: "infosys", name: "Infosys", mark: "INF", group: "indian", programs: "Systems Engineer · DSE · SP", rounds: ["Online test", "Technical", "HR"], package: "₹3.6 – 9.5 LPA", hue: 205 },
   { id: "wipro", name: "Wipro", mark: "WIP", group: "indian", programs: "Elite NLTH · Turbo", rounds: ["Online test", "Technical", "HR"], hue: 262 },
   { id: "hcltech", name: "HCLTech", mark: "HCL", group: "indian", programs: "Graduate Engineer Trainee", rounds: ["Aptitude", "Technical", "HR"], hue: 190 },
   { id: "tech-mahindra", name: "Tech Mahindra", mark: "TM", group: "indian", programs: "Associate Software Engineer", rounds: ["Aptitude + English", "Technical", "HR"], hue: 350 },
