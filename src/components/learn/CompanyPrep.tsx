@@ -34,11 +34,11 @@ const COMPANIES: Company[] = [
   { id: "wipro", name: "Wipro", mark: "WIP", group: "indian", programs: "Elite NLTH · Turbo", rounds: ["Online test", "Technical", "HR"], package: "₹3.5 – 6.5 LPA", hue: 262 },
   { id: "hcltech", name: "HCLTech", mark: "HCL", group: "indian", programs: "Graduate Engineer Trainee", rounds: ["Aptitude", "Technical", "HR"], package: "₹4.5 – 10 LPA", hue: 190 },
   { id: "tech-mahindra", name: "Tech Mahindra", mark: "TM", group: "indian", programs: "Associate Software Engineer", rounds: ["Aptitude + English", "Technical", "HR"], package: "₹3.25 – 5.5 LPA", hue: 350 },
-  { id: "ltimindtree", name: "LTIMindtree", mark: "LTI", group: "indian", programs: "Graduate Engineer Trainee", rounds: ["Aptitude + Coding", "Technical", "HR"], hue: 160 },
-  { id: "accenture", name: "Accenture", mark: "ACN", group: "mnc", programs: "ASE · Advanced ASE", rounds: ["Cognitive + Technical", "Coding", "Communication", "Interview"], hue: 280 },
-  { id: "cognizant", name: "Cognizant", mark: "CTS", group: "mnc", programs: "GenC · GenC Next · GenC Pro", rounds: ["Aptitude + Coding", "Technical + HR"], hue: 215 },
-  { id: "capgemini", name: "Capgemini", mark: "CAP", group: "mnc", programs: "Analyst · Senior Analyst", rounds: ["Pseudocode + Game test", "Essay", "Interview"], hue: 198 },
-  { id: "ibm", name: "IBM", mark: "IBM", group: "mnc", programs: "Associate System Engineer", rounds: ["Cognitive + English", "Coding", "Interview"], hue: 228 },
+  { id: "ltimindtree", name: "LTM (LTIMindtree)", mark: "LTM", group: "indian", programs: "Graduate Engineer Trainee", rounds: ["Aptitude + CS", "Technical", "HR"], package: "₹4 – 6.5 LPA", hue: 160 },
+  { id: "accenture", name: "Accenture", mark: "ACN", group: "mnc", programs: "ASE · Advanced ASE", rounds: ["Cognitive + Technical", "Coding", "Communication", "Interview"], package: "₹4.5 – 6.5 LPA", hue: 280 },
+  { id: "cognizant", name: "Cognizant", mark: "CTS", group: "mnc", programs: "GenC · GenC Next · GenC Pro", rounds: ["Communication", "Aptitude", "Technical + Coding", "Interviews"], package: "₹4 – 6.75 LPA", hue: 215 },
+  { id: "capgemini", name: "Capgemini", mark: "CAP", group: "mnc", programs: "Analyst · Senior Analyst", rounds: ["Technical + Pseudocode", "English", "Game-based aptitude", "Interview"], package: "₹4 – 7.5 LPA", hue: 198 },
+  { id: "ibm", name: "IBM", mark: "IBM", group: "mnc", programs: "Associate System Engineer", rounds: ["Coding", "Cognitive games", "Learning Agility + English", "Interview"], package: "₹4.5 – 6.5 LPA", hue: 228 },
 ];
 
 const courseSlug = (id: string) => `company-${id}`;

@@ -1,0 +1,63 @@
+{
+  "slug": "company-accenture",
+  "title": "Accenture Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "ACN",
+  "color": "#334155",
+  "order": 7,
+  "kind": "tutorial",
+  "summary": "The complete Accenture preparation for freshers: ASE, Advanced ASE and Packaged App Development roles, every section of the cognitive and technical assessment including MS Office, pseudocode, security and cloud, coding with tested solutions, the communication assessment, interview questions with answers and a full mock test.",
+  "outcomes": [
+    "Know Accenture's fresher roles, packages and every round of the process",
+    "Clear the English, critical reasoning and abstract reasoning sections",
+    "Score well in MS Office, pseudocode, and network security and cloud questions",
+    "Solve Accenture-style \"complete the function\" coding problems",
+    "Prepare for the communication assessment and the interview",
+    "Test yourself with a full mock test"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the Accenture process",
+      "summary": "Roles, packages, eligibility, the assessment pattern and the targets to aim for.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "cognitive",
+      "title": "Cognitive assessment",
+      "summary": "English ability, critical reasoning and problem solving, and abstract reasoning.",
+      "lessons": ["english-ability", "critical-reasoning", "abstract-reasoning"]
+    },
+    {
+      "id": "technical",
+      "title": "Technical assessment",
+      "summary": "MS Office and common applications, pseudocode, and network security and cloud.",
+      "lessons": ["ms-office-and-applications", "pseudocode", "network-security-and-cloud"]
+    },
+    {
+      "id": "coding",
+      "title": "Coding",
+      "summary": "How the coding round works, then basic and medium problems with tested solutions.",
+      "lessons": ["coding-section", "coding-practice"]
+    },
+    {
+      "id": "interview",
+      "title": "Communication and interview",
+      "summary": "The communication assessment, and technical and HR questions with answers.",
+      "lessons": ["communication-assessment", "technical-interview", "hr-interview"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock test",
+      "summary": "A full Accenture practice test with answers.",
+      "lessons": ["mock-test"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for the ASE route and the Advanced ASE route.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}
