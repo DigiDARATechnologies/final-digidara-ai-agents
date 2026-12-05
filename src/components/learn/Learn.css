@@ -271,3 +271,22 @@
 .lh-soon { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
 .lh-soon li { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 10px; border: 1px dashed #d1d5db; background: #fff; color: var(--muted); font-weight: 600; font-size: 14px; }
 .lh-soon span { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 5px; border-radius: 8px; background: #f3f4f6; color: var(--muted); font-size: 11px; font-weight: 700; }
+
+/* The Company Prep strip on the Learning Hub home */
+.lh-company-strip { display: flex; align-items: center; gap: 16px; width: 100%; margin: 0 0 30px; padding: 18px 22px; border: 0; border-radius: 16px; background: linear-gradient(110deg, #2f4fe8 0%, #5b2bd6 100%); color: #fff; font: inherit; text-align: left; cursor: pointer; box-shadow: 0 16px 32px -24px rgb(49 46 129 / .8); transition: transform .15s, box-shadow .15s; }
+.lh-company-strip:hover { transform: translateY(-2px); box-shadow: 0 20px 36px -22px rgb(49 46 129 / .85); }
+.lh-company-strip:focus-visible { outline: 2px solid #1e3a8a; outline-offset: 3px; }
+.lh-company-strip-icon { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: rgb(255 255 255 / .16); font-size: 24px; }
+.lh-company-strip-text { display: grid; gap: 3px; flex: 1; }
+.lh-company-strip-text b { font-size: 17px; }
+.lh-company-strip-text small { font-size: 13.5px; color: rgb(255 255 255 / .85); }
+.lh-company-strip-cta { flex: none; padding: 9px 16px; border-radius: 10px; background: #fff; color: #2f3fd6; font-size: 14px; font-weight: 700; }
+
+@media (max-width: 560px) {
+  .lh-company-strip { flex-wrap: wrap; }
+  .lh-company-strip-cta { width: 100%; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lh-company-strip { transition: none; }
+  .lh-company-strip:hover { transform: none; }
+}
