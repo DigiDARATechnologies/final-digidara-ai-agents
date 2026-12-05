@@ -4,6 +4,7 @@ import {
   type Catalog, type CourseOutline, type CourseSummary, type LessonData, type SearchHit,
 } from "../../lib/learnApi";
 import { outlineOf, parseBlocks } from "../../lib/learnMarkdown";
+import { logoFor } from "./courseLogos";
 import LessonBody from "./LessonBody";
 import "./Learn.css";
 
@@ -51,6 +52,16 @@ function LockedPage({ reason, onBuyCoins }: { reason: string; onBuyCoins?: () =>
   );
 }
 
+/** The course's technology logo, or its letter badge when it has none. */
+function CourseMark({ course }: { course: CourseSummary }) {
+  const logo = logoFor(course.slug);
+  return (
+    <span className={`lh-card-icon${logo ? " has-logo" : ""}`} aria-hidden="true">
+      {logo ? <img src={logo} alt="" loading="lazy" /> : course.icon || course.title.slice(0, 2)}
+    </span>
+  );
+}
+
 function CourseCard({ course, onOpen }: { course: CourseSummary; onOpen: (slug: string) => void }) {
   const percent = percentOf(course.completed, course.lessons);
   const unit = course.kind === "qa" ? "question sets" : "lessons";
@@ -58,14 +69,17 @@ function CourseCard({ course, onOpen }: { course: CourseSummary; onOpen: (slug: 
     <button type="button" className="lh-card" style={{ ["--cc" as string]: course.color }} onClick={() => onOpen(course.slug)}
       aria-label={`${course.title}, ${course.lessons} ${unit}`}>
       <span className="lh-card-top">
-        <span className="lh-card-icon" aria-hidden="true">{course.icon || course.title.slice(0, 2)}</span>
+        <span className="lh-card-body">
+          <b>{course.title}</b>
+          <small>{course.summary}</small>
+        </span>
+        <CourseMark course={course} />
+      </span>
+      <span className="lh-chips lh-card-chips">
         <span className={`lh-chip lv-${levelKey(course.level)}`}>{course.level}</span>
+        <span className="lh-chip c2">{course.lessons} {unit}</span>
+        <span className="lh-chip c2">{hhmm(course.minutes)}</span>
       </span>
-      <span className="lh-card-body">
-        <b>{course.title}</b>
-        <small>{course.summary}</small>
-      </span>
-      <span className="lh-card-meta"><span>{course.lessons} {unit}</span><span>{hhmm(course.minutes)}</span></span>
       <span className="lh-card-prog">
         <span className="lh-card-prog-row"><em>Progress</em><b>{percent}%</b></span>
         <span className="lh-bar" role="img" aria-label={`${percent}% done`}><i style={{ width: `${percent}%` }} /></span>
