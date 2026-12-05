@@ -1,0 +1,63 @@
+{
+  "slug": "company-ltimindtree",
+  "title": "LTM (LTIMindtree) Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "LTM",
+  "color": "#334155",
+  "order": 6,
+  "kind": "tutorial",
+  "summary": "The complete preparation for LTM, formerly LTIMindtree: hiring process and packages, every section of the online assessment, computer science MCQs and SQL with real query results, coding with tested solutions, interview questions with answers and a full mock test.",
+  "outcomes": [
+    "Know LTM's hiring process, packages and the 2026 rename from LTIMindtree",
+    "Clear the quantitative, logical and verbal sections and write a clear paragraph",
+    "Score well in the computer science MCQs on programming, OS, DBMS, networks and cloud",
+    "Write and predict the results of common SQL queries",
+    "Solve LTM coding problems with tested solutions",
+    "Answer technical and HR questions and test yourself with a full mock test"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the LTM process",
+      "summary": "The company, roles, packages, eligibility, the test pattern and the targets to aim for.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "aptitude",
+      "title": "Aptitude and English",
+      "summary": "Quantitative aptitude, logical reasoning, verbal ability and paragraph writing.",
+      "lessons": ["quantitative-aptitude", "logical-reasoning", "verbal-and-paragraph-writing"]
+    },
+    {
+      "id": "technical",
+      "title": "Computer science",
+      "summary": "Programming and systems MCQs, and SQL practice with real results.",
+      "lessons": ["programming-mcqs", "systems-mcqs", "sql-practice"]
+    },
+    {
+      "id": "coding",
+      "title": "Coding",
+      "summary": "How coding is tested at LTM, then basic and medium problems with tested solutions.",
+      "lessons": ["coding-section", "coding-practice"]
+    },
+    {
+      "id": "interview",
+      "title": "Interview rounds",
+      "summary": "Technical and HR questions with answers you can adapt.",
+      "lessons": ["technical-interview", "hr-interview"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock test",
+      "summary": "A full LTM practice test with answers.",
+      "lessons": ["mock-test"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for the whole LTM process.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}
