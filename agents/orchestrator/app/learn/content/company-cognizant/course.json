@@ -1,0 +1,63 @@
+{
+  "slug": "company-cognizant",
+  "title": "Cognizant Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "CTS",
+  "color": "#334155",
+  "order": 8,
+  "kind": "tutorial",
+  "summary": "The complete Cognizant preparation for freshers: the GenC, GenC Pro and GenC Next tracks, the communication assessment, quantitative, reasoning and verbal sections, SQL and web basics for the higher tracks, coding with tested solutions, interview questions with answers and a full mock test.",
+  "outcomes": [
+    "Know Cognizant's GenC tracks, packages and every round of the process",
+    "Clear the quantitative aptitude, logical reasoning and verbal sections",
+    "Answer the SQL and web technology questions of GenC Next and Pro",
+    "Solve Cognizant-style coding problems, from basic to medium",
+    "Prepare for the communication assessment and the technical and HR interviews",
+    "Test yourself with a full mock test"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the Cognizant process",
+      "summary": "GenC tracks, packages, eligibility, the test pattern and tips to clear each round.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "aptitude",
+      "title": "Aptitude assessment",
+      "summary": "Quantitative aptitude, logical reasoning and verbal ability.",
+      "lessons": ["quantitative-aptitude", "logical-reasoning", "verbal-ability"]
+    },
+    {
+      "id": "technical",
+      "title": "Technical assessment",
+      "summary": "Web basics and SQL query tasks, reported mainly for GenC Next and GenC Pro.",
+      "lessons": ["web-basics", "sql-query-tasks"]
+    },
+    {
+      "id": "coding",
+      "title": "Coding",
+      "summary": "The GenC coding section, then medium problems for GenC Next and Pro, all with tested solutions.",
+      "lessons": ["coding-section", "genc-next-coding"]
+    },
+    {
+      "id": "interview",
+      "title": "Communication and interview",
+      "summary": "The communication assessment, and technical and HR questions with answers.",
+      "lessons": ["communication-assessment", "technical-interview", "hr-interview"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock test",
+      "summary": "A full Cognizant practice test with answers.",
+      "lessons": ["mock-test"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for GenC, with an extra track for GenC Next and Pro.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}
