@@ -33,7 +33,7 @@ const COMPANIES: Company[] = [
   { id: "infosys", name: "Infosys", mark: "INF", group: "indian", programs: "Systems Engineer · DSE · SP", rounds: ["Online test", "Technical", "HR"], package: "₹3.6 – 9.5 LPA", hue: 205 },
   { id: "wipro", name: "Wipro", mark: "WIP", group: "indian", programs: "Elite NLTH · Turbo", rounds: ["Online test", "Technical", "HR"], package: "₹3.5 – 6.5 LPA", hue: 262 },
   { id: "hcltech", name: "HCLTech", mark: "HCL", group: "indian", programs: "Graduate Engineer Trainee", rounds: ["Aptitude", "Technical", "HR"], package: "₹4.5 – 10 LPA", hue: 190 },
-  { id: "tech-mahindra", name: "Tech Mahindra", mark: "TM", group: "indian", programs: "Associate Software Engineer", rounds: ["Aptitude + English", "Technical", "HR"], hue: 350 },
+  { id: "tech-mahindra", name: "Tech Mahindra", mark: "TM", group: "indian", programs: "Associate Software Engineer", rounds: ["Aptitude + English", "Technical", "HR"], package: "₹3.25 – 5.5 LPA", hue: 350 },
   { id: "ltimindtree", name: "LTIMindtree", mark: "LTI", group: "indian", programs: "Graduate Engineer Trainee", rounds: ["Aptitude + Coding", "Technical", "HR"], hue: 160 },
   { id: "accenture", name: "Accenture", mark: "ACN", group: "mnc", programs: "ASE · Advanced ASE", rounds: ["Cognitive + Technical", "Coding", "Communication", "Interview"], hue: 280 },
   { id: "cognizant", name: "Cognizant", mark: "CTS", group: "mnc", programs: "GenC · GenC Next · GenC Pro", rounds: ["Aptitude + Coding", "Technical + HR"], hue: 215 },
