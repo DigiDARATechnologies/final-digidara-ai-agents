@@ -213,10 +213,20 @@ def test_category_test_is_generated_once_and_navigation_uses_only_stored_rows(
         )
         assert answer.status_code == 200, answer.get_json()
         assert answer.get_json()["evaluation_source"] == "authoritative"
-        assert answer.get_json()["complete"] is (sequence == 10)
+        # Answers remain editable until the learner finishes or the overall
+        # timer expires, including after saving the final question.
+        assert answer.get_json()["is_correct"] is None
+        assert answer.get_json()["complete"] is False
 
     # Start, fetch, and answer never invoke generation again.
     assert len(calls) == 4
+    finished = client.post(
+        f"/api/aptitude/tests/{test_id}/answer",
+        headers=auth_headers,
+        json={"finalize_test": True},
+    )
+    assert finished.status_code == 200, finished.get_json()
+    assert finished.get_json()["complete"] is True
     detail = client.get(f"/api/aptitude/tests/{test_id}", headers=auth_headers)
     assert detail.status_code == 200, detail.get_json()
     assert detail.get_json()["score"] == 10
@@ -260,8 +270,15 @@ def test_mixed_test_batch_has_fixed_weighted_difficulties(
             json={"selected_answer": "B" if sequence == 1 else "A"},
         )
         assert answered.status_code == 200
-        assert answered.get_json()["complete"] is (sequence == 21)
-    assert answered.get_json()["is_correct"] is True
+        assert answered.get_json()["complete"] is False
+        assert answered.get_json()["is_correct"] is None
+    finished = client.post(
+        f"/api/aptitude/tests/{test_id}/answer",
+        headers=auth_headers,
+        json={"finalize_test": True},
+    )
+    assert finished.status_code == 200, finished.get_json()
+    assert finished.get_json()["complete"] is True
     assert len(calls) == 7  # answering never generates again
     with app.app_context():
         assert db.session.get(AptitudeTest, test_id).status == "completed"
@@ -356,7 +373,7 @@ def test_exit_preserves_answers_and_blocks_resume_results_and_pdf(
     assert refreshed.get_json()["id"] == first.get_json()["id"]
     assert refreshed.get_json()["expires_at"] == first.get_json()["expires_at"]
     answer = client.post(f"{url}/answer", headers=auth_headers, json={"selected_answer": "A"})
-    assert answer.status_code == 200 and answer.get_json()["is_correct"] is True
+    assert answer.status_code == 200 and answer.get_json()["is_correct"] is None
     assert client.get(f"{url}/question", headers=auth_headers).status_code == 200
     skipped = client.post(f"{url}/skip", headers=auth_headers)
     assert skipped.status_code == 200 and skipped.get_json()["sequence"] == 3
@@ -738,7 +755,7 @@ def test_skipped_question_opens_a_next_question_that_accepts_hint_and_answer(
         json={"selected_answer": "A"},
     )
     assert answered.status_code == 200, answered.get_json()
-    assert answered.get_json()["is_correct"] is True
+    assert answered.get_json()["is_correct"] is None
     assert answered.get_json()["next_sequence"] == 3
 
     with app.app_context():
@@ -842,7 +859,7 @@ def test_hint_provider_failure_preserves_test_and_answer_flow(
         json={"selected_answer": "A"},
     )
     assert answered.status_code == 200
-    assert answered.get_json()["is_correct"] is True
+    assert answered.get_json()["is_correct"] is None
 
 
 def test_concurrent_duplicate_hint_requests_use_one_provider_call(
