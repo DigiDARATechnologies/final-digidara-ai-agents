@@ -197,7 +197,8 @@ describe('with a target role', () => {
     mocked.getActiveMockInterview.mockResolvedValue({ active: false } as never);
     const { messages } = await openMockInterviewChat(user);
     expect(messages[0].options?.map((o) => o.label)).toEqual([
-      'Technical interview for Python Developer', 'Python interview', 'Django interview', 'SQL interview', 'HR interview for Python Developer',
+      'Technical interview for Python Developer', 'Python interview', 'Django interview', 'SQL interview',
+      'Custom technical interview', 'Upload a resume', 'HR interview for Python Developer',
     ]);
     expect(JSON.stringify(messages)).not.toMatch(/Beginner|Intermediate|Advanced/);
   });

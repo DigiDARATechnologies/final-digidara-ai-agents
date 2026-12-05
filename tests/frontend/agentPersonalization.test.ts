@@ -51,7 +51,7 @@ test('without a profile every agent opens exactly as before', async () => {
   jest.mocked(mockApi.ensureMockInterviewSession).mockResolvedValue({ sessionToken: 't', student_id: 1 });
   jest.mocked(mockApi.getActiveMockInterview).mockResolvedValue({ active: false });
   const { messages } = await openMockInterviewChat(user);
-  expect(messages[0].options?.map((o) => o.value)).toEqual(['technical', 'hr']);
+  expect(messages[0].options?.map((o) => o.value)).toEqual(['technical', 'resume_upload', 'hr']);
   expect(initialCapstoneMessage(user).options).toBeUndefined();
   expect(createInitialCapstoneState(user).difficulty).toBe('easy');
 });
