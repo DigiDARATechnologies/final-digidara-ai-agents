@@ -64,6 +64,7 @@ const Leaderboard = lazy(() => import("./components/Leaderboard"));
 const LearningDashboard = lazy(() => import("./components/LearningDashboard"));
 const MyAssessments = lazy(() => import("./components/MyAssessments"));
 const Courses = lazy(() => import("./components/learn/CoursesHome"));
+const CompanyPrep = lazy(() => import("./components/learn/CompanyPrep"));
 const HelpPage = lazy(() => import("./components/HelpPage"));
 const ProfileView = lazy(() => import("./components/ProfileView"));
 const AgentDashboard = lazy(() => import("./components/AgentDashboard"));
@@ -2019,7 +2020,7 @@ export default function App() {
     showToast("File attachments work in the Capstone Project, Resume Builder and Job Fetch chats.");
   }
 
-  function handleNavAction(action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses") {
+  function handleNavAction(action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses" | "company-prep") {
     if (action === "settings") {
       setSettingsTab("general");
       setSettingsOpen(true);
@@ -2037,7 +2038,7 @@ export default function App() {
       switchView("admin");
       return;
     }
-    if (action === "readiness" || action === "organization" || action === "leaderboard" || action === "learning-dashboard" || action === "assessments" || action === "courses") {
+    if (action === "readiness" || action === "organization" || action === "leaderboard" || action === "learning-dashboard" || action === "assessments" || action === "courses" || action === "company-prep") {
       switchView(action);
       return;
     }
@@ -2434,7 +2435,11 @@ export default function App() {
           )}
 
           {view === "courses" && (
-            <Suspense fallback={<ScreenLoading />}><Courses onBack={startNewChatLanding} onOpenAgent={openAgentChat} onBuyCoins={() => { setSettingsTab("billing"); setSettingsOpen(true); }} /></Suspense>
+            <Suspense fallback={<ScreenLoading />}><Courses onBack={startNewChatLanding} onOpenAgent={openAgentChat} onBuyCoins={() => { setSettingsTab("billing"); setSettingsOpen(true); }} onOpenCompanyPrep={() => switchView("company-prep")} /></Suspense>
+          )}
+
+          {view === "company-prep" && (
+            <Suspense fallback={<ScreenLoading />}><CompanyPrep onBack={startNewChatLanding} onOpenAgent={openAgentChat} onBuyCoins={() => { setSettingsTab("billing"); setSettingsOpen(true); }} /></Suspense>
           )}
 
           {view === "learning-dashboard" && (

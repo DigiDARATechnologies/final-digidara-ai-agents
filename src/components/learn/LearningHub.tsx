@@ -13,17 +13,28 @@ export interface LearningHubProps {
   onOpenAgent?: (agentId: string) => void;
   /** Opens the coin purchase screen. */
   onBuyCoins?: () => void;
+  /** Opens the Company Prep page; shows its banner on the hub home. */
+  onOpenCompanyPrep?: () => void;
+  /** Start on this course instead of the hub home (Company Prep opens a company this way). */
+  initialCourse?: string;
+  /** Leaving a course that was opened with initialCourse: back to the page that opened it. */
+  onExitCourse?: () => void;
+  /** The first breadcrumb when opened from another page, e.g. "Company Prep". */
+  rootLabel?: string;
 }
+
+/** Company courses live on their own page (Company Prep), not as a hub category. */
+export const COMPANY_TRACK = "companies";
 
 type Route = { view: "home" } | { view: "track"; track: string } | { view: "course"; course: string } | { view: "lesson"; course: string; lesson: string };
 
 /** A small mark for each category. The whole hub uses one calm accent colour, so only the glyph differs. */
 const GLYPHS: Record<string, string> = {
-  technical: "{ }", "data-ai": "∑", aptitude: "%", interview: "Q&A", communication: "Aa", projects: "★",
+  technical: "{ }", "data-ai": "∑", aptitude: "%", interview: "Q&A", communication: "Aa", projects: "★", companies: "Co",
 };
 const glyphOf = (id: string) => GLYPHS[id] ?? "•";
 const TINTS: Record<string, string> = {
-  technical: "#2f4fd0", "data-ai": "#0d9488", aptitude: "#ea580c", interview: "#9333ea", communication: "#0284c7", projects: "#7c3aed",
+  technical: "#2f4fd0", "data-ai": "#0d9488", aptitude: "#ea580c", interview: "#9333ea", communication: "#0284c7", projects: "#7c3aed", companies: "#be123c",
 };
 const tintOf = (id: string) => TINTS[id] ?? "#475569";
 const levelKey = (level: string) => (level.toLowerCase().startsWith("adv") ? "a" : level.toLowerCase().startsWith("int") ? "i" : "b");
@@ -119,8 +130,8 @@ function TrackSwitch({ catalog, current, onOpen, onHome }: { catalog: Catalog; c
   );
 }
 
-function Home({ catalog, onOpen, onOpenTrack, onSearch }: {
-  catalog: Catalog; onOpen: (slug: string) => void; onOpenTrack: (id: string) => void; onSearch: (slug: string, lesson: string) => void;
+function Home({ catalog, onOpen, onOpenTrack, onSearch, onOpenCompanyPrep }: {
+  catalog: Catalog; onOpen: (slug: string) => void; onOpenTrack: (id: string) => void; onSearch: (slug: string, lesson: string) => void; onOpenCompanyPrep?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
@@ -191,6 +202,17 @@ function Home({ catalog, onOpen, onOpenTrack, onSearch }: {
               <div className="lh-section-head"><span className="lh-eyebrow">In progress</span><h2>Pick up where you left off</h2></div>
               <div className="lh-grid">{started.slice(1).map((c) => <CourseCard key={c.slug} course={c} onOpen={onOpen} />)}</div>
             </section>
+          )}
+
+          {onOpenCompanyPrep && (
+            <button type="button" className="lh-company-strip" onClick={onOpenCompanyPrep}>
+              <span className="lh-company-strip-icon" aria-hidden="true">🏢</span>
+              <span className="lh-company-strip-text">
+                <b>Company Prep</b>
+                <small>Test patterns, practice questions and real interview Q&amp;A for TCS, Infosys, Wipro, Accenture and more.</small>
+              </span>
+              <span className="lh-company-strip-cta">Explore →</span>
+            </button>
           )}
 
           <section className="lh-section">
@@ -296,13 +318,15 @@ function TrackPage({ catalog, trackId, onOpenTrack, onOpen, onHome }: {
   );
 }
 
-function CoursePage({ course, trackTitle, onHome, onBack, onOpenLesson }: { course: CourseOutline; trackTitle: string; onHome: () => void; onBack: () => void; onOpenLesson: (lesson: string) => void }) {
+function CoursePage({ course, trackTitle, onHome, onBack, onOpenLesson, rootLabel = "Learning Hub" }: { course: CourseOutline; trackTitle: string; onHome: () => void; onBack: () => void; onOpenLesson: (lesson: string) => void; rootLabel?: string }) {
   const lessons = course.chapters.flatMap((c) => c.lessons);
   const next = lessons.find((l) => !l.done) ?? lessons[0];
   const percent = course.lessons ? Math.round((course.completed / course.lessons) * 100) : 0;
   return (
     <>
-      <Crumbs items={[{ label: "Learning Hub", onClick: onHome }, { label: trackTitle, onClick: onBack }, { label: course.title }]} />
+      <Crumbs items={rootLabel === trackTitle
+        ? [{ label: rootLabel, onClick: onHome }, { label: course.title }]
+        : [{ label: rootLabel, onClick: onHome }, { label: trackTitle, onClick: onBack }, { label: course.title }]} />
       <header className="lh-course-head">
         <div>
           <span className="lh-label">{course.level} · {course.kind === "qa" ? "Interview questions" : "Tutorial"}</span>
@@ -424,8 +448,8 @@ function Reader({ course, data, onNavigate, onBack, onToggle, onOpenAgent }: {
   );
 }
 
-export default function LearningHub({ onOpenAgent, onBuyCoins }: LearningHubProps) {
-  const [route, setRoute] = useState<Route>({ view: "home" });
+export default function LearningHub({ onOpenAgent, onBuyCoins, onOpenCompanyPrep, initialCourse, onExitCourse, rootLabel }: LearningHubProps) {
+  const [route, setRoute] = useState<Route>(initialCourse ? { view: "course", course: initialCourse } : { view: "home" });
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [outline, setOutline] = useState<CourseOutline | null>(null);
   const [lesson, setLesson] = useState<LessonData | null>(null);
@@ -439,7 +463,7 @@ export default function LearningHub({ onOpenAgent, onBuyCoins }: LearningHubProp
 
   useEffect(() => {
     if (route.view !== "home" && route.view !== "track") return;
-    fetchCatalog().then((c) => { setCatalog(c); setLockedReason(c.access.unlocked ? "" : c.access.reason); setError(""); }).catch(fail);
+    fetchCatalog().then((c) => { setCatalog({ ...c, tracks: c.tracks.filter((t) => t.id !== COMPANY_TRACK) }); setLockedReason(c.access.unlocked ? "" : c.access.reason); setError(""); }).catch(fail);
   }, [route.view, fail]);
 
   const courseSlug = route.view === "course" || route.view === "lesson" ? route.course : null;
@@ -476,14 +500,19 @@ export default function LearningHub({ onOpenAgent, onBuyCoins }: LearningHubProp
   }
   if (route.view === "course") {
     if (!outline) return <div className="lh-loading" aria-busy="true" />;
+    const openLesson = (l: string) => setRoute({ view: "lesson", course: route.course, lesson: l });
+    if (onExitCourse && route.course === initialCourse) {
+      const label = rootLabel ?? "Back";
+      return <CoursePage course={outline} trackTitle={label} rootLabel={label} onHome={onExitCourse} onBack={onExitCourse} onOpenLesson={openLesson} />;
+    }
     const trackTitle = catalog?.tracks.find((t) => t.id === outline.track)?.title ?? "Courses";
     return <CoursePage course={outline} trackTitle={trackTitle} onHome={() => setRoute({ view: "home" })}
-      onBack={() => setRoute({ view: "track", track: outline.track })} onOpenLesson={(l) => setRoute({ view: "lesson", course: route.course, lesson: l })} />;
+      onBack={() => setRoute({ view: "track", track: outline.track })} onOpenLesson={openLesson} />;
   }
   if (!catalog) return <div className="lh-loading" aria-busy="true" />;
   const openCourse = (slug: string) => setRoute({ view: "course", course: slug });
   if (route.view === "track") {
     return <TrackPage catalog={catalog} trackId={route.track} onOpenTrack={(id) => setRoute({ view: "track", track: id })} onOpen={openCourse} onHome={() => setRoute({ view: "home" })} />;
   }
-  return <Home catalog={catalog} onOpen={openCourse} onOpenTrack={(id) => setRoute({ view: "track", track: id })} onSearch={(slug, l) => setRoute({ view: "lesson", course: slug, lesson: l })} />;
+  return <Home catalog={catalog} onOpen={openCourse} onOpenTrack={(id) => setRoute({ view: "track", track: id })} onSearch={(slug, l) => setRoute({ view: "lesson", course: slug, lesson: l })} onOpenCompanyPrep={onOpenCompanyPrep} />;
 }
