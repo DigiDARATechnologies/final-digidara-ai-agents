@@ -1,0 +1,63 @@
+{
+  "slug": "company-ibm",
+  "title": "IBM Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "IBM",
+  "color": "#334155",
+  "order": 10,
+  "kind": "tutorial",
+  "summary": "The complete IBM preparation for freshers: the Associate System Engineer role, the HackerRank coding test with SQL, the cognitive ability games with practice, the Learning Agility assessment, the English language test, group discussion, interview questions with answers and a full mock test.",
+  "outcomes": [
+    "Know IBM's fresher roles, packages and every stage of the process",
+    "Solve HackerRank-style coding problems and SQL queries with tested solutions",
+    "Understand IBM's cognitive games and practise the skills they test",
+    "Answer the Learning Agility assessment honestly and consistently",
+    "Clear the English language test and take part well in a group discussion",
+    "Prepare for the technical and HR interview and test yourself with a full mock test"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the IBM process",
+      "summary": "Roles, packages, eligibility, the assessment pattern and tips to clear each stage.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "coding",
+      "title": "Coding test",
+      "summary": "The HackerRank coding test: basic and medium problems and SQL queries, all tested.",
+      "lessons": ["coding-section", "coding-practice", "sql-coding"]
+    },
+    {
+      "id": "assessment",
+      "title": "Cognitive games and Learning Agility",
+      "summary": "How the games work, practice for each skill, and the Learning Agility questionnaire.",
+      "lessons": ["cognitive-games", "cognitive-practice", "learning-agility"]
+    },
+    {
+      "id": "english",
+      "title": "English test",
+      "summary": "Grammar, sentence correction, vocabulary and comprehension.",
+      "lessons": ["english-language-test"]
+    },
+    {
+      "id": "interview",
+      "title": "Group discussion and interview",
+      "summary": "The group discussion round, and technical and HR questions with answers.",
+      "lessons": ["group-discussion", "technical-interview", "hr-interview"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock test",
+      "summary": "A full IBM practice test with answers.",
+      "lessons": ["mock-test"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for the whole IBM process.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}

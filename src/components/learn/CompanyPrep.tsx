@@ -38,7 +38,7 @@ const COMPANIES: Company[] = [
   { id: "accenture", name: "Accenture", mark: "ACN", group: "mnc", programs: "ASE · Advanced ASE", rounds: ["Cognitive + Technical", "Coding", "Communication", "Interview"], package: "₹4.5 – 6.5 LPA", hue: 280 },
   { id: "cognizant", name: "Cognizant", mark: "CTS", group: "mnc", programs: "GenC · GenC Next · GenC Pro", rounds: ["Communication", "Aptitude", "Technical + Coding", "Interviews"], package: "₹4 – 6.75 LPA", hue: 215 },
   { id: "capgemini", name: "Capgemini", mark: "CAP", group: "mnc", programs: "Analyst · Senior Analyst", rounds: ["Technical + Pseudocode", "English", "Game-based aptitude", "Interview"], package: "₹4 – 7.5 LPA", hue: 198 },
-  { id: "ibm", name: "IBM", mark: "IBM", group: "mnc", programs: "Associate System Engineer", rounds: ["Cognitive + English", "Coding", "Interview"], hue: 228 },
+  { id: "ibm", name: "IBM", mark: "IBM", group: "mnc", programs: "Associate System Engineer", rounds: ["Coding", "Cognitive games", "Learning Agility + English", "Interview"], package: "₹4.5 – 6.5 LPA", hue: 228 },
 ];
 
 const courseSlug = (id: string) => `company-${id}`;
