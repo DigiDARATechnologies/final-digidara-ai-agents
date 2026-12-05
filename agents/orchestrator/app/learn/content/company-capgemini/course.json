@@ -1,0 +1,69 @@
+{
+  "slug": "company-capgemini",
+  "title": "Capgemini Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "CAP",
+  "color": "#334155",
+  "order": 9,
+  "kind": "tutorial",
+  "summary": "The complete Capgemini preparation for freshers: Analyst and Senior Analyst roles, the technical test with pseudocode and computer science MCQs, the English communication test, the game-based aptitude games with practice, the behavioural test, coding with tested solutions, interview questions with answers and a full mock test.",
+  "outcomes": [
+    "Know Capgemini's fresher roles, packages and every stage of the process",
+    "Trace pseudocode questions accurately and answer technical MCQs",
+    "Clear the English communication test cut-off",
+    "Understand each game in the game-based aptitude test and how to approach it",
+    "Solve Capgemini-style coding problems for the Senior Analyst route",
+    "Prepare for the behavioural test and the technical and HR interview"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the Capgemini process",
+      "summary": "Roles, packages, eligibility, the test pattern and tips to clear each stage.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "technical",
+      "title": "Technical test",
+      "summary": "Pseudocode and computer science MCQs.",
+      "lessons": ["pseudocode", "technical-mcqs"]
+    },
+    {
+      "id": "english",
+      "title": "English test",
+      "summary": "Grammar, vocabulary, sentence improvement and comprehension.",
+      "lessons": ["english-communication"]
+    },
+    {
+      "id": "games",
+      "title": "Game-based aptitude",
+      "summary": "How the six games work, with practice questions for each skill.",
+      "lessons": ["game-based-aptitude", "game-practice"]
+    },
+    {
+      "id": "coding",
+      "title": "Coding",
+      "summary": "The coding round for the Senior Analyst route, with basic and medium problems and tested solutions.",
+      "lessons": ["coding-section", "coding-practice"]
+    },
+    {
+      "id": "interview",
+      "title": "Behavioural test and interview",
+      "summary": "The behavioural competency test, and technical and HR questions with answers.",
+      "lessons": ["behavioural-competency", "technical-interview", "hr-interview"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock test",
+      "summary": "A full Capgemini practice test with answers.",
+      "lessons": ["mock-test"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for the Analyst route, with an extra track for Senior Analyst.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}
