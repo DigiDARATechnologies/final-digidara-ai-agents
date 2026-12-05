@@ -72,6 +72,14 @@ def interview_agent(api, monkeypatch):
                 return httpx.Response(200, json={"interview_id": 77, "question_order": 1, "question": "Q1"})
             if action == "end_interview":
                 return httpx.Response(200, json={"total_marks": 7, "max_marks": 10, "overall_score": 7.2})
+            if action == "history_detail":
+                return httpx.Response(200, json={
+                    "interview": {"status": "completed", "overall_score": 7.2, "feedback": "Clear answers.",
+                                  "strengths": '["SQL joins"]', "weaknesses": '["Window functions"]', "role_name": "Data Analyst"},
+                    "qa": [{"question_order": 1, "question": "What is a JOIN?", "answer": "Combines tables.",
+                            "verdict": "correct", "verdict_reason": "Right idea.", "ideal_answer": "A JOIN combines rows.",
+                            "timed_out": 0, "is_followup": 0}],
+                    "total_marks": 7, "max_marks": 10})
             if action == "submit_viva_answer":
                 return httpx.Response(200, json={"viva_passed": True, "viva_rating": "Good", "viva_score": 80})
             return httpx.Response(200, json={"ok": True})
@@ -470,3 +478,58 @@ def test_a_reload_after_the_fix_and_knowledge_tests_are_left_alone(api, database
     assert repair(apply=True)["events"] == 0
     _false_warnings(database, resumes=2)
     assert repair(apply=True, fixed_at=FIXED_AT - timedelta(days=1))["events"] == 0
+
+
+
+def _staff(api, database, org_id, email, name):
+    from app.models import User
+
+    api.post(f"/organizations/{org_id}/staff", headers=auth("admin"), json={"name": name, "email": email})
+    with database() as session:
+        user = session.query(User).filter_by(email=email).one()
+        user.email_verified, user.token_balance = True, 1000
+        session.commit()
+        return user.id
+
+
+def test_staff_see_only_their_own_assessments_and_students_sittings(api, interview_agent, database):
+    org_id, _ = _make_org(api, listed=False)
+    priya = _staff(api, database, org_id, "priya@college.edu", "Priya")
+    ravi = _staff(api, database, org_id, "ravi@college.edu", "Ravi")
+    for staff_id, learner in ((priya, "learner"), (ravi, "other")):
+        code = api.post(f"/organizations/{org_id}/codes", headers=auth(staff_id), json={}).json()["code"]
+        api.post(f"/organizations/{org_id}/roster", headers=auth(staff_id), json={"email": f"{learner}@example.test"})
+        assert api.post("/organizations/join", headers=auth(learner), json={"join_code": code}).json()["role"] == "member"
+    body = {"kind": "mock_interview", "config": {"round_type": "hr", "num_questions": 5, "level": "medium"}}
+    p_test = api.post(f"/organizations/{org_id}/assessments", headers=auth(priya), json={"title": "Priya test", **body}).json()
+    r_test = api.post(f"/organizations/{org_id}/assessments", headers=auth(ravi), json={"title": "Ravi test", **body}).json()
+    owner_test = _assessment(api, org_id, title="College test")
+    with database() as session:
+        sittings = {}
+        for key, user, test in (("p", "learner", p_test), ("r", "other", r_test), ("op", "learner", owner_test), ("or", "other", owner_test)):
+            sitting = ProctorSession(user_id=user, agent_name="mock_interview_agent", ref="77", assessment_id=test["id"],
+                                     settings=dict(service.FULL_SETTINGS), status="completed")
+            session.add(sitting)
+            session.flush()
+            sittings[key] = sitting.id
+        session.commit()
+    # Assessments: each staff member sees only their own; the owner sees all.
+    assert [a["title"] for a in api.get(f"/organizations/{org_id}/assessments", headers=auth(priya)).json()] == ["Priya test"]
+    assert {a["title"] for a in api.get(f"/organizations/{org_id}/assessments", headers=auth("admin")).json()} == {"Priya test", "Ravi test", "College test"}
+    assert api.get(f"/organizations/{org_id}/assessments/{r_test['id']}/attempts", headers=auth(priya)).status_code == 404
+    assert api.patch(f"/organizations/{org_id}/assessments/{r_test['id']}", headers=auth(priya), json={"active": False}).status_code == 404
+    # Proctoring: Priya sees her student's sittings (her test and the college's), never Ravi's.
+    mine = {row["session_id"] for row in api.get(f"/organizations/{org_id}/proctoring", headers=auth(priya)).json()}
+    assert mine == {sittings["p"], sittings["op"]}
+    assert len(api.get(f"/organizations/{org_id}/proctoring", headers=auth("admin")).json()) == 4
+    assert api.get(f"/organizations/{org_id}/proctoring/{sittings['r']}", headers=auth(priya)).status_code == 404
+    assert api.get(f"/organizations/{org_id}/proctoring/{sittings['or']}", headers=auth(priya)).status_code == 404
+    # The interview's answers and its PDF, for those who may see the sitting.
+    result = api.get(f"/organizations/{org_id}/proctoring/{sittings['p']}/interview", headers=auth(priya))
+    assert result.status_code == 200, result.text
+    data = result.json()
+    assert data["questions"][0]["ideal_answer"] == "A JOIN combines rows." and data["strengths"] == ["SQL joins"]
+    assert interview_agent[-1]["action"] == "history_detail" and interview_agent[-1]["payload"] == {"interview_id": 77}
+    pdf = api.get(f"/organizations/{org_id}/proctoring/{sittings['p']}/interview.pdf", headers=auth(priya))
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+    assert api.get(f"/organizations/{org_id}/proctoring/{sittings['r']}/interview", headers=auth(priya)).status_code == 404

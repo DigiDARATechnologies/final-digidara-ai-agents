@@ -4,7 +4,7 @@ export interface FaqItem {
   topic: "Getting started" | "Agents" | "Files & uploads" | "Chats" | "Appearance" | "Account & privacy";
 }
 
-export const SUPPORT_EMAIL = "support@digidaraaiagents.com";
+export const SUPPORT_EMAIL = "support@digidaratechnologies.com";
 
 export const FAQ: FaqItem[] = [
   {
@@ -95,7 +95,7 @@ export const FAQ: FaqItem[] = [
   {
     topic: "Account & privacy",
     q: "How do I manage my account and data?",
-    a: "Open your profile menu and choose Profile or Settings. For requests that are not available in Settings, email privacy@digidaraaiagents.com.",
+    a: "Open your profile menu and choose Profile or Settings. For requests that are not available in Settings, email support@digidaratechnologies.com.",
   },
   {
     topic: "Account & privacy",

@@ -7,6 +7,7 @@ import "./LandingPage.css";
 import AgentIcon from "./AgentIcon";
 import LegalModal from "./LegalModal";
 import LandingNav from "./LandingNav";
+import AppInstallButtons from "./AppInstallButtons";
 import { AGENTS } from "../data/landingAgents";
 
 interface LandingPageProps {
@@ -45,18 +46,22 @@ function CollegeSignIn() {
   );
 }
 
+/** The main plan (billing/plans.py "lifetime", paid on Razorpay), then the free start and the top-ups. */
+const MAIN_PLAN = { name: "SkillDARA AI Agents", price: "₹4,999", coins: "3,000 coins",
+  points: ["Lifetime access: never expires", "Every SkillDARA agent", "One payment, GST included"] };
+
 const PLANS = [
   { name: "Free", price: "₹0", coins: "25 coins on signup", text: "Try the agents and see how SkillDARA works.", cta: "Start free" },
-  { name: "Basic", price: "₹399", coins: "250 coins", text: "For getting started and light, occasional use.", cta: "Get Basic" },
-  { name: "Standard", price: "₹799", coins: "500 coins", text: "For regular learners who use several agents each week.", cta: "Get Standard", popular: true },
-  { name: "Premium", price: "₹999", coins: "750 coins", text: "For heavy daily use across every agent.", cta: "Get Premium" },
+  { name: "Basic top-up", price: "₹399", coins: "250 coins", text: "A small top-up for light, occasional use.", cta: "Add Basic" },
+  { name: "Standard top-up", price: "₹799", coins: "500 coins", text: "For learners who use several agents each week.", cta: "Add Standard", popular: true },
+  { name: "Premium top-up", price: "₹999", coins: "750 coins", text: "The biggest top-up, for heavy daily use.", cta: "Add Premium" },
 ];
 
 const FAQS = [
   { q: "What is SkillDARA?", a: "SkillDARA is an AI agent workspace for students and job seekers. Each agent focuses on one part of getting career-ready: coding practice, aptitude, communication, resumes, mock interviews, capstone projects, certification and job search." },
   { q: "Who is SkillDARA for?", a: "Students, fresh graduates and job seekers who want to practise and prepare. Colleges and training institutes can also use it to run assessments and track their learners." },
-  { q: "Do I need to pay to start?", a: "No. You can create a free account and try the agents. When you want more usage, you can buy coins in one-time packs under Billing inside the app." },
-  { q: "How do coins work?", a: "Each agent request uses a few coins. Coins are bought once, never expire, and you can see your balance inside the app. Prices are before GST." },
+  { q: "Do I need to pay to start?", a: "No. You can create a free account and try the agents with 25 coins. The main plan, SkillDARA AI Agents, is a one-time ₹4,999 payment (GST included) for lifetime access with 3,000 coins. Top-ups add more coins whenever you need them." },
+  { q: "How do coins work?", a: "Each agent request uses a few coins. Coins never expire, and you can see your balance inside the app. The main plan includes 3,000 coins; top-ups (₹399, ₹799 and ₹999, plus GST) add more." },
   { q: "Can my college or institute use SkillDARA?", a: "Yes. Organizations get an admin dashboard, staff and class management, assessments with proctoring and reports. Contact us and we will set it up." },
   { q: "Is my data safe?", a: "Sessions are secured, agent requests are signed, and privacy controls follow data-protection principles including data export and account deletion." },
 ];
@@ -78,7 +83,7 @@ const STATS = [
   { n: "1", l: "Place for your whole prep" },
 ];
 
-const SUPPORT_EMAIL = "support@digidaraaiagents.com";
+const SUPPORT_EMAIL = "support@digidaratechnologies.com";
 const composeUrl = (subject: string) => `https://mail.google.com/mail/?view=cm&fs=1&to=${SUPPORT_EMAIL}&su=${encodeURIComponent(subject)}`;
 const COLLEGE_URL = composeUrl("SkillDARA for our college / institute");
 
@@ -132,6 +137,7 @@ export default function LandingPage({ onLogin }: LandingPageProps) {
                 <button type="button" className="lp-btn lp-btn-primary lp-btn-lg" onClick={onLogin}>Start free →</button>
                 <button type="button" className="lp-btn lp-btn-outline lp-btn-lg" onClick={() => go("agents")}>Meet the agents</button>
               </div>
+              <AppInstallButtons />
               <ul className="lp-trust">
                 <li>25 free coins on signup</li>
                 <li>No setup needed</li>
@@ -245,7 +251,21 @@ export default function LandingPage({ onLogin }: LandingPageProps) {
 
         <section id="pricing" className="lp-section lp-section-alt">
           <div className="lp-wrap">
-            <SectionHead eyebrow="Pricing" title="Simple, one-time" hl="coin packs." text="Each agent request uses a few coins. Coins never expire. Prices are before GST." />
+            <SectionHead eyebrow="Pricing" title="One plan for life," hl="top-ups when you need them." text="Get SkillDARA AI Agents once and keep it for life. Each agent request uses a few coins; coins never expire." />
+            <article className="lp-main-plan">
+              <div className="lp-main-plan-copy">
+                <span className="lp-plan-badge">Main plan · lifetime</span>
+                <h3>{MAIN_PLAN.name}</h3>
+                <ul>{MAIN_PLAN.points.map((point) => <li key={point}>{point}</li>)}</ul>
+              </div>
+              <div className="lp-main-plan-buy">
+                <div className="lp-plan-price">{MAIN_PLAN.price}</div>
+                <div className="lp-plan-coins">{MAIN_PLAN.coins} · GST included</div>
+                <button type="button" className="lp-btn lp-btn-primary lp-btn-lg" onClick={onLogin}>Get lifetime access</button>
+                <small>Create your free account first, then pay with the same email.</small>
+              </div>
+            </article>
+            <h3 className="lp-topup-title">Start free, or add a top-up <small>(top-up prices are before GST)</small></h3>
             <div className="lp-grid lp-grid-4 lp-pricing">
               {PLANS.map((p) => (
                 <article key={p.name} className={`lp-plan ${p.popular ? "is-popular" : ""}`}>
@@ -318,8 +338,8 @@ export default function LandingPage({ onLogin }: LandingPageProps) {
             <h4>Company</h4>
             <a href={composeUrl("Contact DigiDARA Technologies")} target="_blank" rel="noopener noreferrer">Contact us</a>
             <a href={COLLEGE_URL} target="_blank" rel="noopener noreferrer">Institution enquiries</a>
-            <button type="button" onClick={() => setLegalTab("terms")}>Terms of Service</button>
-            <button type="button" onClick={() => setLegalTab("privacy")}>Privacy Policy</button>
+            <a href="/terms" onClick={(e) => { e.preventDefault(); setLegalTab("terms"); }}>Terms of Service</a>
+            <a href="/privacy" onClick={(e) => { e.preventDefault(); setLegalTab("privacy"); }}>Privacy Policy</a>
           </div>
         </div>
         <div className="lp-wrap lp-footer-bottom">

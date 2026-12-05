@@ -37,6 +37,8 @@ _LOGIN_ACCOUNT_RATE_LIMIT = "5/minute"
 _GOOGLE_RATE_LIMIT = "120/minute"
 # Signed-in password changes are counted per user (bearer token).
 _LOGIN_RATE_LIMIT = "5/minute"
+# Account deletion re-checks the password, so it is limited like a password change.
+_DELETE_ACCOUNT_RATE_LIMIT = "5/minute"
 _TOO_MANY_ATTEMPTS = "Too many attempts for this account. Please wait a minute and try again."
 # Per account. Each send is an email; each verify is a guess at a 6-digit code
 # (which also locks after 5 wrong tries).
@@ -207,7 +209,8 @@ def change_password(req: ChangePasswordRequest, request: Request, user_id: str =
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-def delete_my_account(req: AccountDeleteRequest, user_id: str = Depends(get_current_user_id)) -> None:
+@limiter.limit(_DELETE_ACCOUNT_RATE_LIMIT)
+def delete_my_account(req: AccountDeleteRequest, request: Request, user_id: str = Depends(get_current_user_id)) -> None:
     """DPDP Act 2023 right to erasure, and the mechanism for withdrawing
     consent -- since every processing this platform does is grounded in the
     consent captured at signup, withdrawing it and continuing to hold an
@@ -220,6 +223,10 @@ def delete_my_account(req: AccountDeleteRequest, user_id: str = Depends(get_curr
     user = service.get_by_id(user_id)
     if not user:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This account no longer exists.")
+    # The password check below is a guess at the password: count it per account too,
+    # so a stolen token can't be used to guess it (and erase the account) quickly.
+    if not allow_account_attempt("delete-account", user.email, _LOGIN_ACCOUNT_RATE_LIMIT):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, _TOO_MANY_ATTEMPTS)
     if user.password_hash:
         if not req.password or not verify_password(req.password, user.password_hash):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect password.")

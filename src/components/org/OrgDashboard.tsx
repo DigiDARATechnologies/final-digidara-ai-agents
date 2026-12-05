@@ -8,6 +8,7 @@ import OrgProctoring from "./OrgProctoring";
 import StaffPanel from "./StaffPanel";
 import Leaderboard from "../Leaderboard";
 import StudentListPanel from "./StudentListPanel";
+import OrgNav from "./OrgNav";
 import { ScoreRing } from "../ReadinessView";
 import { parseMemberLines } from "../../lib/memberImport";
 import { addOrgMembers, BAND_TONE, LEVEL_IDS, LEVEL_LABELS, type AddMemberResult, type Band, type OrgMember } from "../../lib/learnerApi";
@@ -503,13 +504,7 @@ export default function OrgDashboard({ org, onToast, extraTabs = [], headerActio
         {headerAction}
       </header>
 
-      <nav className="org-tabs" role="tablist">
-        {tabs.map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "on" : ""} onClick={() => setTab(name)}>
-            {name}
-          </button>
-        ))}
-      </nav>
+      <OrgNav tabs={tabs} tab={tab} onTab={setTab} />
 
       {(tab === "Overview" || tab === "Students" || extra) && (
         <Filters filters={filters} setFilters={setFilters} options={options} codes={codes} agentLabels={analytics?.agent_labels ?? {}} staff={staff} />

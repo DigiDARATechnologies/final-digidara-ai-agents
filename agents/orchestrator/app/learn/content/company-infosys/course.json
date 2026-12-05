@@ -1,0 +1,56 @@
+{
+  "slug": "company-infosys",
+  "title": "Infosys Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "INF",
+  "color": "#334155",
+  "order": 2,
+  "kind": "tutorial",
+  "summary": "The complete Infosys preparation for freshers: Systems Engineer, DSE and Specialist Programmer routes, the online test with pseudocode and puzzles, SP/DSE coding, interview questions with answers and two mock tests.",
+  "outcomes": [
+    "Know the Systems Engineer, DSE and Specialist Programmer roles and how to reach each",
+    "Clear every section of the Infosys online test, including pseudocode and puzzles",
+    "Solve SP/DSE coding problems using greedy, dynamic programming and graph methods",
+    "Answer Infosys technical, SP/DSE and HR interview questions",
+    "Test yourself with two timed mock tests"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the Infosys process",
+      "summary": "Roles, eligibility, salary, the test pattern, targets and what happens after the offer.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "aptitude",
+      "title": "Online test sections",
+      "summary": "Reasoning, mathematical ability, verbal, pseudocode and puzzles in the Infosys style.",
+      "lessons": ["reasoning-ability", "mathematical-ability", "verbal-ability", "pseudocode", "puzzles"]
+    },
+    {
+      "id": "coding",
+      "title": "SP and DSE coding",
+      "summary": "How the coding test works, then basics, greedy and DP, and graphs with tested solutions.",
+      "lessons": ["coding-basics", "greedy-and-dp", "graphs-and-advanced"]
+    },
+    {
+      "id": "interview",
+      "title": "Infosys interview rounds",
+      "summary": "Technical, SP/DSE and HR questions with answers you can adapt.",
+      "lessons": ["technical-interview", "sp-dse-interview", "hr-interview"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock tests",
+      "summary": "A Systems Engineer test and an SP/DSE coding test, with answers.",
+      "lessons": ["mock-test-se", "mock-test-sp-dse"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for the SE test and the SP/DSE route.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}

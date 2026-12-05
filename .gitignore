@@ -17,6 +17,9 @@ dist-ssr
 .env.*
 !.env.example
 !.env.*.example
+# The one APK the website offers for download (deploys build from git, so it must be
+# committed). Only the signed app; its keystore and passwords never go in the repo.
+!public/downloads/skilldara.apk
 
 # Server backups and dumps. A tarball of the server directory holds every
 # production .env (OpenAI, Google, Razorpay, JWT and database secrets), so

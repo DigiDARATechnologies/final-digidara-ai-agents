@@ -288,7 +288,8 @@ def _draw_signature(draw: ImageDraw.Draw, cx: int, cy: int):
     draw.text((cx - 65, cy + 38), "Managing Director", font=f_title, fill=_COL_GRAY)
     draw.text((cx - 100, cy + 56), "DigiDARA Technologies Pvt Ltd", font=f_title, fill=_COL_GRAY)
 
-def _render_certificate_image(username: str, topic: str, score: float, cert_number: str, is_course_final: bool = False):
+def _render_certificate_image(username: str, topic: str, score: float, cert_number: str, is_course_final: bool = False,
+                              issued_at: datetime = None):
     try:
         IMG_W, IMG_H = 1414, 2000
         
@@ -360,7 +361,8 @@ def _render_certificate_image(username: str, topic: str, score: float, cert_numb
         _draw_dotted_divider(draw, IMG_W, _Y_DOTTED_DIVIDER, (210, 210, 210), _COL_GOLD)
 
         # 9. Date of issue (gold)
-        issued = _ordinal_date(datetime.now())
+        # A certificate rebuilt later (renamed, or its file lost) keeps the date it was issued.
+        issued = _ordinal_date(issued_at or datetime.now())
         f_date = _load_font(30, bold=True, serif=True)
         _centered_text(draw, _Y_DATE, f"Date of Issue:  {issued}", f_date, _COL_GOLD, IMG_W)
 
@@ -383,7 +385,8 @@ def _render_certificate_image(username: str, topic: str, score: float, cert_numb
 # ── Main generator ────────────────────────────────────────────────────────────
 
 def generate_certificate(username: str, topic: str, score: float,
-                         cert_number: str = None, is_course_final: bool = False) -> str:
+                         cert_number: str = None, is_course_final: bool = False,
+                         issued_at: datetime = None) -> str:
     os.makedirs(settings.CERTIFICATES_DIR, exist_ok=True)
 
     if not cert_number:
@@ -407,7 +410,8 @@ def generate_certificate(username: str, topic: str, score: float,
 
     file_path = os.path.join(settings.CERTIFICATES_DIR, f"cert_{cert_number}.pdf")
 
-    img = _render_certificate_image(username, topic, score, cert_number, is_course_final=is_course_final)
+    img = _render_certificate_image(username, topic, score, cert_number, is_course_final=is_course_final,
+                                    issued_at=issued_at)
     if img is None:
         raise RuntimeError("Failed to render certificate image")
 

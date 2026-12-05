@@ -9,9 +9,14 @@ import './components/Phase2.css'
 import './finalPass.css'
 import './orgAdminUi.css'
 import App from './App.tsx'
+import LegalPage from './components/LegalPage.tsx'
+import { legalPageFromPath } from './lib/legalPaths.ts'
+
+// /privacy, /terms and /data-deletion are public pages of their own, outside the app.
+const legalPage = legalPageFromPath(window.location.pathname)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {legalPage ? <LegalPage page={legalPage} /> : <App />}
   </StrictMode>,
 )

@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Optional
+import logging
 import os
 
 from cert_app.schemas.exam import (
@@ -12,6 +13,8 @@ from cert_app.schemas.exam import (
 )
 from cert_app.services.certificate_concierge import interpret_certificate_request
 from cert_app.services.exam_service import (
+    certificate_facts,
+    ensure_certificate_file,
     get_user_certificates,
     regenerate_certificate_with_recipient_name,
     request_certificate_email_verification,
@@ -20,6 +23,7 @@ from cert_app.services.exam_service import (
 from cert_app.services.auth_service import verify_token
 from cert_app.db.database import get_connection
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 security = HTTPBearer(auto_error=False)
 
@@ -55,8 +59,15 @@ def my_certificates(user=Depends(get_current_user)):
 
 @router.post("/interpret")
 def interpret_request(request: CertificateIntentRequest, user=Depends(get_current_user)):
-    """Understand a learner's natural-language certificate request."""
-    return interpret_certificate_request(request.message, request.context)
+    """Understand a learner's natural-language certificate request, and answer
+    questions about their certificates from their own records."""
+    try:
+        facts = certificate_facts(int(user["sub"]))
+    except Exception:
+        # Understanding the request still works without the records.
+        logger.warning("certificate facts unavailable for the concierge", exc_info=True)
+        facts = []
+    return interpret_certificate_request(request.message, request.context, facts, request.certificate_id)
 
 
 @router.post("/{cert_id}/recipient")
@@ -101,22 +112,13 @@ def verify_certificate_email(
 
 @router.get("/download/{cert_id}")
 def download(cert_id: int, user=Depends(get_current_user)):
-    conn = get_connection()
-    cursor = conn.cursor(dictionary=True)
+    # A PDF lost with an old container is drawn again from the certificate record.
     try:
-        cursor.execute(
-            "SELECT * FROM certificates WHERE id=%s AND user_id=%s",
-            (cert_id, int(user["sub"]))
-        )
-        cert = cursor.fetchone()
-    finally:
-        cursor.close()
-        conn.close()
-
-    if not cert:
+        cert = ensure_certificate_file(int(user["sub"]), cert_id)
+    except ValueError:
         raise HTTPException(status_code=404, detail="Certificate not found")
-    if not cert.get("file_path") or not os.path.exists(cert["file_path"]):
-        raise HTTPException(status_code=404, detail="Certificate file missing")
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="The certificate file could not be prepared. Please try again shortly.")
 
     return FileResponse(
         cert["file_path"],

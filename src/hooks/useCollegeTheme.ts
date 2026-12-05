@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { isCollegeSubdomain } from "../lib/college";
 import { applyAccessibility, startReadingRuler } from "../lib/accessibility";
 import "../lib/accessibility.css";
-import { collegeFont } from "../lib/collegeFonts";
+import { collegeFont, readableOnDark, readableOnWhite } from "../lib/collegeFonts";
 import { collegeLogoUrl, type CollegePage } from "../lib/orgApi";
 
 /** On a college's own subdomain only: the app takes the college's colour and
@@ -16,13 +16,16 @@ export function useCollegeTheme(college: CollegePage | null): { name: string; lo
   useEffect(() => {
     if (!color) return;
     const root = document.documentElement.style;
+    // Text, links and headings use a readable version of a very light colour.
+    const text = readableOnWhite(color);
     const vars: Record<string, string> = {
-      "--accent1": color,
-      "--accent2": `color-mix(in srgb, ${color} 70%, #000)`,
+      "--accent1": text,
+      "--accent2": `color-mix(in srgb, ${text} 70%, #000)`,
       "--accent3": `color-mix(in srgb, ${color} 75%, #fff)`,
       "--accent-soft": `color-mix(in srgb, ${color} 14%, transparent)`,
       "--canvas-accent-soft": `color-mix(in srgb, ${color} 20%, transparent)`,
       "--college-color": color,
+      "--college-on-dark": readableOnDark(color),
     };
     Object.entries(vars).forEach(([k, v]) => root.setProperty(k, v));
     return () => Object.keys(vars).forEach((k) => root.removeProperty(k));

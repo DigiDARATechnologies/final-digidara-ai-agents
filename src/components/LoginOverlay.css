@@ -87,7 +87,7 @@
   radial-gradient(520px 380px at 100% 100%, color-mix(in srgb, var(--college-color, #5ec8ff) 18%, transparent), transparent 70%),
   color-mix(in srgb, var(--college-color, #4f46e5) 5%, #fff); }
 .lg-college .lg-copy-head { display: flex; flex-direction: column; align-items: center; }
-.lg-college .lg-copy-head h2 { color: var(--college-color, var(--lp-text)); }
+.lg-college .lg-copy-head h2 { color: var(--college-text, var(--lp-text)); }
 .lg-college-logo-tile { display: flex; align-items: center; justify-content: center; width: 140px; height: 140px; margin-bottom: 22px; padding: 14px;
   border-radius: 28px; background: #fff; border: 1px solid color-mix(in srgb, var(--college-color, #4f46e5) 20%, #e3e7f2);
   box-shadow: 0 20px 44px -24px color-mix(in srgb, var(--college-color, #4f46e5) 60%, transparent); }
@@ -100,7 +100,7 @@
   box-shadow: 0 8px 22px color-mix(in srgb, var(--college-color) 35%, transparent); }
 .lg-is-college[style*="--college-color"] .btn-primary:hover,
 .lg-is-college[style*="--college-color"] .lp-btn-primary:hover { background: color-mix(in srgb, var(--college-color) 85%, #000); }
-.login-overlay.lp.lg-is-college[style*="--college-color"] .login-card .link-btn { color: var(--college-color); }
+.login-overlay.lp.lg-is-college[style*="--college-color"] .login-card .link-btn { color: var(--college-text); }
 .login-overlay.lp.lg-is-college[style*="--college-color"] .login-card .link-btn:hover { color: color-mix(in srgb, var(--college-color) 80%, #000); }
 /* The top bar in the college's colour; --college-ink is white or dark, whichever reads on it */
 .lg-is-college[style*="--college-color"] .lp-nav { background: var(--college-color); border-bottom: 0; box-shadow: 0 6px 20px -12px color-mix(in srgb, var(--college-color) 70%, #000); }

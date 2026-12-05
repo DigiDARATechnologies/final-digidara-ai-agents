@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { fetchProctorDetail, fetchSnapshotUrl, type ProctorDetail, type ProctorSummary } from "../../lib/proctorApi";
+import {
+  downloadInterviewPdf, fetchInterviewResult, fetchProctorDetail, fetchSnapshotUrl,
+  type InterviewResult, type ProctorDetail, type ProctorSummary,
+} from "../../lib/proctorApi";
 import { EVENT_LABELS, formatWhen as when, integrityBand, resultText } from "../../lib/proctoring";
 import { downloadKnowledgeReport, fetchAdminKnowledgeReport, type KnowledgeReport } from "../../lib/knowledgeApi";
 import KnowledgeReportView from "../KnowledgeReportView";
@@ -29,7 +32,7 @@ export function ProctorTable({ rows, showPerson, showTest = !showPerson, onOpen 
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.session_id}>
+            <tr key={row.session_id} className="proctor-row" onClick={() => onOpen(row.session_id)}>
               {showPerson && <td><b>{row.name || "-"}</b><br /><span className="assess-sub">{row.email}</span></td>}
               {showTest && <td>{AGENT_TEXT[row.agent_name] ?? row.agent_name}</td>}
               <td>{row.result?.ended_by_system_error ? SYSTEM_ERROR_TEXT : STATUS_TEXT[row.status] ?? row.status}</td>
@@ -37,7 +40,7 @@ export function ProctorTable({ rows, showPerson, showTest = !showPerson, onOpen 
               <td><Integrity score={row.integrity} /></td>
               <td>{row.warnings}</td>
               <td>{when(row.started_at)}</td>
-              <td><button type="button" className="link-btn" onClick={() => onOpen(row.session_id)}>View</button></td>
+              <td><button type="button" className="btn btn-outline btn-sm proctor-view" onClick={(event) => { event.stopPropagation(); onOpen(row.session_id); }}>View results</button></td>
             </tr>
           ))}
         </tbody>
@@ -72,19 +75,72 @@ function Snapshot({ orgId, sessionId, shot }: { orgId: string; sessionId: string
 }
 
 /** One proctored sitting: result, integrity, the warnings timeline and the camera photos. */
+const VERDICT_TEXT: Record<string, string> = { correct: "Correct", partially_correct: "Partly correct", incorrect: "Incorrect", wrong: "Incorrect" };
+
+/** The interview's questions with the student's answers, verdicts and ideal answers. */
+function InterviewAnswers({ result, downloading, onDownload }: { result: InterviewResult; downloading: boolean; onDownload: () => void }) {
+  return (
+    <div className="interview-answers">
+      <div className="interview-answers-head">
+        <h3>Interview answers</h3>
+        <button type="button" className="btn btn-primary btn-sm" disabled={downloading} onClick={onDownload}>
+          {downloading ? "Making the PDF…" : "Download PDF"}
+        </button>
+      </div>
+      <div className="assess-facts">
+        <div className="assess-fact"><span>Score</span><strong>{result.max_marks ? `${result.total_marks} / ${result.max_marks}` : "-"}</strong></div>
+        <div className="assess-fact"><span>Overall</span><strong>{result.overall_score ?? "-"} / 10</strong></div>
+        {result.role && <div className="assess-fact"><span>Role</span><strong>{result.role}</strong></div>}
+      </div>
+      {result.feedback && <p className="interview-feedback">{result.feedback}</p>}
+      {(result.strengths.length > 0 || result.weaknesses.length > 0) && (
+        <div className="interview-sw">
+          <div><b>Strengths</b><ul>{result.strengths.map((s) => <li key={s}>{s}</li>)}</ul></div>
+          <div><b>To improve</b><ul>{result.weaknesses.map((w) => <li key={w}>{w}</li>)}</ul></div>
+        </div>
+      )}
+      {result.questions.length === 0 ? <p className="assess-sub">No answers were recorded.</p> : (
+        <ol className="interview-qa">
+          {result.questions.map((q) => (
+            <li key={q.number}>
+              <p className="interview-q"><b>Q{q.number}{q.followup ? " (follow-up)" : ""}.</b> {q.question}</p>
+              <p><span className="interview-label">Answer</span>{q.answer || (q.timed_out ? "Time ran out" : "No answer")}</p>
+              <p><span className={`interview-verdict v-${q.verdict || "none"}`}>{VERDICT_TEXT[q.verdict] ?? (q.verdict || "Not graded")}</span>{q.reason}</p>
+              {q.ideal_answer && <p><span className="interview-label">Ideal answer</span>{q.ideal_answer}</p>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function ProctorReport({ orgId, sessionId, onClose }: { orgId: string; sessionId: string; onClose: () => void }) {
   const [detail, setDetail] = useState<ProctorDetail | null>(null);
   const [error, setError] = useState("");
   const [answers, setAnswers] = useState<KnowledgeReport | null>(null);
   const [answersNote, setAnswersNote] = useState("");
+  const [interview, setInterview] = useState<InterviewResult | null>(null);
+  const [downloading, setDownloading] = useState(false);
   useEffect(() => {
     fetchProctorDetail(orgId, sessionId).then((next) => {
       setDetail(next);
       if (next.agent_name === "knowledge_test_agent") {
         fetchAdminKnowledgeReport(orgId, sessionId).then(setAnswers).catch((err) => setAnswersNote((err as Error).message));
       }
+      if (next.agent_name === "mock_interview_agent") {
+        fetchInterviewResult(orgId, sessionId).then(setInterview).catch((err) => setAnswersNote((err as Error).message));
+      }
     }).catch((err) => setError((err as Error).message));
   }, [orgId, sessionId]);
+
+  async function downloadPdf() {
+    if (!detail) return;
+    setDownloading(true);
+    try { await downloadInterviewPdf(orgId, sessionId, detail.name || detail.email); }
+    catch (err) { setAnswersNote((err as Error).message); }
+    finally { setDownloading(false); }
+  }
 
   return (
     <div className="assess-backdrop" role="dialog" aria-modal="true" aria-labelledby="proctor-report-title" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -108,6 +164,11 @@ export function ProctorReport({ orgId, sessionId, onClose }: { orgId: string; se
             {detail.agent_name === "knowledge_test_agent" && (
               answers
                 ? <div style={{ margin: "0 0 16px" }}><KnowledgeReportView report={answers} onDownload={() => downloadKnowledgeReport({ orgId, sessionId }, `${answers.title}_${answers.learner}`)} /></div>
+                : <p className="assess-sub">{answersNote || "Loading the answers…"}</p>
+            )}
+            {detail.agent_name === "mock_interview_agent" && (
+              interview
+                ? <InterviewAnswers result={interview} downloading={downloading} onDownload={() => void downloadPdf()} />
                 : <p className="assess-sub">{answersNote || "Loading the answers…"}</p>
             )}
             <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>What happened</h3>

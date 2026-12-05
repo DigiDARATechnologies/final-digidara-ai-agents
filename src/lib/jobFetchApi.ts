@@ -493,3 +493,14 @@ export function adminPruneJobs(maxAgeDays = 30) {
   });
 }
 
+
+/** A job added by hand on the admin page; active at once and matched to learners like a fetched one. */
+export interface ManualJobInput {
+  title: string; company: string; apply_url: string;
+  location?: string; work_mode?: string; employment_type?: string; category?: string;
+  description?: string; skills?: string; salary_text?: string;
+  experience_min?: string; experience_max?: string; expires_at?: string;
+}
+export function adminCreateJob(job: ManualJobInput) {
+  return invoke<{ message: string; id: number }>("admin_create_job", job as unknown as Record<string, unknown>);
+}

@@ -39,3 +39,7 @@ a.sp-card:hover{text-decoration:none;transform:translateY(-2px);border-color:#b8
 .sp-foot{border-top:1px solid #e3e7f2;background:#fff;padding:28px 0;font-size:14px}
 .sp-foot p{margin:0 0 8px;color:#5b6577}
 @media (max-width:720px){.sp-nav nav{display:none}.sp-main{padding-top:28px}.sp-lead{font-size:17px}}
+
+/* Pricing: the lifetime main plan card */
+.sp-main-plan { border: 2px solid #2563eb; background: linear-gradient(135deg, #fff, #eef3ff); }
+.sp-kicker { margin: 0 0 4px; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #2563eb; }

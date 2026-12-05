@@ -1,0 +1,8 @@
+/* <name>.skilldara.com with no college (CollegeNotFound), and the blank screen while a college address loads */
+.college-loading { min-height: 100vh; background: var(--page-bg, #fff); }
+.college-missing { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: linear-gradient(160deg, #eef2ff, #fff 60%); }
+.college-missing-card { max-width: 520px; width: 100%; padding: 36px 32px; border-radius: 20px; background: #fff; border: 1px solid #e3e7f2; box-shadow: 0 30px 70px -36px rgba(40, 50, 140, .35); text-align: center; color: #17154a; }
+.college-missing-code { display: block; font-size: 56px; font-weight: 800; letter-spacing: -.04em; color: #c7d2fe; line-height: 1; margin-bottom: 10px; }
+.college-missing-card h1 { margin: 0 0 10px; font-size: 26px; letter-spacing: -.02em; }
+.college-missing-card p { margin: 0 0 22px; color: #5b6180; line-height: 1.6; }
+.college-missing-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }

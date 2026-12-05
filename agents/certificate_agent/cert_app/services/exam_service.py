@@ -525,6 +525,38 @@ def get_user_certificates(user_id: int) -> List[Dict]:
         conn.close()
 
 
+def certificate_facts(user_id: int) -> List[Dict]:
+    """What the learner can ask about their certificates, as printed on them:
+    the name (the recipient name, else the account name it was issued in),
+    course, score, number and issue date. Read from the database for the
+    signed-in learner only, never taken from the browser."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """SELECT c.id, c.topic, c.score_percentage, c.certificate_number, c.recipient_name,
+                      c.issued_at, u.name AS account_name
+               FROM certificates c JOIN users u ON u.id = c.user_id
+               WHERE c.user_id = %s ORDER BY c.issued_at DESC""",
+            (user_id,),
+        )
+        rows = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    return [
+        {
+            "id": row["id"],
+            "course": row["topic"],
+            "score_percentage": float(row["score_percentage"]),
+            "certificate_number": row["certificate_number"],
+            "printed_name": (row.get("recipient_name") or row.get("account_name") or "").strip().upper(),
+            "issued_on": row["issued_at"].strftime("%d %b %Y") if row.get("issued_at") else None,
+        }
+        for row in rows
+    ]
+
+
 def _get_owned_certificate(user_id: int, certificate_id: int) -> Dict:
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
@@ -542,6 +574,43 @@ def _get_owned_certificate(user_id: int, certificate_id: int) -> Dict:
     finally:
         cursor.close()
         conn.close()
+
+
+def ensure_certificate_file(user_id: int, certificate_id: int) -> Dict:
+    """The learner's certificate with its PDF on disk, rebuilding a lost file.
+
+    The PDF is a copy of what the database holds (name, topic, score, number,
+    issue date), so a file that is missing -- the container was replaced by a
+    deploy before the certificates folder was a volume -- is drawn again from
+    the record, keeping the original issue date, and its path saved.
+    """
+    certificate = _get_owned_certificate(user_id, certificate_id)
+    file_path = certificate.get("file_path")
+    if file_path and os.path.exists(file_path):
+        return certificate
+
+    name = " ".join((certificate.get("recipient_name") or certificate.get("account_name") or "Learner").split())
+    file_path = generate_certificate(
+        name,
+        certificate["topic"],
+        float(certificate["score_percentage"]),
+        certificate["certificate_number"],
+        is_course_final=is_topic_course(certificate["topic"]),
+        issued_at=certificate.get("issued_at"),
+    )
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "UPDATE certificates SET file_path = %s WHERE id = %s AND user_id = %s",
+            (file_path, certificate_id, user_id),
+        )
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
+    logger.info("Rebuilt missing certificate file: certificate_id=%s", certificate_id)
+    return {**certificate, "file_path": file_path}
 
 
 def _name_key(name: str) -> str:
@@ -575,6 +644,7 @@ def regenerate_certificate_with_recipient_name(user_id: int, certificate_id: int
         float(certificate["score_percentage"]),
         certificate["certificate_number"],
         is_course_final=is_topic_course(certificate["topic"]),
+        issued_at=certificate.get("issued_at"),
     )
 
     conn = get_connection()
@@ -725,10 +795,12 @@ def request_certificate_email_verification(user_id: int, certificate_id: int, re
 def email_certificate_pdf(user_id: int, certificate_id: int, recipient_email: str) -> Dict:
     """Send the current official PDF after recipient verification succeeds."""
     email = _normalise_email(recipient_email)
-    certificate = _get_owned_certificate(user_id, certificate_id)
-    file_path = certificate.get("file_path")
-    if not file_path or not os.path.exists(file_path):
+    try:
+        certificate = ensure_certificate_file(user_id, certificate_id)
+    except RuntimeError:
+        logger.exception("Certificate file could not be rebuilt: certificate_id=%s", certificate_id)
         raise ValueError("The certificate file is temporarily unavailable. Please try again shortly.")
+    file_path = certificate["file_path"]
 
     sender = settings.SMTP_FROM or _smtp_username()
     if not sender:

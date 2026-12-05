@@ -30,7 +30,7 @@ export default function LegalModal({ open, initialTab, onClose }: Props) {
   );
 }
 
-function TermsContent() {
+export function TermsContent() {
   return (
     <article className="legal-doc">
       <h2>SkillDARA Terms of Service</h2>
@@ -39,8 +39,8 @@ function TermsContent() {
       <h3>1. Acceptance of terms</h3>
       <p>
         By creating an account or using any SkillDARA agent (Capstone Project,
-        CodeForge, Communication Coach, Aptitude Trainer, Resume Builder, or
-        Certificate agent), you agree to these Terms of Service and the
+        CodeForge, Communication Coach, Aptitude Trainer, Resume Builder, Job
+        Agent, Mock Interview Agent, or AI Certification Agent), you agree to these Terms of Service and the
         accompanying Privacy Policy. If you do not agree, do not use the
         platform.
       </p>
@@ -101,12 +101,12 @@ function TermsContent() {
       </p>
 
       <h3>9. Contact</h3>
-      <p>Questions about these terms: <a href="mailto:legal@digidaraaiagents.com">legal@digidaraaiagents.com</a></p>
+      <p>Questions about these terms: <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a></p>
     </article>
   );
 }
 
-function PrivacyContent() {
+export function PrivacyContent() {
   return (
     <article className="legal-doc">
       <h2>SkillDARA Privacy Policy</h2>
@@ -122,6 +122,8 @@ function PrivacyContent() {
       <ul>
         <li><strong>Account data:</strong> name, email, mobile number, and password (stored hashed, never in plain text).</li>
         <li><strong>Usage data:</strong> chat messages and actions sent to each agent, code submissions and evaluation results (CodeForge), practice session transcripts and scores (Communication Coach, Aptitude Trainer), uploaded submission files (Capstone — `.docx`/`.zip`), and resumes/documents you upload (Resume Builder).</li>
+        <li><strong>Voice recordings:</strong> only when you turn on the microphone (Communication Coach, Mock Interview Agent and voice input), after you allow it in your browser or device. A recording is sent to the AI provider described in section 4 to turn it into text and score it. Mock Interview Agent keeps each answer's recording with that interview until you delete your account; other features keep only the transcript, not the recording.</li>
+        <li><strong>Camera images (proctored tests):</strong> only during a proctored test or interview, after you allow the camera. Still images are taken from time to time during the test, checked by an AI provider (section 4) for whether one face is present, and may be seen by the college or organization that set the test. They are deleted automatically after 30 days. The camera is not used anywhere else.</li>
         <li><strong>LLM usage metadata:</strong> token counts, model name, and request type per call, used for billing and rate-limiting — not the content of every prompt.</li>
         <li><strong>Technical data:</strong> IP address and browser user-agent, standard web server logs.</li>
         <li><strong>Consent record:</strong> the date/time you accepted this policy and the Terms of Service, and which version you accepted.</li>
@@ -184,7 +186,7 @@ function PrivacyContent() {
         <li><strong>Grievance redressal</strong>, as described in section 9.</li>
         <li><strong>Nominate</strong> another individual to exercise these rights on your behalf in the event of your death or incapacity, by emailing our Grievance Officer.</li>
       </ul>
-      <p>To exercise any right that isn't self-serve in Settings, email <a href="mailto:privacy@digidaraaiagents.com">privacy@digidaraaiagents.com</a>. We'll acknowledge your request within 7 days and resolve it as soon as reasonably possible.</p>
+      <p>To exercise any right that isn't self-serve in Settings, email <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a>. We'll acknowledge your request within 7 days and resolve it as soon as reasonably possible.</p>
 
       <h3>7. Cookies and local storage</h3>
       <p>
@@ -200,7 +202,7 @@ function PrivacyContent() {
         Passwords are hashed with bcrypt. Session tokens are signed and
         expiring. Inter-agent calls are authenticated with a shared secret.
         No system is perfectly secure — report suspected vulnerabilities to
-        <a href="mailto:security@digidaraaiagents.com"> security@digidaraaiagents.com</a>.
+        <a href="mailto:support@digidaratechnologies.com"> support@digidaratechnologies.com</a>.
       </p>
 
       <h3>9. Grievance Officer</h3>
@@ -208,7 +210,7 @@ function PrivacyContent() {
         In accordance with the DPDP Act, SkillDARA has appointed a Grievance
         Officer to handle complaints about the processing of your personal
         data. Reach out at{" "}
-        <a href="mailto:grievance@digidaraaiagents.com">grievance@digidaraaiagents.com</a>{" "}
+        <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a>{" "}
         with your account email and the nature of your complaint. We
         acknowledge grievances within 7 days and aim to resolve them within
         30 days. If you're unsatisfied with our response, you may escalate
@@ -232,7 +234,7 @@ function PrivacyContent() {
         and does not carry out behavioural monitoring, tracking, or
         targeted advertising directed at children. If you believe a child
         has created an account without appropriate parental consent, email{" "}
-        <a href="mailto:privacy@digidaraaiagents.com">privacy@digidaraaiagents.com</a>{" "}
+        <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a>{" "}
         and we will remove the account.
       </p>
 
@@ -245,7 +247,7 @@ function PrivacyContent() {
       </p>
 
       <h3>13. Contact</h3>
-      <p>Questions about this policy: <a href="mailto:privacy@digidaraaiagents.com">privacy@digidaraaiagents.com</a></p>
+      <p>Questions about this policy: <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a></p>
     </article>
   );
 }

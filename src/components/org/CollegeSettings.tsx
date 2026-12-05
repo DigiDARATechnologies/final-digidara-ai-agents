@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { collegeAddress, COLLEGE_BASE_DOMAIN } from "../../lib/college";
-import { COLLEGE_FONTS } from "../../lib/collegeFonts";
+import { COLLEGE_FONTS, readableOnWhite } from "../../lib/collegeFonts";
 import { collegeLogoUrl, fetchCollegeSettings, saveCollegeSettings, type CollegeSettings as Settings } from "../../lib/orgApi";
 
 const MAX_LOGO_BYTES = 200_000;
@@ -58,6 +58,23 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
+  /** Back to SkillDARA's own look: no colour, the default font, no welcome
+   * line, every agent on. The address, logo and email domains stay. */
+  async function resetLook() {
+    if (!settings) return;
+    if (!window.confirm("Reset the colour, font and welcome line to SkillDARA's defaults and turn every agent back on? "
+      + "Your address, logo and email domains stay as they are.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await saveCollegeSettings(orgId, {
+        brand_color: null, font_family: null, welcome_text: "", enabled_agents: settings.all_agents.map((a) => a.id),
+      });
+      apply(next);
+      onToast("College page reset to the defaults.");
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
   async function chooseLogo(file: File | undefined) {
     if (!file) return;
     try { setLogo(await readLogo(file)); setError(""); } catch (e) { setError((e as Error).message); }
@@ -85,6 +102,10 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
         <label className="field"><span>Main colour</span>
           <input type="color" value={form.brand_color} onChange={(e) => setForm({ ...form, brand_color: e.target.value })} />
         </label>
+        {readableOnWhite(form.brand_color) !== form.brand_color.toLowerCase() && (
+          <p className="rd-muted">This colour is very light. Buttons keep it, but text and links use a darker shade
+            <span className="org-color-chip" style={{ background: readableOnWhite(form.brand_color) }} /> so they stay readable.</p>
+        )}
         <label className="field"><span>Font <small>(your login page)</small></span>
           <select value={form.font_family} onChange={(e) => setForm({ ...form, font_family: e.target.value })}>
             {COLLEGE_FONTS.map((f) => <option key={f.id} value={f.id} style={{ fontFamily: f.stack }}>{f.label}</option>)}
@@ -122,7 +143,10 @@ export default function CollegeSettings({ orgId, onToast }: { orgId: string; onT
         </div>
         <p className="rd-muted">Turned-off agents are hidden from your students and refused if opened. Staff and admins still see them.</p>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        <div className="org-actions">
+          <button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+          <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void resetLook()}>Reset to default</button>
+        </div>
       </section>
     </form>
   );

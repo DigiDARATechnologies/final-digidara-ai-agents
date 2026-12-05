@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { googleAuthUrl } from "../lib/authApi";
 import LegalModal from "./LegalModal";
 import ForgotPasswordModal from "./ForgotPasswordModal";
@@ -7,8 +7,8 @@ import LandingNav from "./LandingNav";
 import AgentIcon from "./AgentIcon";
 import { AGENTS } from "../data/landingAgents";
 import { collegeLogoUrl, type CollegePage } from "../lib/orgApi";
-import { googleViaMainUrl, isCollegeSubdomain } from "../lib/college";
-import { collegeFont, inkOn } from "../lib/collegeFonts";
+import { googleViaMainUrl, isCollegeSubdomain, startGoogleOnce } from "../lib/college";
+import { collegeFont, inkOn, readableOnWhite } from "../lib/collegeFonts";
 import "./LoginOverlay.css";
 
 interface LoginOverlayProps {
@@ -127,11 +127,17 @@ export default function LoginOverlay({ onAuthenticate, onBack, college }: LoginO
   const [consent, setConsent] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  // The small sign-in window opened from a college page goes straight to Google.
+  useEffect(() => {
+    if (!college && startGoogleOnce()) startGoogleSignIn(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const font = useMemo(() => collegeFont(college?.font_family), [college?.font_family]);
   const theme: CSSProperties | undefined = college ? {
     ...(college.brand_color ? {
       "--college-color": college.brand_color, "--college-ink": inkOn(college.brand_color),
-      "--lp-accent": college.brand_color, "--lp-blue": college.brand_color,
+      "--lp-accent": readableOnWhite(college.brand_color), "--lp-blue": readableOnWhite(college.brand_color),
+      "--college-text": readableOnWhite(college.brand_color),
     } : {}),
     ...(font ? { fontFamily: font.stack } : {}),
   } as CSSProperties : undefined;
@@ -168,7 +174,13 @@ export default function LoginOverlay({ onAuthenticate, onBack, college }: LoginO
     // Google returns only to registered addresses, so on a college's own
     // subdomain sign-in happens on www, which hands the session back.
     if (college && isCollegeSubdomain()) {
-      window.location.href = googleViaMainUrl(college.slug);
+      // A small window, so this page stays on the college's address; if the
+      // browser blocks it, the whole page goes and comes back instead.
+      const left = Math.max(0, window.screenX + (window.outerWidth - 520) / 2);
+      const top = Math.max(0, window.screenY + (window.outerHeight - 680) / 2);
+      const popup = window.open(googleViaMainUrl(college.slug, true), "skilldara-google", `popup,width=520,height=680,left=${left},top=${top}`);
+      if (!popup) { window.location.href = googleViaMainUrl(college.slug); return; }
+      setNotice("Finish signing in with Google in the window that opened. This page signs you in by itself.");
       return;
     }
     startGoogleSignIn(consent);

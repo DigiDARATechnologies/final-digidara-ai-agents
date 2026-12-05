@@ -55,6 +55,7 @@
 .lp-grad{ background:var(--lp-grad); -webkit-background-clip:text; background-clip:text; color:transparent; }
 .lp-lead{ margin-top:22px; font-size:clamp(17px,1.7vw,21px); line-height:1.6; color:var(--lp-dim); max-width:560px; }
 .lp-cta-row{ display:flex; flex-wrap:wrap; gap:14px; margin-top:32px; }
+.lp-app-row{ display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
 .lp-trust{ display:flex; flex-wrap:wrap; gap:8px 24px; list-style:none; padding:0; margin:28px 0 0; color:var(--lp-dim); font-size:14.5px; font-weight:600; }
 .lp-trust li::before{ content:"✓"; color:#22a55a; margin-right:8px; font-weight:800; }
 
@@ -310,6 +311,8 @@
   .lp .lp-lead { margin-top: 18px; font-size: 16px; }
   .lp .lp-cta-row { flex-direction: column; align-items: stretch; gap: 12px; margin-top: 24px; }
   .lp .lp-cta-row .lp-btn { width: 100%; justify-content: center; text-align: center; }
+  .lp .lp-app-row { flex-direction: column; align-items: stretch; gap: 10px; margin-top: 12px; }
+  .lp .lp-app-row .lp-btn { width: 100%; justify-content: center; text-align: center; }
   .lp .lp-trust { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 22px; }
   .lp .lp-hero-art { margin: 8px 0 0; }
   .lp .lp-section { padding: 48px 0; }
@@ -333,3 +336,15 @@
   .lp-brand-college-logo { height: 36px; }
   .lp-brand-college-text strong { font-size: 16px; max-width: 46vw; }
 }
+
+/* Pricing: the lifetime main plan above the free start and top-ups */
+.lp-main-plan { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; align-items: center; margin: 0 0 28px; padding: 28px 30px; border-radius: 22px; border: 2px solid var(--lp-blue); background: linear-gradient(135deg, var(--lp-card), color-mix(in srgb, var(--lp-blue) 8%, var(--lp-card))); box-shadow: 0 24px 60px -30px color-mix(in srgb, var(--lp-blue) 60%, transparent); position: relative; }
+.lp-main-plan .lp-plan-badge { position: static; display: inline-block; }
+.lp-main-plan h3 { margin: 12px 0 10px; font-size: clamp(24px, 2.6vw, 32px); letter-spacing: -.03em; color: var(--lp-text); }
+.lp-main-plan ul { margin: 0; padding-left: 20px; color: var(--lp-dim); font-size: 16px; line-height: 1.8; }
+.lp-main-plan-buy { display: flex; flex-direction: column; gap: 8px; padding: 22px; border-radius: 18px; background: var(--lp-card); border: 1px solid var(--lp-line); }
+.lp-main-plan-buy .lp-plan-price { font-size: clamp(34px, 3.6vw, 46px); }
+.lp-main-plan-buy small { color: var(--lp-dim); font-size: 13px; }
+.lp-topup-title { margin: 6px 0 16px; font-size: 19px; color: var(--lp-text); }
+.lp-topup-title small { font-size: 14px; font-weight: 500; color: var(--lp-dim); }
+@media (max-width: 860px) { .lp-main-plan { grid-template-columns: 1fr; padding: 22px; } }

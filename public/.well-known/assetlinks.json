@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.digidara.skilldara",
+        "sha256_cert_fingerprints": ["36:3B:11:1C:0D:17:62:AF:BB:D2:2D:30:D8:7A:FC:66:48:33:BB:5C:F9:E2:58:17:C7:68:43:A1:96:3F:40:73"]
+      }
+    }]

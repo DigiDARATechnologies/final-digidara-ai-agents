@@ -3007,6 +3007,14 @@ def _resolve_search_context(message: str, profile: Dict[str, Any], history=None)
         # "find me jobs" / "send us jobs": the pronoun is who the jobs are
         # for, never a role -- searching for the role "Me" finds nothing.
         role_text = re.sub(r"^(?:me|us)\s+", "", custom_role.group(1).strip()) if custom_role else ""
+        # "a Chennai based jobs" / "an IT jobs in Madurai": articles, place
+        # names and words like "based" describe where, not the role -- left
+        # in, the search looked for the role "A Chennai Based" and found nothing.
+        role_text = re.sub(r"^(?:a|an|the|some)\s+", "", role_text)
+        for place in extract_locations_from_text(role_text):
+            role_text = re.sub(rf"\b{re.escape(place.lower())}\b", " ", role_text)
+        role_text = re.sub(r"\b(?:based|located|area|city|side|near|around|local)\b", " ", role_text)
+        role_text = " ".join(role_text.split())
         if role_text and role_text not in {
             "my", "matching", "my matching", "more", "related", "similar", "same", "those", "these",
             "available", "active", "fresher", "entry level", "entry-level", "remote", "hybrid", "office",
@@ -3082,7 +3090,32 @@ def _search_from_context(cursor, user_id: str, profile: Dict[str, Any], context:
     elif context.get("action") == "related":
         scope = "roles related to " + scope
     alternative_label = ""
-    if jobs:
+    live_provider = None
+    if not jobs and not context.get("seen_job_ids") and not context.get("action"):
+        # Nothing in the portal: ask the job APIs for this role and place right
+        # now; what they find is saved as portal jobs and matched as usual.
+        from .live_search import fetch_live
+
+        role = (context["titles"] or [context.get("role_label") or ""])[0]
+        place = next((loc for loc in context["locations"] if loc.lower() != "remote"), None)
+        live = fetch_live(role, place or (profile.get("preferred_locations") or [None])[0])
+        if live["provider"]:
+            jobs, _ = _get_top_matched_jobs(
+                cursor, profile, user_id=user_id, limit=2,
+                location_filter=context["locations"] or None,
+                strict_location=bool(context["locations"] or context["work_mode"]),
+                work_mode_filter=context["work_mode"],
+                title_filter=context["titles"] or None, strict_titles=bool(context["titles"]),
+                browse_requested_roles=True,
+                excluded_locations=context.get("excluded_locations") or None,
+            )
+            live_provider = live["provider"] if jobs else None
+    if jobs and live_provider:
+        reply = format_job_listings_markdown(jobs[:2], intro=(
+            f"There were no portal jobs for {scope} yet, so I searched live job listings just now. "
+            "Here are the newest real openings"))
+        jobs = jobs[:2]
+    elif jobs:
         reply = format_job_listings_markdown(jobs[:4], intro=f"Here are the active portal jobs matching {scope}")
     else:
         qualifier = "further " if context.get("seen_job_ids") else ""

@@ -87,15 +87,20 @@ export async function getMyCertificates(token: string) {
 }
 
 export interface CertificateRequestInterpretation {
-  intent: "rename_certificate" | "email_certificate" | "download_certificate" | "list_certificates" | "start_new_exam" | "confirm" | "revise" | "cancel" | "unknown";
+  intent: "rename_certificate" | "email_certificate" | "download_certificate" | "list_certificates" | "start_new_exam"
+    | "confirm" | "revise" | "cancel" | "question" | "provide_value" | "change_certificate" | "unknown";
+  /** The answer to a question about the learner's certificates, or a short helpful reply. */
   reply?: string;
 }
 
-export async function interpretCertificateRequest(token: string, message: string, context?: string) {
+/** Understand a message about certificates. `certificateId` is the one the
+ * learner is working on, so "what name is on it?" can be answered. */
+export async function interpretCertificateRequest(token: string, message: string, context?: string, certificateId?: number) {
   return invokeAgent<CertificateRequestInterpretation>(INVOKE_URL, "interpret_certificate_request", {
     sessionToken: token,
     message,
     context,
+    ...(certificateId ? { certificate_id: certificateId } : {}),
   });
 }
 

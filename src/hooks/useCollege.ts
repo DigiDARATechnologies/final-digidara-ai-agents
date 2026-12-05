@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { createHandoff, redeemHandoff, type TokenResponse } from "../lib/authApi";
 import {
-  collegeAddress, collegeSlugFromHost, collegeSlugFromPath, rememberCollege, rememberHandoff, rememberedCollege, rememberedHandoff,
+  collegeAddress, collegeSlugFromHost, collegeSlugFromPath, leaveHandoffCookie, rememberCollege, rememberHandoff, rememberHandoffPopup,
+  rememberedCollege, rememberedHandoff, rememberedHandoffPopup, takeHandoffCookie,
 } from "../lib/college";
 import { fetchCollegeOffer, fetchCollegePage, type CollegeOffer, type CollegePage } from "../lib/orgApi";
 import { sessionToken } from "../lib/session";
@@ -21,8 +22,11 @@ function readAddress() {
   const handoffCode = hostSlug && /^\/login\/?$/.test(window.location.pathname) ? params.get(HANDOFF_PARAM) : null;
   if (handoffCode || collegeSlugFromPath()) window.history.replaceState({}, "", "/");
   const handoffTo = !hostSlug && window.location.pathname === "/login" ? params.get("handoff") : null;
-  if (handoffTo && /^[a-z0-9-]{3,40}$/.test(handoffTo)) rememberHandoff(handoffTo);
-  return { slug: slug || rememberedCollege(), handoffCode };
+  if (handoffTo && /^[a-z0-9-]{3,40}$/.test(handoffTo)) {
+    rememberHandoff(handoffTo);
+    if (params.get("popup") === "1") rememberHandoffPopup(true);
+  }
+  return { slug: slug || rememberedCollege(), handoffCode, hostSlug };
 }
 
 /**
@@ -36,14 +40,25 @@ export function useCollege(signedIn: boolean, onSession: (result: TokenResponse)
   const [address] = useState(readAddress);
   const [college, setCollege] = useState<CollegePage | null>(null);
   const [offer, setOffer] = useState<CollegeOffer | null>(null);
+  // On a <slug>.skilldara.com address: is there a college there? Only the
+  // subdomains of real colleges show anything; any other name is "not found".
+  const [host, setHost] = useState<"none" | "loading" | "found" | "missing">(address.hostSlug ? "loading" : "none");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!address.slug) return;
     let active = true;
-    fetchCollegePage(address.slug).then((page) => { if (active) setCollege(page); })
-      .catch(() => { if (active) rememberCollege(null); });
+    fetchCollegePage(address.slug).then((page) => {
+      if (!active) return;
+      setCollege(page);
+      if (address.hostSlug) setHost("found");
+    }).catch(() => {
+      if (!active) return;
+      rememberCollege(null);
+      if (address.hostSlug) setHost("missing");
+    });
     return () => { active = false; };
-  }, [address.slug]);
+  }, [address.slug, address.hostSlug, attempt]);
 
   useEffect(() => {
     if (!address.handoffCode) return;
@@ -52,13 +67,40 @@ export function useCollege(signedIn: boolean, onSession: (result: TokenResponse)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address.handoffCode]);
 
+  // On the college subdomain, signed out: a Google sign-in finished in the
+  // small window leaves its one-time code in a shared cookie; pick it up.
+  useEffect(() => {
+    const hostSlug = address.hostSlug;
+    if (signedIn || !hostSlug) return undefined;
+    const timer = window.setInterval(() => {
+      const code = takeHandoffCookie(hostSlug);
+      if (!code) return;
+      window.clearInterval(timer);
+      redeemHandoff(code).then(onSession)
+        .catch((error: Error) => onToast(error.message || "This sign-in has expired. Please sign in again."));
+    }, 800);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn, address.hostSlug]);
+
   useEffect(() => {
     if (!signedIn) return;
     const handoffTo = rememberedHandoff();
     if (handoffTo) {
       rememberHandoff(null);
+      const popup = rememberedHandoffPopup();
+      rememberHandoffPopup(false);
       createHandoff(sessionToken() || "", handoffTo)
-        .then(({ code, slug }) => { window.location.href = `${collegeAddress(slug)}${HANDOFF_PATH}?${HANDOFF_PARAM}=${encodeURIComponent(code)}`; })
+        .then(({ code, slug }) => {
+          if (popup) {
+            // The college page picks the code up; this window's job is done.
+            leaveHandoffCookie(slug, code);
+            onToast("Signed in. You can close this window.");
+            window.close();
+            return;
+          }
+          window.location.href = `${collegeAddress(slug)}${HANDOFF_PATH}?${HANDOFF_PARAM}=${encodeURIComponent(code)}`;
+        })
         .catch((error: Error) => onToast(error.message));
       return;
     }
@@ -79,5 +121,7 @@ export function useCollege(signedIn: boolean, onSession: (result: TokenResponse)
     setOffer(null);
   }
 
-  return { college, offer, dismissOffer };
+  const retryHost = () => { setHost("loading"); setAttempt((n) => n + 1); };
+
+  return { college, offer, dismissOffer, collegeHost: host, collegeHostName: address.hostSlug, retryHost };
 }

@@ -359,3 +359,28 @@ button.org-bar-row:hover { background: var(--surf-2); }
 .org-upload-result.is-empty { border-color: #fecdca; background: #fef3f2; }
 .org-upload-result p { margin: 0 0 8px; }
 .org-upload-result .org-table { background: #fff; }
+
+/* The dashboard menu (OrgNav): grouped pages open on hover, click or keyboard */
+.org-nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; margin-bottom: 14px; border: 1px solid var(--line-1); border-radius: 14px; background: var(--surf-2); position: relative; z-index: 30; }
+.org-nav-item { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border: 0; border-radius: 10px; background: transparent; color: var(--tx-2); font-weight: 650; font-size: 14.5px; cursor: pointer; white-space: nowrap; }
+.org-nav-item:hover { color: var(--tx-1); background: var(--surf-1); }
+.org-nav-item.on { background: var(--accent1); color: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent1) 35%, transparent); }
+.org-nav-item small { font-weight: 600; opacity: .85; }
+.org-nav-caret { font-size: 11px; opacity: .75; transition: transform .15s; }
+.org-nav-group { position: relative; }
+.org-nav-group.open .org-nav-caret { transform: rotate(180deg); }
+/* padding-top bridges the gap so the menu stays open while the mouse moves down to it */
+.org-nav-menu { position: absolute; z-index: 1; top: 100%; left: 0; min-width: 210px; padding-top: 6px; display: flex; flex-direction: column; }
+.org-nav-menu::before { content: ""; position: absolute; inset: 6px 0 0; border: 1px solid var(--line-1); border-radius: 12px; background: var(--surf-1); box-shadow: 0 16px 36px -12px rgb(var(--sh, 20 20 60) / .35); z-index: -1; }
+.org-nav-menu button { margin: 0 6px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--tx-1); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.org-nav-menu button:first-child { margin-top: 6px; }
+.org-nav-menu button:last-child { margin-bottom: 6px; }
+.org-nav-menu button:hover, .org-nav-menu button:focus-visible { background: var(--accent-soft); color: var(--accent1); }
+.org-nav-menu button.on { color: var(--accent1); background: var(--accent-soft); }
+@media (max-width: 640px) { .org-nav-item { padding: 8px 12px; font-size: 13.5px; } .org-nav-menu { min-width: 180px; } }
+.org-color-chip { display: inline-block; width: 14px; height: 14px; margin: 0 4px; border-radius: 4px; vertical-align: -2px; border: 1px solid rgba(0,0,0,.2); }
+/* Student list rows: Edit / Delete, and the row being edited */
+.org-row-actions { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
+.org-row-actions .org-danger { color: #b42318; border-color: #fecdca; }
+.org-row-actions .org-danger:hover { background: #fef3f2; }
+.org-roster-editing input { width: 100%; min-width: 120px; padding: 7px 9px; border: 1px solid var(--line-1); border-radius: 8px; background: var(--surf-1); color: var(--tx-1); font: inherit; }
