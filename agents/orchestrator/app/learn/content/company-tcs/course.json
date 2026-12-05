@@ -1,0 +1,49 @@
+{
+  "slug": "company-tcs",
+  "title": "TCS Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "TCS",
+  "color": "#334155",
+  "order": 1,
+  "kind": "tutorial",
+  "summary": "The TCS NQT and interview process for freshers: tracks, test pattern, practice questions, coding problems and real interview questions with answers.",
+  "outcomes": [
+    "Know the Ninja, Digital and Prime tracks and what each needs",
+    "Plan your time for every section of the TCS NQT",
+    "Solve TCS-style aptitude, reasoning, verbal and coding questions",
+    "Answer the technical, managerial and HR questions TCS interviewers ask"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the TCS process",
+      "summary": "Tracks, eligibility, salary and how the NQT is built.",
+      "lessons": ["hiring-process", "nqt-test-pattern"]
+    },
+    {
+      "id": "aptitude",
+      "title": "NQT aptitude sections",
+      "summary": "Numerical, reasoning and verbal questions in the TCS style, with solutions.",
+      "lessons": ["numerical-ability", "reasoning-ability", "verbal-ability"]
+    },
+    {
+      "id": "coding",
+      "title": "NQT coding",
+      "summary": "How the coding section works, and solved problems from easy to advanced.",
+      "lessons": ["coding-section"]
+    },
+    {
+      "id": "interview",
+      "title": "TCS interview rounds",
+      "summary": "Technical, managerial and HR questions with answers you can adapt.",
+      "lessons": ["technical-interview", "managerial-interview", "hr-interview"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan from today to test day.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}

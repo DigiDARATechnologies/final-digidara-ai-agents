@@ -19,11 +19,11 @@ type Route = { view: "home" } | { view: "track"; track: string } | { view: "cour
 
 /** A small mark for each category. The whole hub uses one calm accent colour, so only the glyph differs. */
 const GLYPHS: Record<string, string> = {
-  technical: "{ }", "data-ai": "∑", aptitude: "%", interview: "Q&A", communication: "Aa", projects: "★",
+  technical: "{ }", "data-ai": "∑", aptitude: "%", interview: "Q&A", communication: "Aa", projects: "★", companies: "Co",
 };
 const glyphOf = (id: string) => GLYPHS[id] ?? "•";
 const TINTS: Record<string, string> = {
-  technical: "#2f4fd0", "data-ai": "#0d9488", aptitude: "#ea580c", interview: "#9333ea", communication: "#0284c7", projects: "#7c3aed",
+  technical: "#2f4fd0", "data-ai": "#0d9488", aptitude: "#ea580c", interview: "#9333ea", communication: "#0284c7", projects: "#7c3aed", companies: "#be123c",
 };
 const tintOf = (id: string) => TINTS[id] ?? "#475569";
 const levelKey = (level: string) => (level.toLowerCase().startsWith("adv") ? "a" : level.toLowerCase().startsWith("int") ? "i" : "b");

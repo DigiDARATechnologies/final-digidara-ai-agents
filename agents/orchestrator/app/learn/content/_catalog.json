@@ -29,6 +29,11 @@
       "id": "projects",
       "title": "Projects",
       "blurb": "Build real projects step by step, then show them in your portfolio and interviews."
+    },
+    {
+      "id": "companies",
+      "title": "Companies",
+      "blurb": "How top IT companies hire freshers: test patterns, practice questions and real interview questions with answers."
     }
   ],
   "paths": [
