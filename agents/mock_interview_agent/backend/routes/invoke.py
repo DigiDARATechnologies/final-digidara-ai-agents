@@ -262,6 +262,23 @@ def _dispatch(action: str, payload: dict):
     except InvalidSessionToken:
         return _error("A valid sessionToken is required", "session_required", 401)
 
+    if action == "analyze_resume":
+        filename = str(payload.get("filename") or "resume").strip()[:180]
+        encoded = payload.get("file_data")
+        if not isinstance(encoded, str) or not encoded:
+            return _error("A resume file is required.", "resume_required", 400)
+        if len(encoded) > 7_000_000:
+            return _error("Upload a resume smaller than 5 MB.", "resume_too_large", 413)
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            return _error("The uploaded resume data is invalid.", "invalid_resume", 400)
+        from ai.resume_context import ResumeExtractionError, extract_resume_context
+        try:
+            return jsonify(extract_resume_context(filename, raw))
+        except ResumeExtractionError as exc:
+            return _error(str(exc), "resume_unreadable", 422)
+
     if action in INTERVIEW_SCOPED_ACTIONS and not _owns_interview(student_id, payload.get("interview_id")):
         # Same response for "not yours" and "doesn't exist" so ids can't be probed.
         return _error("Interview not found.", "interview_not_found", 404)

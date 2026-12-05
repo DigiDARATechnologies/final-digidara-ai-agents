@@ -21,7 +21,7 @@ test('opening the chat creates a session and offers both rounds', async () => {
   const { state, messages } = await openMockInterviewChat(user);
   expect(mocked.ensureMockInterviewSession).toHaveBeenCalledWith('u1', 'Asha Rao', 'asha@example.com');
   expect(state.sessionToken).toBe('token');
-  expect(messages[0].options?.map((o) => o.value)).toEqual(['technical', 'hr']);
+  expect(messages[0].options?.map((o) => o.value)).toEqual(['technical', 'resume_upload', 'hr']);
 });
 
 test('a failed session surfaces a retry option instead of throwing', async () => {
@@ -42,7 +42,7 @@ test('a technical custom-topic round asks for a topic, then starts at the learne
 
   mocked.startMockInterview.mockResolvedValue({ interview_id: 9, question_order: 1, question: 'What is a list?', total_questions: 10 });
   result = await handleMockInterviewText(result.state, user, '10');
-  expect(mocked.startMockInterview).toHaveBeenCalledWith('token', { round_type: 'technical', interview_mode: 'custom_topic', subject: 'Python', difficulty: 'beginner', num_questions: 10 });
+  expect(mocked.startMockInterview).toHaveBeenCalledWith('token', { round_type: 'technical', interview_mode: 'custom_topic', subject: 'Python', resolved_subjects: ['Python'], difficulty: 'beginner', num_questions: 10 });
   expect(result.state).toMatchObject({ step: 'in_interview', interviewId: 9, questionOrder: 1 });
   expect(result.messages[1].text).toContain('What is a list?');
 });
@@ -197,7 +197,8 @@ describe('with a target role', () => {
     mocked.getActiveMockInterview.mockResolvedValue({ active: false } as never);
     const { messages } = await openMockInterviewChat(user);
     expect(messages[0].options?.map((o) => o.label)).toEqual([
-      'Technical interview for Python Developer', 'Python interview', 'Django interview', 'SQL interview', 'HR interview for Python Developer',
+      'Technical interview for Python Developer', 'Python interview', 'Django interview', 'SQL interview',
+      'Custom technical interview', 'Upload a resume', 'HR interview for Python Developer',
     ]);
     expect(JSON.stringify(messages)).not.toMatch(/Beginner|Intermediate|Advanced/);
   });

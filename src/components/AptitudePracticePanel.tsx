@@ -91,7 +91,6 @@ export default function AptitudePracticePanel({ state, onChoose, onExpire, hintP
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
-  const [lockedNudge, setLockedNudge] = useState(0);
   const expiredQuestionRef = useRef("");
   const deadlineRef = useRef({ questionKey: "", at: Number.POSITIVE_INFINITY });
   const questionKey = `${state.testId || ""}`;
@@ -163,26 +162,38 @@ export default function AptitudePracticePanel({ state, onChoose, onExpire, hintP
   if (state.step === "awaiting_question" && state.question) {
     const status = state.question.status || "unanswered";
     const nav = state.question.navigation || Array.from({ length: state.question.total_questions }, (_, index) => ({ sequence: index + 1, status: "unanswered" as const, visited: false }));
+    const unansweredCount = nav.filter((item) => item.status === "unanswered").length;
     return <div className="aptitude-live-context">
       <section className="aptitude-practice-panel aptitude-live-panel aptitude-active-panel" aria-label="Current question status">
       <div className="aptitude-live-heading"><div><span className="aptitude-panel-eyebrow">LIVE PRACTICE</span><strong>Question {state.question.sequence} of {state.question.total_questions}</strong><p>{state.question.category} · {state.question.difficulty}{state.question.topic_is_starred ? " · ★ Priority topic" : ""}</p></div><ExitTestControl onExit={() => onChoose("exit test")} pending={exitPending} /></div>
       <div className="aptitude-live-timer"><Timer seconds={seconds} total={state.question.total_duration_seconds || state.question.allowed_time_seconds} /></div>
       <div className="aptitude-live-navigation"><div className="aptitude-question-nav" aria-label="Question navigation"><span>Questions</span>{nav.map((item) => <button type="button" key={item.sequence} className={`aptitude-question-number ${item.status}${item.sequence === state.question?.sequence ? " current" : ""}`} aria-label={`Question ${item.sequence} — ${item.sequence === state.question?.sequence ? "Current" : item.status}`} onClick={() => onChoose(`__aptitude_nav:${item.sequence}`)}>{item.sequence}</button>)}</div><small className="aptitude-question-legend">Green = answered · outlined = current · unfilled = unanswered</small></div>
-      {state.hintText && <div className="aptitude-hint-text"><b>Hint</b><span>{state.hintText}</span></div>}
-      {status !== "unanswered" && <div key={lockedNudge} className={`aptitude-hint-text aptitude-answered-note${lockedNudge ? " nudge" : ""}`} role="status"><b>{status === "timed_out" ? "Time up" : "Answered"}</b><span>You can't edit an already answered question. Pick an unanswered question from the navigator to continue.</span></div>}
-      {!state.hintText && state.hintError && status === "unanswered" && <div className="aptitude-hint-text aptitude-hint-error" role="alert"><b>Hint</b><span>{state.hintError} Try again.</span></div>}
-      {status === "unanswered" && <div className="aptitude-live-actions"><button type="button" className="aptitude-hint-button" onClick={() => onChoose("skip question")} disabled={seconds <= 0}>Skip Question</button><button type="button" className="aptitude-hint-button" onClick={() => onChoose("hint")} disabled={hintPending || seconds <= 0 || state.hintsRemaining === 0 || !!state.hintText}>{state.hintText ? "Hint shown" : hintPending ? "Generating hint…" : `✦ Get a hint (${state.hintsRemaining ?? state.question.hints_remaining} left)`}</button></div>}
-      </section>
       <section className="aptitude-question-content" aria-label={`Question ${state.question.sequence}`}>
         <div className="aptitude-live-question"><b>{state.question.sequence}.</b><div className="aptitude-live-question-content">{renderMessageText(state.question.question)}</div></div>
-        <div className={`aptitude-answer-options${status === "unanswered" ? "" : " locked"}`} aria-label="Answer options">
+        <div className={`aptitude-answer-options${status === "timed_out" ? " locked" : ""}`} aria-label="Answer options">
           {Object.entries(state.question.options).map(([value, label]) => (
-            <button type="button" key={value} aria-disabled={status !== "unanswered"}
-              onClick={() => status === "unanswered" ? onChoose(value) : setLockedNudge((n) => n + 1)}>
+            <button type="button" key={value} className={state.question?.selected_answer === value ? "selected" : undefined}
+              aria-pressed={state.question?.selected_answer === value} disabled={status === "timed_out" || seconds <= 0 || exitPending}
+              onClick={() => onChoose(value)}>
               <b>{value}.</b><span>{label}</span>
             </button>
           ))}
         </div>
+      </section>
+      {state.hintText && <div className="aptitude-hint-text"><b>Hint</b><span>{state.hintText}</span></div>}
+      {status === "answered" && <div className="aptitude-hint-text aptitude-answered-note" role="status"><b>Answer saved</b><span>You can change this answer until you finish the test or time runs out.</span></div>}
+      {status === "timed_out" && <div className="aptitude-hint-text aptitude-answered-note" role="status"><b>Time up</b><span>This test has ended, so answers can no longer be changed.</span></div>}
+      {!state.hintText && state.hintError && status !== "timed_out" && <div className="aptitude-hint-text aptitude-hint-error" role="alert"><b>Hint</b><span>{state.hintError} Try again.</span></div>}
+      <div className="aptitude-live-actions">
+        {status === "unanswered" && <button type="button" className="aptitude-hint-button" onClick={() => onChoose("skip question")} disabled={seconds <= 0 || exitPending}>Skip Question</button>}
+        {status !== "timed_out" && <button type="button" className="aptitude-hint-button" onClick={() => onChoose("hint")} disabled={hintPending || seconds <= 0 || state.hintsRemaining === 0 || !!state.hintText || exitPending}>{state.hintText ? "Hint shown" : hintPending ? "Generating hint…" : `✦ Get a hint (${state.hintsRemaining ?? state.question.hints_remaining} left)`}</button>}
+        {status !== "timed_out" && <button type="button" className="aptitude-hint-button aptitude-finish-test" onClick={() => {
+          const warning = unansweredCount
+            ? `Finish this test now? ${unansweredCount} unanswered ${unansweredCount === 1 ? "question will" : "questions will"} not be scored.`
+            : "Finish this test and see your results? You can no longer change your answers.";
+          if (window.confirm(warning)) onChoose("finish test");
+        }} disabled={seconds <= 0 || exitPending}>Finish Test</button>}
+      </div>
       </section>
     </div>;
   }

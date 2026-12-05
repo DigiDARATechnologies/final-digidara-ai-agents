@@ -115,6 +115,14 @@ function timeUpMessage(results: Record<string, any>, state: AptitudeFlowState): 
   return { text: `Time is up for this test, so it has ended. You answered ${answered} of ${total} questions; the rest count as not answered.\n\nYour score is ${results.score ?? "-"}/${total}.`, options: [downloadReportOption] };
 }
 
+function submittedTestMessage(results: Record<string, any>, state: AptitudeFlowState): AptitudeFlowMessage {
+  const total = Number(results.total_questions ?? results.total ?? state.totalQuestions ?? 0);
+  const answered = Math.max(0, Number(results.answered_count ?? 0) - Number(results.timed_out ?? 0));
+  const unanswered = Math.max(0, total - answered);
+  const note = unanswered ? ` ${unanswered} unanswered ${unanswered === 1 ? "question was" : "questions were"} not scored.` : "";
+  return { text: `Test submitted. Your score is ${results.score ?? "-"}/${total}.${note}`, options: [downloadReportOption] };
+}
+
 async function finishExpiredTest(state: AptitudeFlowState) {
   await submitAptitudeAnswer(state.sessionToken!, state.testId!, "", true);
   const results = await getAptitudeResults(state.sessionToken!, state.testId!);
@@ -123,8 +131,13 @@ async function finishExpiredTest(state: AptitudeFlowState) {
 
 function questionMessage(question: AptitudeQuestion): AptitudeFlowMessage {
   const priority = question.topic_is_starred ? " ★ Priority topic" : "";
-  const state = question.status === "answered" ? "Answered" : question.status === "timed_out" ? "Timed out" : "Unanswered";
-  return { text: `${question.category} · ${question.topic}${priority} · ${question.difficulty}\n\n${question.sequence}. ${question.question}\n\n${state}${question.status === "unanswered" ? ". Answer before the live timer reaches zero." : ". This question is already submitted."}`, options: question.status === "unanswered" ? optionMap(question.options) : [] };
+  const answered = question.status === "answered";
+  const timedOut = question.status === "timed_out";
+  const state = answered ? "Answer saved" : timedOut ? "Timed out" : "Unanswered";
+  const instruction = answered
+    ? ". You can change this answer until you finish the test or time runs out."
+    : timedOut ? ". The test has ended." : ". Answer before the live timer reaches zero.";
+  return { text: `${question.category} · ${question.topic}${priority} · ${question.difficulty}\n\n${question.sequence}. ${question.question}\n\n${state}${instruction}`, options: timedOut ? [] : optionMap(question.options) };
 }
 async function startTest(state: AptitudeFlowState, user?: User) {
   // Refresh the agent session immediately before starting. This also
@@ -208,6 +221,14 @@ export async function handleAptitudeText(state: AptitudeFlowState, text: string,
         messages: [{ text: exitScoreText(result), options: [{ label: "Mixed Test", value: "mixed" }, { label: "Category Practice", value: "category_practice" }] }],
       };
     }
+    if (/^finish test$/i.test(value) && state.testId && state.sessionToken && state.step === "awaiting_question") {
+      const result = await submitAptitudeAnswer(state.sessionToken, state.testId, "", false, true);
+      const results = await getAptitudeResults(state.sessionToken, state.testId);
+      return {
+        state: { ...state, step: "completed" as const, question: undefined, score: Number(results.score ?? 0) },
+        messages: [result.timed_out ? timeUpMessage(results, state) : submittedTestMessage(results, state)],
+      };
+    }
     if (state.step === "completed" && /download|report|pdf/i.test(value)) {
       const report = await downloadAptitudeReport(state.sessionToken!, state.testId!);
       const binary = Uint8Array.from(atob(report.data), (character) => character.charCodeAt(0));
@@ -270,7 +291,7 @@ export async function handleAptitudeText(state: AptitudeFlowState, text: string,
         const question = await skipAptitudeQuestion(state.sessionToken!, state.testId!);
         return { state: { ...state, question, hintsRemaining: question.hints_remaining, hintText: question.hint || undefined, hintError: undefined }, messages: [{ text: `Question ${state.question?.sequence} skipped. You can return to it from the question navigator.` }, questionMessage(question)] };
       }
-      if (value !== "__aptitude_timeout__" && state.question?.status && state.question.status !== "unanswered") return { state, messages: [{ text: "This question is already submitted. Choose another question from the navigator." }] };
+      if (state.question?.status === "timed_out" && value !== "__aptitude_timeout__") return { state, messages: [{ text: "Time has expired. This answer can no longer be changed." }] };
       if (value.toLowerCase() === "hint") {
         try {
           const result = await requestAptitudeHint(state.sessionToken!, state.testId!);
@@ -288,6 +309,7 @@ export async function handleAptitudeText(state: AptitudeFlowState, text: string,
       const timedOut = value === "__aptitude_timeout__";
       const selected = timedOut ? "" : value.match(/^(?:option\s*)?([ABCD])(?:[.)])?$/i)?.[1]?.toUpperCase() || "";
       if (!selected && !timedOut) return { state, messages: [{ text: "Select an answer option, or use the optional hint button above the question.", options: optionMap(state.question!.options) }] };
+      const wasAnswered = state.question?.status === "answered";
       let result: Awaited<ReturnType<typeof submitAptitudeAnswer>>;
       try {
         result = await submitAptitudeAnswer(state.sessionToken!, state.testId!, selected, timedOut);
@@ -297,12 +319,12 @@ export async function handleAptitudeText(state: AptitudeFlowState, text: string,
         const question = await getAptitudeQuestion(state.sessionToken!, state.testId!);
         return { state: { ...state, question, hintsRemaining: question.hints_remaining, hintText: question.hint || undefined, hintError: undefined }, messages: [questionMessage(question)] };
       }
-      const verdict = result.is_correct ? "Correct!" : "Not quite.";
-      if (result.complete) { const results = await getAptitudeResults(state.sessionToken!, state.testId!); return { state: { ...state, step: "completed" as const, question: undefined, score: Number(results.score ?? 0) }, messages: [result.timed_out ? timeUpMessage(results, state) : { text: `${verdict}\nCorrect answer: ${result.correct_answer}\n\n${result.explanation}\n\nTest complete. Your score is ${results.score ?? "-"}/${results.total_questions ?? state.totalQuestions}.`, options: [downloadReportOption] }] }; }
-      const feedback = `${verdict}\nCorrect answer: ${result.correct_answer}\n\n${result.explanation}`;
+      if (result.complete) { const results = await getAptitudeResults(state.sessionToken!, state.testId!); return { state: { ...state, step: "completed" as const, question: undefined, score: Number(results.score ?? 0) }, messages: [result.timed_out ? timeUpMessage(results, state) : submittedTestMessage(results, state)] }; }
+      const feedback = wasAnswered ? "Your updated answer is saved." : "Your answer is saved.";
       try {
-        const nextQuestion = await getAptitudeQuestion(state.sessionToken!, state.testId!);
-        return { state: { ...state, question: nextQuestion, hintsRemaining: nextQuestion.hints_remaining, hintText: undefined, hintError: undefined }, messages: [{ text: feedback }, questionMessage(nextQuestion)] };
+        const nextQuestion = await getAptitudeQuestion(state.sessionToken!, state.testId!, result.next_sequence ?? state.question!.sequence);
+        const allAnswered = result.next_sequence === null;
+        return { state: { ...state, question: nextQuestion, hintsRemaining: nextQuestion.hints_remaining, hintText: undefined, hintError: undefined }, messages: [{ text: allAnswered ? `${feedback} All questions have an answer. Review them from the navigator or finish the test.` : feedback }, questionMessage(nextQuestion)] };
       } catch (error) {
         // That answer used the last of the time: nothing is left to load.
         if (isTimeExpired(error)) return await finishExpiredTest(state);

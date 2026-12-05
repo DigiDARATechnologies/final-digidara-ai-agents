@@ -4,7 +4,7 @@ import { microphoneErrorMessage } from "../lib/voiceCapture";
 import { isEnglishNoticeEcho, isEnglishText, SPEAK_ENGLISH_MESSAGE } from "../lib/englishOnly";
 import { downloadMockInterviewReport, transcribeMockInterviewAudio, transcribeMockInterviewPreview } from "../lib/mockInterviewApi";
 import { AFTER_PROMPT_END_MS, AWAY_PROMPT, secondsUntilAction, silenceAction } from "../lib/answerSilence";
-import { speakNatural as speakBrowserText } from "../lib/voiceEngine";
+import { speakNatural as speakBrowserText, stopSpeaking } from "../lib/voiceEngine";
 import { analyserReader, VoiceDetector } from "../lib/voiceActivity";
 import type { MockInterviewAnswerTiming, MockInterviewFlowState } from "../lib/mockInterviewFlow";
 
@@ -389,7 +389,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
       beginAnswerRef.current = () => {};
       stopSpeechRef.current();
       discardAudioCapture();
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      stopSpeaking();
     };
     // A new question, rather than a parent rerender, starts a new voice session.
     // eslint-disable-next-line react-hooks/exhaustive-deps

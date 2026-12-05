@@ -116,6 +116,28 @@ def abandon_attempt(test,reason):
     record_event("test_abandoned",test.student_id,test.id,{"reason":reason,"answered_count":max(0,test.current_sequence-1)})
     return True
 
+
+def refresh_answer_totals(test):
+    """Rebuild score counters from each question's latest saved answer."""
+    answers=AptitudeAnswer.query.filter_by(test_id=test.id).all()
+    test.correct_count=sum(int(answer.is_correct) for answer in answers)
+    test.wrong_count=sum(int(not answer.is_correct and not answer.timed_out) for answer in answers)
+    test.timed_out_count=sum(int(answer.timed_out) for answer in answers)
+
+
+def finalize_attempt(test,reason):
+    """Finalize once, scoring only the latest saved choice for each question."""
+    refresh_answer_totals(test)
+    remaining=overall_remaining_seconds(test)
+    test.total_time_seconds=max(0,int(test.total_duration_seconds or 0)-remaining)
+    test.percentage=round(test.correct_count/test.total_questions*100,2) if test.total_questions else 0
+    test.status="completed"
+    test.completed_at=utcnow()
+    test.score=test.correct_count
+    test.last_activity_at=utcnow()
+    enqueue_job("analytics",test.student_id,test.id)
+    record_event("test_completed",test.student_id,test.id,{"score":test.score,"reason":reason})
+
 @bp.post("/tests")
 @require_student
 @mysql_rate_limit(
@@ -349,7 +371,6 @@ def hint(test_id):
     if overall_remaining_seconds(test)<=0:raise APIError("The assessment time has expired",409,"test_timed_out")
     item=db.session.query(AptitudeTestQuestion).filter_by(test_id=test.id,sequence_no=test.current_sequence).first()
     if not item or (not item.visited and not item.question_started_at):raise APIError("Fetch the current question before requesting a hint",409,"question_not_started")
-    if AptitudeAnswer.query.filter_by(question_id=item.id).first():raise APIError("A hint is not available after answering",409,"already_answered")
     cached_hint=get_cached_hint(test.id,item.id) or item.hint_text
     if cached_hint:
         cache_hint(test.id,item.id,cached_hint)
@@ -371,7 +392,6 @@ def hint(test_id):
     test=db.session.query(AptitudeTest).filter_by(id=test_id,student_id=g.student.id).with_for_update().one()
     item=db.session.query(AptitudeTestQuestion).filter_by(id=question_id,test_id=test.id).with_for_update().one()
     if test.status!="in_progress" or test.current_sequence!=item.sequence_no:raise APIError("This assessment is not active",409,"test_not_active")
-    if AptitudeAnswer.query.filter_by(question_id=item.id).first():raise APIError("A hint is not available after answering",409,"already_answered")
     cached_hint=get_cached_hint(test.id,item.id) or item.hint_text
     if cached_hint:
         hints_used=test.hints_used;hints_remaining=max(0,test.hints_allowed-test.hints_used)
@@ -444,37 +464,77 @@ def answer(test_id):
     body=request.get_json(silent=True) or {}
     if not isinstance(body,dict):raise APIError("Request body must be a JSON object",400,"invalid_request")
     remaining_seconds=overall_remaining_seconds(test)
-    # The server's clock decides when a test ends: this one answer closes the whole attempt.
     if body.get("timed_out") and remaining_seconds>CLIENT_TIMEOUT_GRACE_SECONDS:raise APIError("Time remains on this assessment",409,"time_remaining")
     timed_out=remaining_seconds<=0 or bool(body.get("timed_out"))
+    if body.get("finalize_test") and not timed_out:
+        finalize_attempt(test,"learner_submitted")
+        db.session.commit()
+        clear_test_cache(test.id)
+        return {"is_correct":None,"timed_out":False,"correct_answer":None,"explanation":None,
+                "evaluation_source":None,"hint_requested":False,"complete":True,"next_sequence":None}
+
     step_started=time.perf_counter();item=db.session.query(AptitudeTestQuestion).filter_by(test_id=test.id,sequence_no=test.current_sequence).with_for_update().first();log_timing("answer",test_id,"current_question_query",step_started)
-    if not item or (not timed_out and not item.visited and not item.question_started_at):raise APIError("Fetch the current question before submitting",409,"question_not_started")
-    step_started=time.perf_counter();existing_answer=AptitudeAnswer.query.filter_by(question_id=item.id).first();log_timing("answer",test_id,"existing_answer_query",step_started)
-    if existing_answer and not timed_out:raise APIError("Answer already submitted",409,"already_answered")
-    # Time ran out while the learner was reviewing an answered question.
-    if existing_answer:item=AptitudeTestQuestion.query.filter_by(test_id=test.id).filter(~AptitudeTestQuestion.answer.has()).order_by(AptitudeTestQuestion.sequence_no).with_for_update().first()
+    if timed_out:
+        # If the learner was reviewing an answered question at the deadline,
+        # preserve the existing behavior of recording one timeout against the
+        # first unanswered question. A fully answered attempt needs no extra
+        # answer row just to close it.
+        if item and AptitudeAnswer.query.filter_by(question_id=item.id).first():
+            item=(AptitudeTestQuestion.query.filter_by(test_id=test.id)
+                  .filter(~AptitudeTestQuestion.answer.has())
+                  .order_by(AptitudeTestQuestion.sequence_no).with_for_update().first())
+        if item and not AptitudeAnswer.query.filter_by(question_id=item.id).first():
+            db.session.add(AptitudeAnswer(
+                id=str(uuid.uuid4()),test_id=test.id,student_id=g.student.id,question_id=item.id,
+                selected_answer=None,correct_answer=item.correct_answer,is_correct=False,timed_out=True,
+                time_taken_seconds=min(elapsed_seconds(item),item.allowed_time_seconds),evaluation_source="timeout",
+            ))
+            db.session.flush()
+        finalize_attempt(test,"time_expired")
+        db.session.commit()
+        if item:
+            clear_hint(test.id,item.id)
+        clear_test_cache(test.id)
+        return {"is_correct":None,"timed_out":True,"correct_answer":None,"explanation":None,
+                "evaluation_source":"timeout","hint_requested":False,"complete":True,"next_sequence":None}
+
+    if not item or (not item.visited and not item.question_started_at):raise APIError("Fetch the current question before submitting",409,"question_not_started")
+    step_started=time.perf_counter();existing_answer=AptitudeAnswer.query.filter_by(question_id=item.id).with_for_update().first();log_timing("answer",test_id,"existing_answer_query",step_started)
     selected=str(body.get("selected_answer") or "").upper()
     if selected not in {"","A","B","C","D"}:raise APIError("selected_answer must be A, B, C or D",400,"invalid_answer")
     elapsed=elapsed_seconds(item)
-    if not selected and not timed_out:raise APIError("Select an answer before submitting",400,"answer_required")
-    step_started=time.perf_counter();verdict,source=(False,"timeout") if timed_out else evaluate_answer(item,selected);log_timing("answer",test_id,"evaluate_answer",step_started)
-    submitted=AptitudeAnswer(id=str(uuid.uuid4()),test_id=test.id,student_id=g.student.id,question_id=item.id,selected_answer=selected or None,correct_answer=item.correct_answer,is_correct=verdict,timed_out=timed_out,time_taken_seconds=min(elapsed,item.allowed_time_seconds),evaluation_source=source)
-    step_started=time.perf_counter();db.session.add(submitted);test.correct_count+=int(verdict);test.wrong_count+=int(not verdict and not timed_out);test.timed_out_count+=int(timed_out);test.total_time_seconds+=submitted.time_taken_seconds;test.last_activity_at=utcnow();db.session.flush();log_timing("answer",test_id,"db_flush",step_started)
-    remaining=AptitudeTestQuestion.query.filter_by(test_id=test.id).filter(~AptitudeTestQuestion.answer.has()).count()
-    complete=remaining == 0 or timed_out
-    if complete:
-        test.total_time_seconds=max(0,int(test.total_duration_seconds or 0)-overall_remaining_seconds(test))
-        percentage=round(test.correct_count/test.total_questions*100,2) if test.total_questions else 0
-        test.status="completed";test.completed_at=utcnow();test.score=test.correct_count;test.percentage=percentage
-        enqueue_job("analytics",g.student.id,test.id);record_event("test_completed",g.student.id,test.id,{"score":test.score})
+    if not selected:raise APIError("Select an answer before submitting",400,"answer_required")
+    step_started=time.perf_counter();verdict,source=evaluate_answer(item,selected);log_timing("answer",test_id,"evaluate_answer",step_started)
+    if existing_answer:
+        # One row per question remains the source of truth; edits replace its
+        # selected choice and score rather than adding another attempt.
+        existing_answer.selected_answer=selected
+        existing_answer.correct_answer=item.correct_answer
+        existing_answer.is_correct=verdict
+        existing_answer.timed_out=False
+        existing_answer.evaluation_source=source
+        existing_answer.answered_at=utcnow()
     else:
-        next_item=(AptitudeTestQuestion.query.filter_by(test_id=test.id).filter(AptitudeTestQuestion.sequence_no>item.sequence_no, ~AptitudeTestQuestion.answer.has()).order_by(AptitudeTestQuestion.sequence_no).first() or AptitudeTestQuestion.query.filter_by(test_id=test.id).filter(~AptitudeTestQuestion.answer.has()).order_by(AptitudeTestQuestion.sequence_no).first())
+        db.session.add(AptitudeAnswer(id=str(uuid.uuid4()),test_id=test.id,student_id=g.student.id,question_id=item.id,selected_answer=selected,correct_answer=item.correct_answer,is_correct=verdict,timed_out=False,time_taken_seconds=min(elapsed,item.allowed_time_seconds),evaluation_source=source))
+    test.last_activity_at=utcnow();db.session.flush();refresh_answer_totals(test);log_timing("answer",test_id,"db_flush",step_started)
+    next_item=(AptitudeTestQuestion.query.filter_by(test_id=test.id)
+               .filter(AptitudeTestQuestion.sequence_no>item.sequence_no,~AptitudeTestQuestion.answer.has())
+               .order_by(AptitudeTestQuestion.sequence_no).first() or
+               AptitudeTestQuestion.query.filter_by(test_id=test.id)
+               .filter(~AptitudeTestQuestion.answer.has())
+               .order_by(AptitudeTestQuestion.sequence_no).first())
+    if next_item:
         test.current_sequence=next_item.sequence_no
+    else:
+        test.current_sequence=item.sequence_no
     record_event("answer_submitted",g.student.id,test.id,{"sequence":item.sequence_no,"timed_out":timed_out,"evaluation_source":source});step_started=time.perf_counter();db.session.commit();log_timing("answer",test_id,"db_commit",step_started)
     clear_hint(test.id,item.id)
-    if complete:clear_test_cache(test.id)
     log_timing("answer",test_id,"total",total_started)
-    return {"is_correct":verdict,"timed_out":timed_out,"correct_answer":item.correct_answer,"explanation":normalize_explanation(item.explanation),"evaluation_source":source,"hint_requested":bool(item.hint_requested),"complete":complete,"next_sequence":None if complete else test.current_sequence}
+    # Correctness stays private until test finalization so a revisited answer
+    # cannot reveal the answer key while the learner still has time to edit.
+    return {"is_correct":None,"timed_out":False,"correct_answer":None,"explanation":None,
+            "evaluation_source":source,"hint_requested":bool(item.hint_requested),
+            "complete":False,"next_sequence":next_item.sequence_no if next_item else None}
 
 @bp.get("/tests/<test_id>")
 @require_student
