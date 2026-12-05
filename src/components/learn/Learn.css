@@ -82,12 +82,14 @@
 .lh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
 .lh-card { display: flex; flex-direction: column; gap: 14px; text-align: left; padding: 20px; border-radius: 14px; border: 1px solid var(--line); background: #fff; font: inherit; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
 .lh-card:hover { border-color: #c7cdd8; box-shadow: 0 10px 26px -18px rgb(17 24 39 / .3); }
-.lh-card-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.lh-card-icon { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: color-mix(in srgb, var(--cc, var(--c)) 13%, #fff); color: var(--cc, var(--c)); font-size: 14px; font-weight: 800; }
+.lh-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex: 1; }
+.lh-card-icon { flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 14px; background: color-mix(in srgb, var(--cc, var(--c)) 13%, #fff); color: var(--cc, var(--c)); font-size: 17px; font-weight: 800; }
+.lh-card-icon.has-logo { background: #f4f6fa; border: 1px solid var(--line); }
+.lh-card-icon img { width: 40px; height: 40px; object-fit: contain; }
+.lh-card-chips { margin-top: -2px; }
 .lh-card-body { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .lh-card-body b { font-size: 18px; color: var(--ink); }
 .lh-card-body small { color: var(--muted); font-size: 14px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.lh-card-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text); font-weight: 600; }
 
 /* ---------- paths and search results ---------- */
 .lh-paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
