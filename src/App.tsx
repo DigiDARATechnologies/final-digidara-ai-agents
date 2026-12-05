@@ -111,7 +111,7 @@ import { createInitialResumeBuilderState, handleResumeBuilderText, importResumeB
 import { checkCertificateAgentHealth } from "./lib/certificateAgentApi";
 import { createInitialCertificateState, handleCertificateText, openCertificateChat, type CertificateFlowState } from "./lib/certificateAgentFlow";
 import { checkJobFetchHealth, clearJobConversations, deleteJobConversation } from "./lib/jobFetchApi";
-import { createInitialMockInterviewState, handleMockInterviewText, openMockInterviewChat, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
+import { createInitialMockInterviewState, handleMockInterviewResume, handleMockInterviewText, openMockInterviewChat, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
 import { startMockInterview } from "./lib/mockInterviewApi";
 import { handleJobFetchText, openJobFetchChat, safeJobApplyUrl, submitJobFetchResume, type JobFetchFlowState } from "./lib/jobFetchFlow";
 import { deleteMyAccount, exportMyData, fetchMe, googleAuth, login as loginApi, normalizeAuthError, signup as signupApi, type AuthUser } from "./lib/authApi";
@@ -245,6 +245,7 @@ export default function App() {
   const [certificateStates, setCertificateStates] = useState<Record<string, CertificateFlowState>>({});
   const certificateStatesRef = useRef(certificateStates);
   const [mockInterviewStates, setMockInterviewStates] = useState<Record<string, MockInterviewFlowState>>({});
+  const [mockInterviewPendingFiles, setMockInterviewPendingFiles] = useState<Record<string, File | null>>({});
   const [jobFetchStates, setJobFetchStates] = useState<Record<string, JobFetchFlowState>>({});
   const [jobFetchPendingFiles, setJobFetchPendingFiles] = useState<Record<string, File | null>>({});
   const [dashboardOpen, setDashboardOpen] = useState(false);
@@ -1497,7 +1498,9 @@ export default function App() {
     const chatId = currentChatId;
     const chat = chats.find((c) => c.id === chatId);
     const agent = chat ? findAgent(chat.agentId) : undefined;
-    const pendingResume = agent?.kind === "job-fetch" ? jobFetchPendingFiles[chatId] : null;
+    const pendingResume = agent?.kind === "job-fetch" ? jobFetchPendingFiles[chatId]
+      : agent?.kind === "mock-interview" ? mockInterviewPendingFiles[chatId]
+        : null;
     const pendingImage = agent?.kind === "capstone" ? capstoneStates[chatId]?.imageFile : undefined;
 
     if (!text.trim() && !pendingResume && !pendingImage) return;
@@ -1515,7 +1518,8 @@ export default function App() {
     }
 
     if (pendingResume) {
-      setJobFetchPendingFiles((prev) => ({ ...prev, [chatId]: null }));
+      if (agent?.kind === "job-fetch") setJobFetchPendingFiles((prev) => ({ ...prev, [chatId]: null }));
+      if (agent?.kind === "mock-interview") setMockInterviewPendingFiles((prev) => ({ ...prev, [chatId]: null }));
     }
 
     const effectiveText = displayText ?? (
@@ -1745,7 +1749,10 @@ export default function App() {
 
     if (agent?.kind === "mock-interview") {
       const flowState = mockInterviewStates[chatId] ?? createInitialMockInterviewState();
-      handleMockInterviewText(flowState, user, mockAnswer?.answer ?? text, mockAnswer?.timing)
+      const request = pendingResume
+        ? handleMockInterviewResume(flowState, pendingResume)
+        : handleMockInterviewText(flowState, user, mockAnswer?.answer ?? text, mockAnswer?.timing);
+      request
         .then(({ state, messages }) => {
           setMockInterviewStates((prev) => ({ ...prev, [chatId]: state }));
           appendAgentMessages(chatId, messages);
@@ -2015,7 +2022,27 @@ export default function App() {
       return;
     }
 
-    showToast("File attachments work in the Capstone Project, Resume Builder and Job Fetch chats.");
+    if (agent?.kind === "mock-interview") {
+      if (files.length > 1) {
+        showToast("Attach one resume at a time.");
+        return;
+      }
+      const file = Array.from(files)[0];
+      if (!file) return;
+      const flowState = mockInterviewStates[chatId];
+      if (flowState?.step !== "awaiting_resume") {
+        showToast("Choose Upload a resume in Mock Interview before attaching your resume.");
+        return;
+      }
+      if (!/\.(pdf|docx|txt)$/i.test(file.name) || file.size > 5 * 1024 * 1024) {
+        showToast("Upload one PDF, DOCX, or TXT resume up to 5 MB.");
+        return;
+      }
+      setMockInterviewPendingFiles((prev) => ({ ...prev, [chatId]: file }));
+      return;
+    }
+
+    showToast("File attachments work in the Capstone Project, Resume Builder, Job Fetch and Mock Interview chats.");
   }
 
   function handleNavAction(action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses") {
@@ -2183,12 +2210,18 @@ export default function App() {
 
   const pendingFiles = isJobFetchChat && currentChat && jobFetchPendingFiles[currentChat.id]
     ? [jobFetchPendingFiles[currentChat.id]!]
+    : isMockInterviewChat && mockInterviewState?.step === "awaiting_resume" && currentChat && mockInterviewPendingFiles[currentChat.id]
+      ? [mockInterviewPendingFiles[currentChat.id]!]
     : capstonePendingFiles(capstoneState);
 
   function handleRemovePendingFile(index: number) {
     if (!currentChatId) return;
     if (isJobFetchChat) {
       setJobFetchPendingFiles((prev) => ({ ...prev, [currentChatId]: null }));
+      return;
+    }
+    if (isMockInterviewChat) {
+      setMockInterviewPendingFiles((prev) => ({ ...prev, [currentChatId]: null }));
       return;
     }
     if (isCapstoneChat && capstoneState) {
@@ -2476,15 +2509,15 @@ export default function App() {
                 onChooseOption={handleChooseOption}
                 onEditMessage={isMockInterviewChat ? undefined : editMessage}
                 canEditMessage={canEditMessage}
-                attachEnabled={isCapstoneChat || isResumeBuilderChat || isJobFetchChat}
+                attachEnabled={isCapstoneChat || isResumeBuilderChat || isJobFetchChat || isMockInterviewChat && mockInterviewState?.step === "awaiting_resume"}
                 // Resume Builder also imports the LinkedIn data-export zip.
-                attachAccept={isResumeBuilderChat ? ".pdf,.doc,.docx,.txt,.zip" : isJobFetchChat ? ".pdf,.doc,.docx" : ".docx,.zip"}
+                attachAccept={isResumeBuilderChat ? ".pdf,.doc,.docx,.txt,.zip" : isJobFetchChat ? ".pdf,.doc,.docx" : isMockInterviewChat ? ".pdf,.docx,.txt" : ".docx,.zip"}
                 // Only the Capstone agent reads images (questions about a screenshot).
                 attachPhotos={isCapstoneChat}
                 pendingFiles={pendingFiles}
                 onAttachFiles={handleAttachFiles}
                 onRemovePendingFile={handleRemovePendingFile}
-                onAttachDisabled={() => showToast("File attachments work in the Capstone Project, Resume Builder and Job Fetch chats.")}
+                onAttachDisabled={() => showToast(isMockInterviewChat ? "Choose Upload a resume in Mock Interview before attaching your resume." : "File attachments work in the Capstone Project, Resume Builder, Job Fetch and Mock Interview chats.")}
                 onAttachUnsupported={showToast}
                 codeMode={isCodeForgeChat && codeforgeState?.step === "awaiting_code"}
                 codeSeed={codeforgeState?.starterCode}

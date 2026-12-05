@@ -14,6 +14,7 @@ import { speakableText, splitForSpeech } from "./voiceText";
 import { loadVoicePrefs, type VoicePrefs } from "./voicePrefs";
 import { sessionToken } from "./session";
 import { pickIndianVoice } from "./indianVoice";
+import { speakBrowserText } from "./browserSpeech";
 import { VOICE_API_BASE } from "./voiceApiBase";
 
 export { pickIndianVoice };
@@ -167,6 +168,28 @@ async function playThroughContext(text: string, prefs: VoicePrefs, pace: string,
     contextSource = source;
     onFirstPlay();
     source.start();
+  });
+}
+
+/** Use the device voice when orchestrator TTS is unavailable. */
+function playThroughBrowser(text: string, onFirstPlay: () => void): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (played: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      resolve(played);
+    };
+    // A failed or stalled browser voice must not leave the interview waiting.
+    const timeout = window.setTimeout(() => finish(false), Math.max(15_000, Math.min(60_000, text.length * 180)));
+    void speakBrowserText(text, {
+      onStart: onFirstPlay,
+      onEnd: () => finish(true),
+      onError: () => finish(false),
+    }).then((started) => {
+      if (!started) finish(false);
+    }).catch(() => finish(false));
   });
 }
 
@@ -346,7 +369,9 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
         break;
       }
       let heard = false;
+      let pieceStarted = false;
       const onPlay = () => {
+        pieceStarted = true;
         markStarted();
         playing = index;
         prepareNext();
@@ -359,13 +384,24 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
           // The element could not play (a phone not started by a tap).
         }
       }
-      // The same voice, played another way. The device's own voice is never
-      // used: it would sound like a different person on each device.
-      if (!heard && mySession === session) {
+      // Retry the generated audio through Web Audio if the audio element
+      // cannot play it (for example, before a mobile browser is unlocked).
+      if (!heard && audio && !pieceStarted && mySession === session) {
         try {
           await playThroughContext(texts[index], prefs, pace, onPlay);
         } catch {
-          // This piece is skipped; the reply is on screen.
+          // Fall through to the device voice below.
+        }
+      }
+      // TTS may be unavailable locally (for example, when the orchestrator
+      // has no OPENAI_API_KEY). Speak the same question with the browser voice
+      // instead of silently skipping it. Never replay a piece that already
+      // began, even if its audio element subsequently reports an error.
+      if (!heard && !pieceStarted && mySession === session) {
+        try {
+          await playThroughBrowser(texts[index], onPlay);
+        } catch {
+          // The text remains visible and the queue can continue.
         }
       }
       index += 1;

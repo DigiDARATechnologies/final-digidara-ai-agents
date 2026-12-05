@@ -13,7 +13,7 @@
       "action": {
         "type": "string",
         "enum": [
-          "health", "ensure_session", "start_interview", "submit_answer",
+          "health", "ensure_session", "analyze_resume", "start_interview", "submit_answer",
           "end_interview", "exit_interview", "active_interview",
           "daily_usage", "dashboard", "history", "history_detail",
           "profile", "update_profile", "record_focus_event",

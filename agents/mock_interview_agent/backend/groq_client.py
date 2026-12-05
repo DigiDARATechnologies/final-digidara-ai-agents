@@ -87,7 +87,7 @@ def infer_role_skills(role_or_topic, difficulty):
 def build_interview_questions(
     role, difficulty, round_type, total_count, generate_ai_question,
     already_asked_hashes=None, role_skills=None, initial_asked_context=None,
-    skill_order=None,
+    skill_order=None, resume_context=None,
 ):
     return _build_interview_questions(
         role, difficulty, round_type, total_count,
@@ -96,6 +96,7 @@ def build_interview_questions(
         role_skills=role_skills,
         initial_asked_context=initial_asked_context,
         skill_order=skill_order,
+        resume_context=resume_context,
     )
 
 

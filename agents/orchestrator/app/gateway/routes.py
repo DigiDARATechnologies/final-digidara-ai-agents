@@ -97,7 +97,7 @@ FREE_ACTIONS = {
     # flat TOKEN_COST_PER_CALL, so opening a dashboard or answering a
     # question cost tokens. Actions that do call an LLM (create_test, hint,
     # results, start_interview, submit_answer, end_interview) stay billable.
-    "dashboard", "history", "history_detail", "profile", "analytics",
+    "dashboard", "history", "history_detail", "profile", "analytics", "analyze_resume",
     # Mock Interview's live answer preview on phones: re-transcribes the answer
     # so far every few seconds while the candidate speaks. Charging each one
     # as a call would bill a single answer many times over; the answer of
