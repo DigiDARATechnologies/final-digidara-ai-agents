@@ -555,10 +555,19 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
           : "Answer saved. Detailed feedback will appear in your final report.",
       }];
       if (result.done || !result.question) {
-        if (!timing?.timedOut && state.conversationalFlow && !state.proctorSessionId) {
+        if (state.conversationalFlow && !state.proctorSessionId) {
+          const closingPrompt = timing?.timedOut
+            ? "No worries. That was my last question. Do you have any questions or doubts? Reply when you’re ready, or choose View score and feedback to see your report."
+            : MOCK_INTERVIEW_CLOSING_PROMPT;
           return {
-            state: { ...state, step: "awaiting_interview_close", question: undefined, conversationTransition: undefined },
-            messages: [...feedback, { text: MOCK_INTERVIEW_CLOSING_PROMPT, options: [SHOW_FEEDBACK_OPTION] }],
+            state: {
+              ...state,
+              step: "awaiting_interview_close",
+              question: undefined,
+              conversationTransition: undefined,
+              conversationSpeech: closingPrompt,
+            },
+            messages: [...feedback, { text: closingPrompt, options: [SHOW_FEEDBACK_OPTION] }],
           };
         }
         const completed = await finish(state);
