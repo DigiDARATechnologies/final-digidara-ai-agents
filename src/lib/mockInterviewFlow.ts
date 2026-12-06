@@ -198,8 +198,13 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
         }, ...done.messages],
       };
     }
-    const intro = q.resumed_existing ? "Resuming your interview in progress." : "Your interview has started. The question will be read aloud; you can speak or type your answer.";
-    return { state: next, messages: [{ text: intro }, questionMessage(q.question, q.question_order, q.total_questions, next.realQuestionIndex, next.conversationTransition)] };
+    const question = questionMessage(q.question, q.question_order, q.total_questions, next.realQuestionIndex, next.conversationTransition);
+    return {
+      state: next,
+      messages: q.resumed_existing
+        ? [{ text: "Resuming your interview in progress." }, question]
+        : [question],
+    };
   } catch (error) {
     return { state: { ...state, step: "choose_question_count", error: errorText(error) }, messages: [{ text: `I couldn't start the interview: ${errorText(error)}. ${HOW_MANY}`, options: questionCountChoices }] };
   }
@@ -555,10 +560,19 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
           : "Answer saved. Detailed feedback will appear in your final report.",
       }];
       if (result.done || !result.question) {
-        if (!timing?.timedOut && state.conversationalFlow && !state.proctorSessionId) {
+        if (state.conversationalFlow && !state.proctorSessionId) {
+          const closingPrompt = timing?.timedOut
+            ? "No worries. That was my last question. Do you have any questions or doubts? Reply when you’re ready, or choose View score and feedback to see your report."
+            : MOCK_INTERVIEW_CLOSING_PROMPT;
           return {
-            state: { ...state, step: "awaiting_interview_close", question: undefined, conversationTransition: undefined },
-            messages: [...feedback, { text: MOCK_INTERVIEW_CLOSING_PROMPT, options: [SHOW_FEEDBACK_OPTION] }],
+            state: {
+              ...state,
+              step: "awaiting_interview_close",
+              question: undefined,
+              conversationTransition: undefined,
+              conversationSpeech: closingPrompt,
+            },
+            messages: [...feedback, { text: closingPrompt, options: [SHOW_FEEDBACK_OPTION] }],
           };
         }
         const completed = await finish(state);

@@ -15,8 +15,8 @@ import { analyserReader, VoiceDetector } from "../lib/voiceActivity";
 import { acquireMicrophone } from "../lib/micWarm";
 import { isEnglishNoticeEcho, isEnglishText, SPEAK_ENGLISH_MESSAGE } from "../lib/englishOnly";
 
-/** Every agent works in English only: another language spoken into the
- * microphone is not sent; the agent says (and shows) that it needs English. */
+/** English-only sections ask for English. A caller may opt into preserving
+ * multilingual recognition for a specific section such as self-introduction. */
 function askForEnglish(setError: (message: string) => void): void {
   setError(SPEAK_ENGLISH_MESSAGE);
   // Loaded when needed: the voice engine is only for saying this notice here.
@@ -72,6 +72,8 @@ type VoiceCaptureOptions = {
   finalFromPreview?: boolean;
   /** Lets a caller surface preview failures while the final recording is still being captured. */
   onPreviewError?: (error: unknown) => void;
+  /** Opt in to preserving multilingual recognition for a section that accepts it. */
+  allowNonEnglish?: boolean;
 };
 
 /** Sends a recorded answer to the server and resolves with its transcript. */
@@ -308,7 +310,10 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
           // is nearly there) rather than send the whole recording again.
           if (options.finalFromPreview && endPreview && coversEverything(endPreview.takenAt)) {
             const text = await Promise.race([
-              endPreview.promise.then((value) => { const t = removeMobileTranscriptLoops(value); return isEnglishText(t) ? t : ""; }, () => ""),
+              endPreview.promise.then((value) => {
+                const t = removeMobileTranscriptLoops(value);
+                return options.allowNonEnglish || isEnglishText(t) ? t : "";
+              }, () => ""),
               new Promise<string>((resolve) => window.setTimeout(() => resolve(""), 3_000)),
             ]);
             if (session !== recordSessionRef.current) return;
@@ -327,10 +332,10 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
           try {
             const rawText = (await transcribeRef.current?.(audio))?.trim() ?? "";
             const heard = removeMobileTranscriptLoops(rawText);
-            // The agent's own "speak in English" notice picked up by the microphone is not an answer.
+          // The agent's own "speak in English" notice picked up by the microphone is not an answer.
             const text = isEnglishNoticeEcho(heard) ? "" : heard;
             if (session !== recordSessionRef.current) return;
-            if (text && !isEnglishText(text)) {
+            if (text && !options.allowNonEnglish && !isEnglishText(text)) {
               askForEnglish(setError);
               onResult("", true);
               return;
@@ -444,9 +449,9 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
               .then((text) => {
                 if (session !== recordSessionRef.current) return;
                 const trimmed = removeMobileTranscriptLoops(text);
-                // Another language is never shown or used; the full
-                // transcription on stop asks the learner to speak English.
-                if (trimmed && !isEnglishText(trimmed)) return;
+                // Keep the default English-only behavior unless this section
+                // explicitly accepts multilingual speech.
+                if (trimmed && !options.allowNonEnglish && !isEnglishText(trimmed)) return;
                 if (trimmed && (!latestPreview || takenAt > latestPreview.takenAt)) latestPreview = { text: trimmed, takenAt };
                 if (finished) return;
                 if (!trimmed || trimmed === lastText) return;
@@ -621,7 +626,7 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
         vadCleanupRef.current = null;
         recognitionRef.current = null;
         const completedText = completedSessionsText.trim();
-        if (completedText && !isEnglishText(completedText)) {
+        if (completedText && !options.allowNonEnglish && !isEnglishText(completedText)) {
           askForEnglish(setError);
           onResult("", true);
           return;

@@ -57,15 +57,24 @@ function isQuestionEcho(answer: string, question?: string): boolean {
 
 export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedback, onExit, onRetryReport, onPracticeWeakTopics }: Props) {
   const conversationStage = state.step === "awaiting_introduction" || state.step === "awaiting_interview_close";
+  const isIntroduction = state.step === "awaiting_introduction";
+  const introductionLocale = typeof navigator !== "undefined"
+    && [navigator.language, ...(navigator.languages || [])].some((language) => language.toLowerCase().startsWith("ta"))
+    ? "ta-IN"
+    : "en-IN";
+  const speechLocale = isIntroduction ? introductionLocale : "en-US";
   const conversationFocus = state.step === "awaiting_introduction"
     ? "candidate self-introduction"
     : state.roleName || state.subject || "mock interview";
+  const introductionFinalTranscriptRef = useRef(false);
+  const introductionTextEditedRef = useRef(false);
+  const closingQuestionTextEditedRef = useRef(false);
   const transcribeConversation = (audio: Blob) => {
     if (!state.sessionToken) return Promise.reject(new Error("Your interview session expired. Please reopen the interview."));
     return transcribeMockInterviewConversationAudio(state.sessionToken, audio, conversationFocus, state.candidateName);
   };
   const speech = useSpeechRecognition(
-    "en-US",
+    speechLocale,
     conversationStage ? transcribeConversation : undefined,
     conversationStage ? transcribeConversation : undefined,
     conversationStage,
@@ -139,6 +148,19 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
   // Why the recorder could not start, shown instead of a bare "unavailable".
   const micErrorRef = useRef("");
 
+  function acceptConversationTranscript(transcript: string, final = false) {
+    if (isIntroduction) {
+      if (introductionTextEditedRef.current) return;
+      if (introductionFinalTranscriptRef.current && !final) return;
+      if (final && !transcript.trim()) return;
+      if (final) introductionFinalTranscriptRef.current = true;
+    } else if (closingQuestionTextEditedRef.current) {
+      return;
+    }
+    setConversationAnswer(transcript);
+    if (transcript.trim()) setConversationMicError("");
+  }
+
   function toggleConversationMicrophone() {
     if (speech.transcribing) return;
     if (speech.listening) {
@@ -150,11 +172,18 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       return;
     }
     setConversationMicError("");
-    const started = speech.start((transcript) => { setConversationAnswer(transcript); if (transcript.trim()) setConversationMicError(""); }, {
+    if (isIntroduction) {
+      introductionFinalTranscriptRef.current = false;
+      introductionTextEditedRef.current = false;
+    } else {
+      closingQuestionTextEditedRef.current = false;
+    }
+    const started = speech.start(acceptConversationTranscript, {
       autoStopOnSilence: true,
       silenceMs: 4_000,
       requireSpeech: true,
       finalFromPreview: true,
+      allowNonEnglish: isIntroduction,
       onPreviewError: (error) => setConversationMicError(`Live transcription failed: ${error instanceof Error ? error.message : "service unavailable"}. It will retry after you pause.`),
     });
     if (!started) setConversationMicError(speech.error || "The microphone could not start. Please type your response.");
@@ -162,7 +191,13 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
 
   function submitConversationAnswer() {
     const answer = conversationAnswer.trim();
-    if (!answer || busy || speech.listening || speech.transcribing) return;
+    if (!answer || busy) return;
+    if (isIntroduction && (speech.listening || speech.transcribing)) {
+      introductionTextEditedRef.current = true;
+      speech.cancel();
+    } else if (speech.listening || speech.transcribing) {
+      speech.cancel();
+    }
     onAnswer(answer, { timeTakenSec: 0 });
     setConversationAnswer("");
   }
@@ -179,16 +214,20 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
         return;
       }
       setConversationMicError("");
-      const started = speech.start((transcript) => {
-        if (active) {
-          setConversationAnswer(transcript);
-          if (transcript.trim()) setConversationMicError("");
-        }
+      if (isIntroduction) {
+        introductionFinalTranscriptRef.current = false;
+        introductionTextEditedRef.current = false;
+      } else {
+        closingQuestionTextEditedRef.current = false;
+      }
+      const started = speech.start((transcript, final) => {
+        if (active) acceptConversationTranscript(transcript, final);
       }, {
         autoStopOnSilence: true,
         silenceMs: 4_000,
         requireSpeech: true,
         finalFromPreview: true,
+        allowNonEnglish: isIntroduction,
         onPreviewError: (error) => setConversationMicError(`Live transcription failed: ${error instanceof Error ? error.message : "service unavailable"}. It will retry after you pause.`),
       });
       if (!started) setConversationMicError("The microphone could not start. Please allow microphone access or type your response.");
@@ -758,25 +797,25 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
     </div>
     {(conversationMicError || speech.error) && <p className="mock-interview-error" role="alert">{conversationMicError || speech.error}</p>}
     <label className="mock-interview-answer-label" htmlFor="mock-interview-introduction">Your introduction</label>
-    <textarea id="mock-interview-introduction" value={conversationAnswer} onFocus={() => { if (speech.listening) speech.stop(); }} onChange={(event) => setConversationAnswer(event.target.value)} placeholder="Type your introduction..." disabled={busy} rows={3} />
+    <textarea id="mock-interview-introduction" value={conversationAnswer} onFocus={() => { if (speech.listening) speech.stop(); }} onChange={(event) => { introductionTextEditedRef.current = true; setConversationAnswer(event.target.value); }} placeholder="Type your introduction..." disabled={busy} rows={3} />
     <div className="mock-interview-actions">
-      <button type="button" className="btn btn-primary" disabled={busy || speech.listening || speech.transcribing || !conversationAnswer.trim()} onClick={submitConversationAnswer}>Continue to interview</button>
+      <button type="button" className="btn btn-primary" disabled={busy || !conversationAnswer.trim()} onClick={submitConversationAnswer}>Continue to interview</button>
       <button type="button" className="btn btn-outline" disabled={busy || speech.transcribing} onClick={() => { speech.cancel(); onAnswer("skip_introduction", { timeTakenSec: 0 }); }}>Skip introduction</button>
     </div>
   </section>;
 
   if (state.step === "awaiting_interview_close") return <section className="mock-interview-panel" aria-label="Interview closing">
     <div className="mock-interview-header"><div><small>INTERVIEW COMPLETE</small><h3>Before your feedback</h3></div></div>
-    <p>{MOCK_INTERVIEW_CLOSING_PROMPT}</p>
+    <p>{state.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT}</p>
     <div className={`mock-interview-voice${speech.listening ? " listening" : ""}`}>
       <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" />{speech.transcribing ? "Transcribing your question..." : speech.listening ? "Listening — transcript will appear as you speak" : "Ask a question by voice or text, or view your feedback"}</span>
       <button type="button" className="btn btn-outline" disabled={busy || speech.transcribing} onClick={toggleConversationMicrophone}>{speech.transcribing ? "Transcribing..." : speech.listening ? "Stop microphone" : "Start microphone"}</button>
     </div>
     {(conversationMicError || speech.error) && <p className="mock-interview-error" role="alert">{conversationMicError || speech.error}</p>}
     <label className="mock-interview-answer-label" htmlFor="mock-interview-closing-question">Your question (optional)</label>
-    <textarea id="mock-interview-closing-question" value={conversationAnswer} onFocus={() => { if (speech.listening) speech.stop(); }} onChange={(event) => setConversationAnswer(event.target.value)} placeholder="Type a question or doubt..." disabled={busy} rows={3} />
+    <textarea id="mock-interview-closing-question" value={conversationAnswer} onFocus={() => { if (speech.listening) speech.cancel(); }} onChange={(event) => { closingQuestionTextEditedRef.current = true; setConversationAnswer(event.target.value); }} placeholder="Type a question or doubt..." disabled={busy} rows={3} />
     <div className="mock-interview-actions">
-      <button type="button" className="btn btn-outline" disabled={busy || speech.listening || speech.transcribing || !conversationAnswer.trim()} onClick={submitConversationAnswer}>Ask question</button>
+      <button type="button" className="btn btn-outline" disabled={busy || !conversationAnswer.trim()} onClick={submitConversationAnswer}>Ask question</button>
       <button type="button" className="btn btn-primary" disabled={busy || !onViewFeedback} onClick={onViewFeedback}>View score and feedback</button>
     </div>
   </section>;
@@ -792,6 +831,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       <div className="mock-interview-progress" aria-label={`Question ${currentQuestion} of ${totalQuestions}`}><span>{currentQuestion}/{totalQuestions}</span><div className="mock-interview-progress-track"><i style={{ width: `${progressPercent}%` }} /></div></div>
       <div className={`mock-interview-timer${secondsLeft !== null && secondsLeft <= 15 ? " warning" : ""}`} role="timer"><span>Time left</span><strong>{secondsLeft === null ? "-" : `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`}</strong></div>
     </div>
+    {state.conversationTransition && <p className="mock-interview-conversation-transition">{state.conversationTransition}</p>}
     <div className="mock-interview-question"><span className="mock-interview-question-number" aria-hidden="true">{currentQuestion}.</span><span>{state.question}</span></div>
     <div className={`mock-interview-voice${speech.listening || recording ? " listening" : ""}`}>
       <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" />{voiceStatus}{speech.listening ? " Â· Microphone on" : ""}</span>

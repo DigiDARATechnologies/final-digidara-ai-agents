@@ -52,7 +52,9 @@ test('a technical custom-topic round asks for a topic, then starts at the learne
   result = await chooseQuestionCount(result.state, '10');
   expect(mocked.startMockInterview).toHaveBeenCalledWith('token', { round_type: 'technical', interview_mode: 'custom_topic', subject: 'Python', resolved_subjects: ['Python'], difficulty: 'beginner', num_questions: 10 });
   expect(result.state).toMatchObject({ step: 'in_interview', interviewId: 9, questionOrder: 1 });
-  expect(result.messages[1].text).toContain('What is a list?');
+  expect(result.messages[0].text).toContain('What is a list?');
+  expect(result.messages).toHaveLength(1);
+  expect(result.messages[0].text).not.toContain('Your interview has started');
 });
 
 test('starting a new interview while a finished one waits for its report shows that report, not its last question', async () => {
@@ -128,8 +130,17 @@ test('skipping the introduction does not thank the learner for an introduction',
   mocked.startMockInterview.mockResolvedValue({ interview_id: 50, question_order: 1, question: 'What is a dictionary?', total_questions: 5 });
   const started = await handleMockInterviewText(prompt.state, user, 'skip_introduction');
   expect(started.state.step).toBe('in_interview');
-  expect(started.messages[1].text).toContain('No problem. Let’s begin');
-  expect(started.messages[1].text).not.toContain('Thanks for the introduction');
+  expect(started.messages[0].text).toContain('No problem. Let’s begin');
+  expect(started.messages[0].text).not.toContain('Thanks for the introduction');
+});
+
+test('HR interview starts with its generated question and no generic start paragraph', async () => {
+  const state = await handleMockInterviewText(withSession(), user, 'hr');
+  mocked.startMockInterview.mockResolvedValue({ interview_id: 61, question_order: 1, question: 'Tell me about a time you handled conflict.', total_questions: 5, round_type: 'hr' });
+  const started = await chooseQuestionCount(state.state, '5');
+  expect(started.state).toMatchObject({ step: 'in_interview', roundType: 'hr' });
+  expect(started.messages.at(-1)?.text).toContain('Tell me about a time you handled conflict.');
+  expect(started.messages.map((message) => message.text).join(' ')).not.toContain('Your interview has started');
 });
 
 test('closing questions get a concise answer before the report is shown', async () => {

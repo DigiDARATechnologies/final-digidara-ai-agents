@@ -88,5 +88,27 @@ class TranscriptionContextTests(unittest.TestCase):
         self.assertNotIn("Nehru", prompt)
         self.assertNotIn("Prithika", prompt)
 
+    def test_introduction_prompt_preserves_tamil_english_and_proper_nouns(self):
+        prompt = chat_client.build_transcription_prompt(
+            "technical", "candidate self-introduction", candidate_name="Kiruthika Rao",
+        )
+        for instruction in (
+            "English, Tamil, or Tamil-English mixed speech",
+            "Tamil words in Tamil script",
+            "English words in Latin script",
+            "Preserve code-switching",
+            "do not translate, transliterate, summarize",
+            "village, town, city, district, state, school, college, employer",
+            "Do not replace an unfamiliar name or place",
+            "only if the name is spoken",
+            "Optional recognition vocabulary, not facts about this candidate",
+            "Nehru Memorial College; Puthanampatti; Kongunadu College",
+            "spoken syllables and surrounding context support them",
+            "Nehru and Nair are different names",
+            "Do not force either example into the transcript",
+            "Kongunadu and Kundaladu are different spellings",
+        ):
+            self.assertIn(instruction, prompt)
+
 if __name__ == "__main__":
     unittest.main()

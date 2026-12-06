@@ -113,7 +113,7 @@ import { createInitialResumeBuilderState, handleResumeBuilderText, importResumeB
 import { checkCertificateAgentHealth } from "./lib/certificateAgentApi";
 import { createInitialCertificateState, handleCertificateText, openCertificateChat, type CertificateFlowState } from "./lib/certificateAgentFlow";
 import { checkJobFetchHealth, clearJobConversations, deleteJobConversation } from "./lib/jobFetchApi";
-import { createInitialMockInterviewState, handleMockInterviewResume, handleMockInterviewText, openMockInterviewChat, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
+import { createInitialMockInterviewState, handleMockInterviewResume, handleMockInterviewText, MOCK_INTERVIEW_CLOSING_PROMPT, MOCK_INTERVIEW_OPENING_PROMPT, openMockInterviewChat, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
 import { startMockInterview } from "./lib/mockInterviewApi";
 import { handleJobFetchText, openJobFetchChat, safeJobApplyUrl, submitJobFetchResume, type JobFetchFlowState } from "./lib/jobFetchFlow";
 import { deleteMyAccount, exportMyData, fetchMe, googleAuth, login as loginApi, normalizeAuthError, signup as signupApi, type AuthUser } from "./lib/authApi";
@@ -2187,6 +2187,22 @@ export default function App() {
   const jobFetchState = currentChat ? jobFetchStates[currentChat.id] : undefined;
   const mockInterviewState = currentChat ? mockInterviewStates[currentChat.id] : undefined;
   const liveInterview = isMockInterviewChat && mockInterviewState && (["awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary));
+  const latestMockInterviewAgentText = currentChat?.messages.at(-1)?.role === "agent" ? currentChat.messages.at(-1)?.text : undefined;
+  const mockInterviewContextTextIsDuplicated = (() => {
+    if (!latestMockInterviewAgentText || !mockInterviewState) return false;
+    if (mockInterviewState.step === "awaiting_introduction") {
+      return latestMockInterviewAgentText.trim().endsWith(MOCK_INTERVIEW_OPENING_PROMPT);
+    }
+    if (mockInterviewState.step === "awaiting_interview_close") {
+      const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+      return normalize(latestMockInterviewAgentText) === normalize(mockInterviewState.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT);
+    }
+    if (mockInterviewState.step === "in_interview" && mockInterviewState.question) {
+      return /(?:^|\n\n)Question \d+(?: of \d+)?:\n\n/.test(latestMockInterviewAgentText)
+        && latestMockInterviewAgentText.trimEnd().endsWith(mockInterviewState.question);
+    }
+    return false;
+  })();
   // A Hard/Professional interview or viva, or an assessment, runs inside the
   // proctoring screen. It lives outside the chat: the panel is drawn in the latest
   // agent message, which changes with every answer, and being redrawn there closed
@@ -2564,7 +2580,7 @@ export default function App() {
                 connectorStatus={connectorStatus}
                 connectorPendingTask={connectorPendingTask}
                 connectorDifficultyPicker={connectorDifficultyPicker}
-                hideLatestContextMessage={isAptitudeChat && aptitudeState?.step === "awaiting_question"}
+                hideLatestContextMessage={(isAptitudeChat && aptitudeState?.step === "awaiting_question") || (isMockInterviewChat && mockInterviewContextTextIsDuplicated)}
                 contextPanel={isAptitudeChat && aptitudeState && aptitudeState.step !== "awaiting_next_question" && aptitudeState.step !== "completed" ? <AptitudePracticePanel state={aptitudeState} onChoose={chooseAptitude} onExpire={expireAptitudeQuestion} hintPending={typing && aptitudeState.step === "awaiting_question" && currentChat.messages.at(-1)?.role === "user" && ["hint", "get a hint"].includes(currentChat.messages.at(-1)?.text.trim().toLowerCase() ?? "")} exitPending={typing} /> : isMockInterviewChat && mockInterviewState && (["awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary))
                   ? liveProctoredPanel
                   : capstoneVivaLive && capstoneState
