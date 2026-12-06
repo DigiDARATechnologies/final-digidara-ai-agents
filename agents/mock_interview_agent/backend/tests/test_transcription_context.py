@@ -79,6 +79,14 @@ class TranscriptionContextTests(unittest.TestCase):
         for term in ("endpoint", "URL", "JSON", "JavaScript", "JSX", "HTML", "lifecycle"):
             self.assertIn(term, prompt)
 
+    def test_proper_name_context_primes_transcription_without_inserting_unspoken_names(self):
+        prompt = chat_client.build_transcription_prompt(
+            "technical", "Python", candidate_name="Kiruthika Rao",
+        )
+        self.assertIn("candidate's name is Kiruthika Rao", prompt)
+        self.assertIn("use that spelling only if the name is spoken", prompt)
+        self.assertNotIn("Nehru", prompt)
+        self.assertNotIn("Prithika", prompt)
 
 if __name__ == "__main__":
     unittest.main()

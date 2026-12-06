@@ -6,6 +6,7 @@ jest.mock('../../src/lib/voiceEngine', () => ({
 }));
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MockInterviewPanel from '../../src/components/MockInterviewPanel';
+import { speakNatural } from '../../src/lib/voiceEngine';
 import { downloadMockInterviewReport, transcribeMockInterviewAudio, transcribeMockInterviewPreview } from '../../src/lib/mockInterviewApi';
 import type { MockInterviewFlowState } from '../../src/lib/mockInterviewFlow';
 
@@ -36,6 +37,46 @@ beforeEach(() => {
   mockSpeechStart.mockReset();
   mockSpeechStop.mockReset();
   (transcribeMockInterviewAudio as jest.Mock).mockReset();
+  (speakNatural as jest.Mock).mockClear();
+});
+
+test('introduction greeting is personalized and spoken aloud', async () => {
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { cancel: jest.fn() } });
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class SpeechSynthesisUtterance {} });
+  mockSpeechSupported = true;
+  mockSpeechStart.mockReturnValue(true);
+  render(<MockInterviewPanel state={{ step: 'awaiting_introduction', candidateName: 'Asha Rao' }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  expect(screen.getByText(/Hi Asha, thanks for joining/)).toBeInTheDocument();
+  await waitFor(() => expect(speakNatural).toHaveBeenCalledWith(expect.stringContaining('Hi Asha, thanks for joining'), expect.objectContaining({ onEnd: expect.any(Function) }), true));
+  expect(mockSpeechStart).toHaveBeenCalledTimes(1);
+});
+
+test('introduction accepts typed answers and exposes voice input', async () => {
+  mockSpeechSupported = true;
+  mockSpeechStart.mockReturnValue(true);
+  const onAnswer = jest.fn();
+  const panel = <MockInterviewPanel state={{ step: 'awaiting_introduction', candidateName: 'Asha Rao' }} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />;
+  render(panel);
+  expect(mockSpeechStart).toHaveBeenCalledTimes(1);
+  const onTranscript = mockSpeechStart.mock.calls[0][0] as (text: string) => void;
+  act(() => { onTranscript('I am Asha, a Python developer.'); });
+  fireEvent.change(screen.getByLabelText('Your introduction'), { target: { value: 'I am Asha, a Python developer.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to interview' }));
+  expect(onAnswer).toHaveBeenCalledWith('I am Asha, a Python developer.', { timeTakenSec: 0 });
+});
+
+test('closing stage accepts a typed question and shows a feedback action', () => {
+  mockSpeechSupported = true;
+  mockSpeechStart.mockReturnValue(true);
+  const onAnswer = jest.fn();
+  const onViewFeedback = jest.fn();
+  render(<MockInterviewPanel state={{ step: 'awaiting_interview_close', interviewId: 42 }} busy={false} onAnswer={onAnswer} onViewFeedback={onViewFeedback} onExit={jest.fn()} />);
+  expect(mockSpeechStart).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText('Your question (optional)'), { target: { value: 'What is a dictionary key?' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ask question' }));
+  expect(onAnswer).toHaveBeenCalledWith('What is a dictionary key?', { timeTakenSec: 0 });
+  fireEvent.click(screen.getByRole('button', { name: 'View score and feedback' }));
+  expect(onViewFeedback).toHaveBeenCalledTimes(1);
 });
 
 test('live interview shows the question, a 60-second timer, and typed-answer fallback', async () => {

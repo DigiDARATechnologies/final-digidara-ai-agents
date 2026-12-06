@@ -140,14 +140,29 @@ export async function transcribeMockInterviewAudio(
   interviewId: number,
   questionOrder: number,
   audio: Blob,
+  candidateName?: string,
 ) {
   return invoke<{ transcript: string; audio_path?: string | null }>("transcribe_audio", {
     sessionToken,
     interview_id: interviewId,
     question_order: questionOrder,
+    candidate_name: candidateName?.slice(0, 100),
     audio_data: await audioBlobToBase64(audio),
     audio_type: baseAudioType(audio),
   });
+}
+
+/** Server-side transcription for the introduction and closing discussion,
+ * which happen outside a scored interview question. */
+export async function transcribeMockInterviewConversationAudio(sessionToken: string, audio: Blob, focus?: string, candidateName?: string): Promise<string> {
+  const response = await invoke<{ transcript: string }>("transcribe_conversation", {
+    sessionToken,
+    focus: focus?.slice(0, 150),
+    candidate_name: candidateName?.slice(0, 100),
+    audio_data: await audioBlobToBase64(audio),
+    audio_type: baseAudioType(audio),
+  }, 60_000);
+  return response.transcript;
 }
 
 /** The answer so far, transcribed while the candidate is still speaking (a
@@ -171,6 +186,12 @@ export async function transcribeMockInterviewPreview(
 
 export function endMockInterview(sessionToken: string, interviewId: number) {
   return invoke<MockInterviewSummary>("end_interview", { sessionToken, interview_id: interviewId });
+}
+
+export function answerMockInterviewClosingQuestion(sessionToken: string, interviewId: number, question: string, focus?: string) {
+  return invoke<{ answer: string }>("answer_closing_question", {
+    sessionToken, interview_id: interviewId, question, focus,
+  });
 }
 
 /** An exit grades the questions already answered: their scorecard and marks

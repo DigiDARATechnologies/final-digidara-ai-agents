@@ -70,6 +70,8 @@ type VoiceCaptureOptions = {
    * once instead of transcribing the whole recording again (a voice
    * conversation answers about a second sooner). */
   finalFromPreview?: boolean;
+  /** Lets a caller surface preview failures while the final recording is still being captured. */
+  onPreviewError?: (error: unknown) => void;
 };
 
 /** Sends a recorded answer to the server and resolves with its transcript. */
@@ -456,9 +458,10 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
                 }
                 onResult(trimmed, false);
               })
-              .catch(() => {
+              .catch((error: unknown) => {
                 // A missed preview only delays the live text; the whole
                 // recording is still transcribed when it stops.
+                options.onPreviewError?.(error);
               })
               .finally(() => { if (!end) inFlight = false; });
           };

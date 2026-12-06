@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import useSpeechRecognition from "../hooks/useSpeechRecognition";
 import { microphoneErrorMessage } from "../lib/voiceCapture";
 import { isEnglishNoticeEcho, isEnglishText, SPEAK_ENGLISH_MESSAGE } from "../lib/englishOnly";
-import { downloadMockInterviewReport, transcribeMockInterviewAudio, transcribeMockInterviewPreview } from "../lib/mockInterviewApi";
+import { downloadMockInterviewReport, transcribeMockInterviewAudio, transcribeMockInterviewConversationAudio, transcribeMockInterviewPreview } from "../lib/mockInterviewApi";
 import { AFTER_PROMPT_END_MS, AWAY_PROMPT, secondsUntilAction, silenceAction } from "../lib/answerSilence";
 import { speakNatural as speakBrowserText, stopSpeaking } from "../lib/voiceEngine";
 import { analyserReader, VoiceDetector } from "../lib/voiceActivity";
-import type { MockInterviewAnswerTiming, MockInterviewFlowState } from "../lib/mockInterviewFlow";
+import { MOCK_INTERVIEW_CLOSING_PROMPT, mockInterviewOpeningPrompt, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "../lib/mockInterviewFlow";
 
 const TIME_LIMIT_SECONDS = { beginner: 60, intermediate: 90, advanced: 120 } as const;
 
@@ -21,6 +21,7 @@ interface Props {
   state: MockInterviewFlowState;
   busy: boolean;
   onAnswer: (answer: string, timing: MockInterviewAnswerTiming) => void;
+  onViewFeedback?: () => void;
   /** "inactive": ended automatically because the candidate never answered. */
   onExit: (reason?: "inactive") => void;
   onRetryReport?: () => void;
@@ -54,8 +55,23 @@ function isQuestionEcho(answer: string, question?: string): boolean {
   return Boolean(normalizedAnswer && question && normalizedAnswer === normalize(question));
 }
 
-export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRetryReport, onPracticeWeakTopics }: Props) {
-  const speech = useSpeechRecognition();
+export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedback, onExit, onRetryReport, onPracticeWeakTopics }: Props) {
+  const conversationStage = state.step === "awaiting_introduction" || state.step === "awaiting_interview_close";
+  const conversationFocus = state.step === "awaiting_introduction"
+    ? "candidate self-introduction"
+    : state.roleName || state.subject || "mock interview";
+  const transcribeConversation = (audio: Blob) => {
+    if (!state.sessionToken) return Promise.reject(new Error("Your interview session expired. Please reopen the interview."));
+    return transcribeMockInterviewConversationAudio(state.sessionToken, audio, conversationFocus, state.candidateName);
+  };
+  const speech = useSpeechRecognition(
+    "en-US",
+    conversationStage ? transcribeConversation : undefined,
+    conversationStage ? transcribeConversation : undefined,
+    conversationStage,
+  );
+  const [conversationAnswer, setConversationAnswer] = useState("");
+  const [conversationMicError, setConversationMicError] = useState("");
   const [spokenAnswer, setSpokenAnswer] = useState("");
   const [typedAnswer, setTypedAnswer] = useState("");
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -114,12 +130,87 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
 
   const isLive = state.step === "in_interview" && Boolean(state.question && state.interviewId && state.questionOrder);
   const questionKey = isLive ? `${state.interviewId}:${state.questionOrder}` : "";
+  const conversationalPromptKey = state.step === "awaiting_introduction" || state.step === "awaiting_interview_close"
+    ? `${state.step}:${state.interviewId ?? "new"}:${state.conversationSpeech ?? ""}` : "";
   const timeLimit = TIME_LIMIT_SECONDS[state.difficulty ?? "intermediate"];
   const recordingSupported = typeof window !== "undefined"
     && "MediaRecorder" in window
     && Boolean(navigator.mediaDevices?.getUserMedia);
   // Why the recorder could not start, shown instead of a bare "unavailable".
   const micErrorRef = useRef("");
+
+  function toggleConversationMicrophone() {
+    if (speech.transcribing) return;
+    if (speech.listening) {
+      speech.stop();
+      return;
+    }
+    if (!speech.supported) {
+      setConversationMicError("Voice input is not supported in this browser. Please type your response.");
+      return;
+    }
+    setConversationMicError("");
+    const started = speech.start((transcript) => { setConversationAnswer(transcript); if (transcript.trim()) setConversationMicError(""); }, {
+      autoStopOnSilence: true,
+      silenceMs: 4_000,
+      requireSpeech: true,
+      finalFromPreview: true,
+      onPreviewError: (error) => setConversationMicError(`Live transcription failed: ${error instanceof Error ? error.message : "service unavailable"}. It will retry after you pause.`),
+    });
+    if (!started) setConversationMicError(speech.error || "The microphone could not start. Please type your response.");
+  }
+
+  function submitConversationAnswer() {
+    const answer = conversationAnswer.trim();
+    if (!answer || busy || speech.listening || speech.transcribing) return;
+    onAnswer(answer, { timeTakenSec: 0 });
+    setConversationAnswer("");
+  }
+
+  useEffect(() => {
+    if (!conversationalPromptKey) return;
+    let active = true;
+    let listeningStarted = false;
+    const startListening = () => {
+      if (!active || listeningStarted) return;
+      listeningStarted = true;
+      if (!speech.supported) {
+        setConversationMicError("Voice input is not supported in this browser. Please type your response.");
+        return;
+      }
+      setConversationMicError("");
+      const started = speech.start((transcript) => {
+        if (active) {
+          setConversationAnswer(transcript);
+          if (transcript.trim()) setConversationMicError("");
+        }
+      }, {
+        autoStopOnSilence: true,
+        silenceMs: 4_000,
+        requireSpeech: true,
+        finalFromPreview: true,
+        onPreviewError: (error) => setConversationMicError(`Live transcription failed: ${error instanceof Error ? error.message : "service unavailable"}. It will retry after you pause.`),
+      });
+      if (!started) setConversationMicError("The microphone could not start. Please allow microphone access or type your response.");
+    };
+    const prompt = state.step === "awaiting_introduction"
+      ? mockInterviewOpeningPrompt(state.candidateName)
+      : state.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT;
+    if ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window) {
+      void speakBrowserText(prompt, { onEnd: startListening, onError: startListening }, true)
+        .then((started) => { if (!started) startListening(); })
+        .catch(startListening);
+    } else {
+      startListening();
+    }
+    return () => {
+      active = false;
+      speech.stop();
+      stopSpeaking();
+    };
+    // Prompt speech should only restart when the interview enters a prompt stage.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationalPromptKey]);
 
   /** The browser's own recognizer is only a fallback for a browser that
    * cannot record: whenever the recording runs, on every device, the live
@@ -374,7 +465,8 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
       // The difficulty/Start action unlocks speech before this async panel is
       // mounted. Wait for browser voices and fall back to listening if the
       // browser still rejects TTS, so the interview cannot get stuck.
-      void speakBrowserText(state.question ?? "", {
+      const spokenQuestion = [state.conversationTransition, state.question].filter(Boolean).join("\n\n");
+      void speakBrowserText(spokenQuestion, {
         onEnd: startAnswering,
         onError: () => startAnswering(),
       }).then((started) => {
@@ -435,7 +527,9 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
     let finalAnswer = notEnglish ? "" : initialAnswer;
     if (shouldImproveTranscript && recordedAudio?.size && state.sessionToken && state.interviewId && state.questionOrder) {
       try {
-        const result = await transcribeMockInterviewAudio(state.sessionToken, state.interviewId, state.questionOrder, recordedAudio);
+        const result = state.candidateName
+          ? await transcribeMockInterviewAudio(state.sessionToken, state.interviewId, state.questionOrder, recordedAudio, state.candidateName)
+          : await transcribeMockInterviewAudio(state.sessionToken, state.interviewId, state.questionOrder, recordedAudio);
         if (result.transcript?.trim() && !isEnglishText(result.transcript)) {
           notEnglish = true;
           finalAnswer = "";
@@ -653,6 +747,39 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
       {downloadError && <p className="mock-interview-error" role="alert">{downloadError}</p>}
     </section>;
   }
+
+  if (state.step === "awaiting_introduction") return <section className="mock-interview-panel" aria-label="Interview introduction">
+    <div className="mock-interview-header"><div><small>INTERVIEW WARM-UP</small><h3>Tell me about yourself</h3></div></div>
+    <p>{mockInterviewOpeningPrompt(state.candidateName)}</p>
+    <p className="mock-interview-voice-status" aria-live="polite">Your introduction is not scored and does not count toward the question total.</p>
+    <div className={`mock-interview-voice${speech.listening ? " listening" : ""}`}>
+      <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" />{speech.transcribing ? "Transcribing your introduction..." : speech.listening ? "Listening — transcript will appear as you speak" : "You can speak or type your introduction"}</span>
+      <button type="button" className="btn btn-outline" disabled={busy || speech.transcribing} onClick={toggleConversationMicrophone}>{speech.transcribing ? "Transcribing..." : speech.listening ? "Stop microphone" : "Start microphone"}</button>
+    </div>
+    {(conversationMicError || speech.error) && <p className="mock-interview-error" role="alert">{conversationMicError || speech.error}</p>}
+    <label className="mock-interview-answer-label" htmlFor="mock-interview-introduction">Your introduction</label>
+    <textarea id="mock-interview-introduction" value={conversationAnswer} onFocus={() => { if (speech.listening) speech.stop(); }} onChange={(event) => setConversationAnswer(event.target.value)} placeholder="Type your introduction..." disabled={busy} rows={3} />
+    <div className="mock-interview-actions">
+      <button type="button" className="btn btn-primary" disabled={busy || speech.listening || speech.transcribing || !conversationAnswer.trim()} onClick={submitConversationAnswer}>Continue to interview</button>
+      <button type="button" className="btn btn-outline" disabled={busy || speech.transcribing} onClick={() => { speech.cancel(); onAnswer("skip_introduction", { timeTakenSec: 0 }); }}>Skip introduction</button>
+    </div>
+  </section>;
+
+  if (state.step === "awaiting_interview_close") return <section className="mock-interview-panel" aria-label="Interview closing">
+    <div className="mock-interview-header"><div><small>INTERVIEW COMPLETE</small><h3>Before your feedback</h3></div></div>
+    <p>{MOCK_INTERVIEW_CLOSING_PROMPT}</p>
+    <div className={`mock-interview-voice${speech.listening ? " listening" : ""}`}>
+      <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" />{speech.transcribing ? "Transcribing your question..." : speech.listening ? "Listening — transcript will appear as you speak" : "Ask a question by voice or text, or view your feedback"}</span>
+      <button type="button" className="btn btn-outline" disabled={busy || speech.transcribing} onClick={toggleConversationMicrophone}>{speech.transcribing ? "Transcribing..." : speech.listening ? "Stop microphone" : "Start microphone"}</button>
+    </div>
+    {(conversationMicError || speech.error) && <p className="mock-interview-error" role="alert">{conversationMicError || speech.error}</p>}
+    <label className="mock-interview-answer-label" htmlFor="mock-interview-closing-question">Your question (optional)</label>
+    <textarea id="mock-interview-closing-question" value={conversationAnswer} onFocus={() => { if (speech.listening) speech.stop(); }} onChange={(event) => setConversationAnswer(event.target.value)} placeholder="Type a question or doubt..." disabled={busy} rows={3} />
+    <div className="mock-interview-actions">
+      <button type="button" className="btn btn-outline" disabled={busy || speech.listening || speech.transcribing || !conversationAnswer.trim()} onClick={submitConversationAnswer}>Ask question</button>
+      <button type="button" className="btn btn-primary" disabled={busy || !onViewFeedback} onClick={onViewFeedback}>View score and feedback</button>
+    </div>
+  </section>;
 
   if (!isLive) return null;
   const activeAnswer = typedAnswer.trim() || spokenAnswer.trim();
