@@ -12,11 +12,12 @@ import type { MockInterviewFlowState } from '../../src/lib/mockInterviewFlow';
 
 const mockSpeechStart = jest.fn();
 const mockSpeechStop = jest.fn();
+const mockSpeechCancel = jest.fn();
 let mockSpeechSupported = false;
 let mockSpeechListening = false;
 jest.mock('../../src/hooks/useSpeechRecognition', () => ({
   __esModule: true,
-  default: () => ({ supported: mockSpeechSupported, listening: mockSpeechListening, error: '', start: mockSpeechStart, stop: mockSpeechStop }),
+  default: () => ({ supported: mockSpeechSupported, listening: mockSpeechListening, error: '', start: mockSpeechStart, stop: mockSpeechStop, cancel: mockSpeechCancel }),
 }));
 jest.mock('../../src/lib/mockInterviewApi', () => ({
   downloadMockInterviewReport: jest.fn(),
@@ -36,6 +37,7 @@ beforeEach(() => {
   mockSpeechListening = false;
   mockSpeechStart.mockReset();
   mockSpeechStop.mockReset();
+  mockSpeechCancel.mockReset();
   (transcribeMockInterviewAudio as jest.Mock).mockReset();
   (speakNatural as jest.Mock).mockClear();
 });
@@ -65,6 +67,63 @@ test('introduction accepts typed answers and exposes voice input', async () => {
   expect(onAnswer).toHaveBeenCalledWith('I am Asha, a Python developer.', { timeTakenSec: 0 });
 });
 
+test('introduction can be submitted while the microphone is listening', () => {
+  mockSpeechSupported = true;
+  mockSpeechListening = true;
+  mockSpeechStart.mockReturnValue(true);
+  const onAnswer = jest.fn();
+  render(<MockInterviewPanel state={{ step: 'awaiting_introduction', candidateName: 'Asha Rao' }} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+  const onTranscript = mockSpeechStart.mock.calls[0][0] as (text: string, final?: boolean) => void;
+  act(() => { onTranscript('I am Asha, a software developer.', false); });
+  const continueButton = screen.getByRole('button', { name: 'Continue to interview' });
+  expect(continueButton).toBeEnabled();
+  fireEvent.click(continueButton);
+  act(() => { onTranscript('Late microphone transcript', true); });
+  expect(mockSpeechCancel).toHaveBeenCalled();
+  expect(onAnswer).toHaveBeenCalledWith('I am Asha, a software developer.', { timeTakenSec: 0 });
+});
+
+test.each([
+  ['English introduction', 'Hello, my name is Asha. I enjoy solving problems.'],
+  ['English name', 'My name is Kiruthika.'],
+  ['college and university names', 'I studied at Vivekananda College, affiliated with Anna University.'],
+  ['Nehru Memorial College', 'I completed my degree at Nehru Memorial College.'],
+  ['Puthanampatti', 'My college is in Puthanampatti.'],
+  ['Nehru Memorial College in Puthanampatti', 'I studied at Nehru Memorial College, Puthanampatti.'],
+  ['Kongunadu College', "I have done my bachelor's degree in Kongunadu College."],
+  ['other names and places', 'My name is Arun. I studied at St. Joseph\'s College in Tiruchirappalli.'],
+  ['Tamil introduction', 'என் பெயர் கிருத்திகா. நான் கணினி அறிவியல் படித்தேன்.'],
+  ['Tamil-English mixed introduction', 'என் பெயர் Kiruthika. I studied Computer Science at Anna University.'],
+])('introduction preserves the final %s transcript exactly', async (_label, transcript) => {
+  mockSpeechSupported = true;
+  mockSpeechStart.mockReturnValue(true);
+  render(<MockInterviewPanel state={{ step: 'awaiting_introduction', candidateName: 'Kiruthika' }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  const [onTranscript, options] = mockSpeechStart.mock.calls[0] as [
+    (text: string, final?: boolean) => void,
+    { allowNonEnglish?: boolean },
+  ];
+  expect(options.allowNonEnglish).toBe(true);
+  act(() => { onTranscript(transcript, true); });
+  expect(screen.getByLabelText('Your introduction')).toHaveValue(transcript);
+});
+
+test('introduction final transcript is not replaced by stale interim text or later microphone updates after typing', () => {
+  mockSpeechSupported = true;
+  mockSpeechStart.mockReturnValue(true);
+  render(<MockInterviewPanel state={{ step: 'awaiting_introduction', candidateName: 'Asha' }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  const [onTranscript] = mockSpeechStart.mock.calls[0] as [(text: string, final?: boolean) => void];
+  act(() => {
+    onTranscript('Interim introduction', false);
+    onTranscript('Confirmed introduction in தமிழ் and English', true);
+    onTranscript('Stale interim', false);
+  });
+  const input = screen.getByLabelText('Your introduction');
+  expect(input).toHaveValue('Confirmed introduction in தமிழ் and English');
+  fireEvent.change(input, { target: { value: 'Corrected introduction' } });
+  act(() => { onTranscript('Late microphone result', true); });
+  expect(input).toHaveValue('Corrected introduction');
+});
+
 test('closing stage accepts a typed question and shows a feedback action', () => {
   mockSpeechSupported = true;
   mockSpeechStart.mockReturnValue(true);
@@ -77,6 +136,31 @@ test('closing stage accepts a typed question and shows a feedback action', () =>
   expect(onAnswer).toHaveBeenCalledWith('What is a dictionary key?', { timeTakenSec: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'View score and feedback' }));
   expect(onViewFeedback).toHaveBeenCalledTimes(1);
+});
+
+test('closing panel displays the current agent response instead of the default closing prompt', () => {
+  const response = 'A list stores items in order. Would you like to ask another question?';
+  render(<MockInterviewPanel state={{ step: 'awaiting_interview_close', interviewId: 42, conversationSpeech: response }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  expect(screen.getByText(response)).toBeInTheDocument();
+  expect(screen.queryByText(/That was my last question/)).not.toBeInTheDocument();
+});
+
+test('typed closing question submits while the microphone is listening and ignores late transcript', () => {
+  mockSpeechSupported = true;
+  mockSpeechListening = true;
+  mockSpeechStart.mockReturnValue(true);
+  const onAnswer = jest.fn();
+  render(<MockInterviewPanel state={{ step: 'awaiting_interview_close', interviewId: 42 }} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+  const input = screen.getByLabelText('Your question (optional)');
+  const onTranscript = mockSpeechStart.mock.calls[0][0] as (text: string, final?: boolean) => void;
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: 'I have a doubt in lists. Can you explain?' } });
+  expect(screen.getByRole('button', { name: 'Ask question' })).toBeEnabled();
+  act(() => { onTranscript('Unrelated late transcript', true); });
+  expect(input).toHaveValue('I have a doubt in lists. Can you explain?');
+  fireEvent.click(screen.getByRole('button', { name: 'Ask question' }));
+  expect(mockSpeechCancel).toHaveBeenCalled();
+  expect(onAnswer).toHaveBeenCalledWith('I have a doubt in lists. Can you explain?', { timeTakenSec: 0 });
 });
 
 test('live interview shows the question, a 60-second timer, and typed-answer fallback', async () => {
@@ -94,6 +178,13 @@ test('live interview shows the question, a 60-second timer, and typed-answer fal
   fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }));
   await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('A mutable sequence.', { timeTakenSec: 5, timedOut: false }));
   jest.useRealTimers();
+});
+
+test('HR live panel shows its actual question and current transition', () => {
+  render(<MockInterviewPanel state={{ ...live, roundType: 'hr', question: 'Tell me about a time you handled conflict.', conversationTransition: 'Thank you. Here is the next question.' }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  expect(screen.getByText('Tell me about a time you handled conflict.')).toBeInTheDocument();
+  expect(screen.getByText('Thank you. Here is the next question.')).toBeInTheDocument();
+  expect(screen.queryByText('Your interview has started. The question will be read aloud; you can speak or type your answer.')).not.toBeInTheDocument();
 });
 
 test('provisional report shows saved scores, retry action and no PDF download', () => {

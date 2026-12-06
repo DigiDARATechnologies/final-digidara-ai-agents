@@ -198,8 +198,13 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
         }, ...done.messages],
       };
     }
-    const intro = q.resumed_existing ? "Resuming your interview in progress." : "Your interview has started. The question will be read aloud; you can speak or type your answer.";
-    return { state: next, messages: [{ text: intro }, questionMessage(q.question, q.question_order, q.total_questions, next.realQuestionIndex, next.conversationTransition)] };
+    const question = questionMessage(q.question, q.question_order, q.total_questions, next.realQuestionIndex, next.conversationTransition);
+    return {
+      state: next,
+      messages: q.resumed_existing
+        ? [{ text: "Resuming your interview in progress." }, question]
+        : [question],
+    };
   } catch (error) {
     return { state: { ...state, step: "choose_question_count", error: errorText(error) }, messages: [{ text: `I couldn't start the interview: ${errorText(error)}. ${HOW_MANY}`, options: questionCountChoices }] };
   }

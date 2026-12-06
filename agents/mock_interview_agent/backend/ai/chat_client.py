@@ -107,6 +107,13 @@ def build_transcription_prompt(round_type, subject=None, question=None, candidat
     if subject_text.casefold() == "candidate self-introduction":
         parts = ["Transcribe a candidate's spoken self-introduction for a mock interview."]
         parts.append(
+            "Transcribe in the language or languages actually spoken: English, "
+            "Tamil, or Tamil-English mixed speech. Write Tamil words in Tamil "
+            "script and keep spoken English words in Latin script. Preserve "
+            "code-switching; do not translate, transliterate, summarize, or "
+            "rewrite the candidate's words."
+        )
+        parts.append(
             "Listen carefully for proper nouns, including the candidate's name, "
             "village, town, city, district, state, school, college, employer, "
             "project, and internship names. These may be Indian names that are "
@@ -118,6 +125,15 @@ def build_transcription_prompt(round_type, subject=None, question=None, candidat
             "sound-alike word, omit it, or guess a place that was not spoken. "
             "Use the closest faithful spelling when the exact spelling cannot "
             "be determined from audio alone."
+        )
+        parts.append(
+            "Optional recognition vocabulary, not facts about this candidate: "
+            "Nehru Memorial College; Puthanampatti; Kongunadu College. Consider these spellings "
+            "only when the spoken syllables and surrounding context support "
+            "them. Nehru and Nair are different names; do not substitute one "
+            "for the other based on familiarity. Do not force either example "
+            "into the transcript. Kongunadu and Kundaladu are different "
+            "spellings; choose only what the audio supports."
         )
         if candidate_text:
             parts.append(
