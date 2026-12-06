@@ -24,6 +24,9 @@
           "run_problem",
           "submit_problem",
           "tutor",
+          "tutor_chat",
+          "tutor_history",
+          "proctoring_check",
           "usage_summary"
         ]
       },

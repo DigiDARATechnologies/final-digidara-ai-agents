@@ -75,7 +75,7 @@ test('choosing a correct option submits it and shows positive feedback with next
 
   const { state: next, messages } = await handleCodeForgeText(state, 'A');
 
-  expect(mocked.submitMcqAnswer).toHaveBeenCalledWith('session-token', 1, 'A');
+  expect(mocked.submitMcqAnswer).toHaveBeenCalledWith('session-token', 1, 'A', undefined); // no camera session at Beginner
   expect(next.step).toBe('awaiting_problem');
   expect(messages[0].text).toContain('Correct!');
   expect(messages[0].text).toContain('h1 is the top-level heading tag.');
@@ -89,7 +89,7 @@ test('choosing a wrong option reveals the correct answer and its text', async ()
 
   const { messages } = await handleCodeForgeText(state, 'option B');
 
-  expect(mocked.submitMcqAnswer).toHaveBeenCalledWith('session-token', 1, 'B');
+  expect(mocked.submitMcqAnswer).toHaveBeenCalledWith('session-token', 1, 'B', undefined);
   expect(messages[0].text).toContain('Not quite.');
   expect(messages[0].text).toContain('Correct answer: A. <h1>');
 });

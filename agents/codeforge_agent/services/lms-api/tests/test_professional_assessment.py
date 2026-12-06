@@ -21,6 +21,7 @@ class AssessmentRepository(FakeRepository):
         super().__init__()
         self.running = None
         self.recorded = []
+        self.terminated = []
 
     def problem_for_evaluation(self, student_id, problem_id):
         del student_id
@@ -48,6 +49,14 @@ class AssessmentRepository(FakeRepository):
         self.recorded.append((assessment_id, position, score))
         return True
 
+    def terminate_assessment(self, student_id, assessment_id):
+        del student_id
+        self.terminated.append(assessment_id)
+        return True
+
+    def student_id_by_email(self, email):
+        return 7 if email == "student@example.com" else None
+
     def record_assessment_score(self, assessment_id, position, score):
         self.recorded.append((assessment_id, position, score))
 
@@ -62,10 +71,16 @@ class ProfessionalAssessmentTests(unittest.TestCase):
         self.app.extensions["evaluation"] = EvaluationService(self.repo, FakeJudge())
         self.client = self.app.test_client()
 
-    def invoke(self, action, payload, level="professional", difficulty="hard"):
-        return self.client.post("/api/invoke", json={
-            "action": action, "payload": {"sessionToken": "valid-session", **payload},
-            "learner": {"level": level, "difficulty": difficulty}})
+    # What the gateway adds for a learner whose camera-proctored session is
+    # watching assessment 5 (the fake repository's running attempt).
+    WATCHED = {"status": "active", "ref": "assessment:5", "warnings": 0, "max_warnings": 2}
+
+    def invoke(self, action, payload, level="professional", difficulty="hard", proctoring=WATCHED):
+        body = {"action": action, "payload": {"sessionToken": "valid-session", **payload},
+                "learner": {"level": level, "difficulty": difficulty}}
+        if proctoring is not None:
+            body["proctoring"] = proctoring
+        return self.client.post("/api/invoke", json=body, headers={"X-DigiDARA-User-Id": "u1"})
 
     def test_only_a_professional_learner_can_start(self):
         refused = self.invoke("start_assessment", {"technology_slug": "python"}, level="hard")
@@ -106,6 +121,66 @@ class ProfessionalAssessmentTests(unittest.TestCase):
         again = self.invoke("submit_mcq_answer", {"problem_id": 11, "selectedKey": "C"})
         self.assertEqual(again.status_code, 409)
         self.assertEqual(self.repo.recorded, [(5, 3, 0)])
+
+
+
+class ProctoringTests(ProfessionalAssessmentTests):
+    """Hard/Professional practice and every assessment run only while a
+    camera-proctored session watches them (the gateway's signed field)."""
+
+    def test_an_assessment_runs_only_under_its_own_proctored_session(self):
+        self.invoke("start_assessment", {"technology_slug": "python"})
+        unwatched = self.invoke("submit_problem", {"problem_id": 9, "sourceCode": CODE}, proctoring=None)
+        other = self.invoke("submit_problem", {"problem_id": 9, "sourceCode": CODE},
+                            proctoring={**self.WATCHED, "ref": "assessment:4"})
+        practice = self.invoke("submit_problem", {"problem_id": 9, "sourceCode": CODE},
+                               proctoring={**self.WATCHED, "ref": "practice:chat:1"})
+        self.assertEqual({r.json["error"]["code"] for r in (unwatched, other, practice)}, {"proctoring_required"})
+        self.assertEqual(self.repo.recorded, [])
+
+    def test_opening_an_assessment_problem_needs_the_camera_too(self):
+        self.invoke("start_assessment", {"technology_slug": "python"})
+        response = self.invoke("assessment_problem", {"assessment_id": 5, "position": 1}, proctoring=None)
+        self.assertEqual((response.status_code, response.json["error"]["code"]), (403, "proctoring_required"))
+
+    def test_too_many_warnings_end_the_attempt_as_not_passed(self):
+        self.invoke("start_assessment", {"technology_slug": "python"})
+        ended = {**self.WATCHED, "status": "terminated", "warnings": 3}
+        response = self.invoke("submit_problem", {"problem_id": 9, "sourceCode": CODE}, proctoring=ended)
+        self.assertEqual((response.status_code, response.json["error"]["code"]), (403, "proctoring_terminated"))
+        self.assertEqual(self.repo.terminated, [5])
+        self.assertEqual(self.repo.recorded, [])
+
+    def test_the_orchestrator_can_end_the_attempt_without_the_browser(self):
+        ended = {**self.WATCHED, "status": "terminated"}
+        response = self.client.post("/api/invoke", headers={"X-DigiDARA-User-Id": "u1"}, json={
+            "action": "proctoring_check", "payload": {"email": "student@example.com"}, "proctoring": ended})
+        self.assertEqual((response.status_code, response.json), (200, {"checked": True}))
+        self.assertEqual(self.repo.terminated, [5])
+        unverified = self.client.post("/api/invoke", json={
+            "action": "proctoring_check", "payload": {"email": "student@example.com"}, "proctoring": ended})
+        self.assertEqual(unverified.status_code, 401)
+
+    def test_hard_and_professional_practice_need_a_proctored_sitting(self):
+        for level in ("hard", "professional"):
+            blocked = self.invoke("run_problem", {"problem_id": 1, "sourceCode": CODE}, level=level, difficulty="easy",
+                                  proctoring=None)
+            self.assertEqual(blocked.json["error"]["code"], "proctoring_required", level)
+            watched = self.invoke("run_problem", {"problem_id": 1, "sourceCode": CODE}, level=level, difficulty="easy",
+                                  proctoring={**self.WATCHED, "ref": "practice:chat-1:1"})
+            self.assertEqual(watched.status_code, 201, level)
+
+    def test_beginner_and_medium_practice_need_no_camera(self):
+        for level in ("beginner", "medium"):
+            response = self.invoke("run_problem", {"problem_id": 1, "sourceCode": CODE}, level=level, difficulty="easy",
+                                   proctoring=None)
+            self.assertEqual(response.status_code, 201, level)
+
+    def test_proctoring_can_be_switched_off(self):
+        self.app.config["CODING_PROCTORING_ENABLED"] = False
+        self.invoke("start_assessment", {"technology_slug": "python"})
+        response = self.invoke("submit_problem", {"problem_id": 9, "sourceCode": CODE}, proctoring=None)
+        self.assertEqual(response.status_code, 201)
 
 
 if __name__ == "__main__":
