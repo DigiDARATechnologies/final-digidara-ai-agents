@@ -131,7 +131,10 @@ def build_transcription_prompt(round_type, subject=None, question=None, candidat
         if question_text:
             parts.append(f"The candidate is answering: {question_text}")
         if candidate_text:
-            parts.append(f"The candidate's name is {candidate_text}; preserve that exact spelling if spoken.")
+            parts.append(
+                f"The candidate's name is {candidate_text}; use that spelling "
+                "only if the name is spoken."
+            )
         parts.append("Transcribe every spoken word, including the first word; preserve the candidate's wording and intended meaning.")
         parts.append("Listen carefully for Indian personal names and proper nouns; do not replace a name with a phonetically similar common word.")
         return " ".join(parts)
@@ -141,7 +144,10 @@ def build_transcription_prompt(round_type, subject=None, question=None, candidat
     if question_text:
         parts.append(f"The candidate is answering: {question_text}")
     if candidate_text:
-        parts.append(f"The candidate's name is {candidate_text}; preserve that exact spelling if spoken.")
+        parts.append(
+            f"The candidate's name is {candidate_text}; use that spelling "
+            "only if the name is spoken."
+        )
     parts.append("Transcribe every spoken word, including the first word. Use the correct spelling of technical terminology where applicable.")
     parts.append("Listen carefully for Indian personal names and proper nouns; do not replace a name with a phonetically similar common word.")
     parts.append(f"Common technical terminology includes: {GENERAL_TECHNICAL_TRANSCRIPTION_TERMS}.")
