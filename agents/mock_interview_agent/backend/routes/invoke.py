@@ -58,7 +58,7 @@ GENERAL_ROUTES = {
 INTERVIEW_SCOPED_ACTIONS = {
     "submit_answer", "end_interview", "exit_interview",
     "history_detail", "record_focus_event", "download_report", "transcribe_audio",
-    "transcribe_preview",
+    "transcribe_preview", "answer_closing_question",
 }
 
 
@@ -317,6 +317,54 @@ def _dispatch(action: str, payload: dict):
             return pdf
         return jsonify(content_type="application/pdf", filename="interview-report.pdf", data=base64.b64encode(pdf.data).decode("ascii"))
 
+    if action == "transcribe_conversation":
+        audio_type = str(payload.get("audio_type") or "audio/webm").split(";", 1)[0].lower()
+        if audio_type not in ALLOWED_AUDIO_TYPES:
+            return _error("Use a WebM, OGG, M4A, MP3, or WAV recording.", "invalid_audio_type", 400)
+        encoded_audio = payload.get("audio_data")
+        if not isinstance(encoded_audio, str) or not encoded_audio:
+            return _error("audio_data is required", "audio_required", 400)
+        if len(encoded_audio) > ((MAX_AUDIO_UPLOAD_BYTES + 2) // 3) * 4:
+            return _error("The uploaded recording is too large.", "audio_too_large", 413)
+        try:
+            audio_bytes = base64.b64decode(encoded_audio, validate=True)
+        except (binascii.Error, ValueError):
+            return _error("The audio recording is invalid.", "invalid_audio", 400)
+        if not audio_bytes:
+            return _error("The uploaded recording is empty.", "empty_audio", 400)
+        if len(audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
+            return _error("The uploaded recording is too large.", "audio_too_large", 413)
+        try:
+            import groq_client
+            from services.ai_usage import track_ai_usage
+            with track_ai_usage(student_id=student_id, request_type="audio_transcription"):
+                transcript = groq_client.transcribe_audio(
+                    BytesIO(audio_bytes), "conversation-answer" + ALLOWED_AUDIO_TYPES[audio_type],
+                    "technical", subject=str(payload.get("focus") or "")[:150],
+                    content_type=audio_type,
+                    candidate_name=str(payload.get("candidate_name") or "")[:100],
+                )
+        except Exception:
+            logger.exception("Mock interview conversation transcription failed")
+            return _error("Transcription service is temporarily unavailable.", "transcription_unavailable", 502)
+        return jsonify(transcript=transcript)
+
+    if action == "answer_closing_question":
+        question = " ".join(str(payload.get("question") or "").split())
+        if not question:
+            return _error("question is required", "question_required", 400)
+        if len(question) > 1000:
+            return _error("Keep the question under 1000 characters.", "question_too_long", 400)
+        from ai.chat_client import answer_closing_question
+        from services.ai_usage import track_ai_usage
+        with track_ai_usage(
+            student_id=student_id,
+            interview_id=int(payload["interview_id"]),
+            request_type="closing_question",
+        ):
+            answer = answer_closing_question(question, payload.get("focus"))
+        return jsonify(answer=answer)
+
     # transcribe_preview: the answer so far, shown live while the candidate is
     # still speaking on a phone. Same checks; nothing is saved.
     if action in {"transcribe_audio", "transcribe_preview"}:
@@ -343,6 +391,7 @@ def _dispatch(action: str, payload: dict):
             data={
                 "interview_id": str(payload.get("interview_id") or ""),
                 "question_order": str(payload.get("question_order") or ""),
+                "candidate_name": str(payload.get("candidate_name") or "")[:100],
                 "preview": "1" if action == "transcribe_preview" else "0",
                 "audio": (BytesIO(audio_bytes), f"answer{extension}", audio_type),
             },

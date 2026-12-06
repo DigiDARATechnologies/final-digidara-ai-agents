@@ -96,25 +96,54 @@ def _clean_prompt_context(value, max_characters):
     return " ".join(str(value).split())[:max_characters].strip()
 
 
-def build_transcription_prompt(round_type, subject=None, question=None):
+def build_transcription_prompt(round_type, subject=None, question=None, candidate_name=None):
     """Build concise Whisper context without making another model request."""
     subject_text = _clean_prompt_context(subject, 150)
     question_text = _clean_prompt_context(question, 500)
-    if not subject_text and not question_text:
+    candidate_text = _clean_prompt_context(candidate_name, 100)
+    if not subject_text and not question_text and not candidate_text:
         return None
+
+    if subject_text.casefold() == "candidate self-introduction":
+        parts = ["Transcribe a candidate's spoken self-introduction for a mock interview."]
+        parts.append(
+            "Listen carefully for proper nouns, including the candidate's name, "
+            "village, town, city, district, state, school, college, employer, "
+            "project, and internship names. These may be Indian names that are "
+            "less common in general English."
+        )
+        parts.append(
+            "Preserve every spoken word and the proper nouns the audio supports. "
+            "Do not replace an unfamiliar name or place with a familiar "
+            "sound-alike word, omit it, or guess a place that was not spoken. "
+            "Use the closest faithful spelling when the exact spelling cannot "
+            "be determined from audio alone."
+        )
+        if candidate_text:
+            parts.append(
+                f"The candidate's name is {candidate_text}; use that spelling "
+                "only if the name is spoken."
+            )
+        return " ".join(parts)
 
     if round_type == "hr":
         parts = [TRANSCRIPTION_PROMPTS["hr"]]
         if question_text:
             parts.append(f"The candidate is answering: {question_text}")
+        if candidate_text:
+            parts.append(f"The candidate's name is {candidate_text}; preserve that exact spelling if spoken.")
         parts.append("Transcribe every spoken word, including the first word; preserve the candidate's wording and intended meaning.")
+        parts.append("Listen carefully for Indian personal names and proper nouns; do not replace a name with a phonetically similar common word.")
         return " ".join(parts)
 
     topic = subject_text or "a technical topic"
     parts = [f"Technical interview about {topic}."]
     if question_text:
         parts.append(f"The candidate is answering: {question_text}")
+    if candidate_text:
+        parts.append(f"The candidate's name is {candidate_text}; preserve that exact spelling if spoken.")
     parts.append("Transcribe every spoken word, including the first word. Use the correct spelling of technical terminology where applicable.")
+    parts.append("Listen carefully for Indian personal names and proper nouns; do not replace a name with a phonetically similar common word.")
     parts.append(f"Common technical terminology includes: {GENERAL_TECHNICAL_TRANSCRIPTION_TERMS}.")
     terms = TECHNICAL_TRANSCRIPTION_TERMS.get(subject_text.casefold())
     if terms:
@@ -129,6 +158,7 @@ def transcribe_audio(
     subject=None,
     question=None,
     content_type=None,
+    candidate_name=None,
 ):
     """Transcribe a recorded candidate answer using OpenAI."""
     resolved_content_type = (
@@ -144,7 +174,7 @@ def transcribe_audio(
         "response_format": "json",
         "temperature": 0,
     }
-    prompt = build_transcription_prompt(round_type, subject, question)
+    prompt = build_transcription_prompt(round_type, subject, question, candidate_name)
     if prompt:
         request_options["prompt"] = prompt
     transcription, response_time_ms = measure_request(
@@ -169,6 +199,7 @@ def chat(
     request_kind="chat",
     provider="openai",
     reasoning_effort=None,
+    max_output_tokens=None,
 ):
     model_name = (model_override or MODEL).strip()
     request_options = {
@@ -181,8 +212,12 @@ def chat(
     # omitting the unsupported field lets GPT-5 Mini use its required default.
     if not model_name.casefold().startswith("gpt-5"):
         request_options["temperature"] = temperature
+        if max_output_tokens is not None:
+            request_options["max_tokens"] = max_output_tokens
     elif reasoning_effort:
         request_options["reasoning_effort"] = reasoning_effort
+    if model_name.casefold().startswith("gpt-5") and max_output_tokens is not None:
+        request_options["max_completion_tokens"] = max_output_tokens
 
     request_client = _get_client()
     if timeout is not None or max_retries is not None:
@@ -214,6 +249,33 @@ def chat(
             },
         )
     return response.choices[0].message.content
+
+
+def answer_closing_question(question, focus=None):
+    """Answer one learner-initiated question at the end of a practice interview."""
+    question = " ".join(str(question or "").split())[:1000]
+    focus = " ".join(str(focus or "").split())[:150]
+    if not question:
+        raise ValueError("Enter a question first.")
+    context = f"Interview focus: {focus}." if focus else ""
+    raw = chat(
+        [
+            {"role": "system", "content": (
+                "You are a helpful mock interview coach. Answer the learner's own closing question directly, "
+                "accurately, and in plain language. Keep the answer under 80 words. Do not ask a follow-up "
+                "question, grade their interview, or invent personal facts. If the question is unrelated or "
+                "unclear, say briefly what you can help explain."
+            )},
+            {"role": "user", "content": f"{context}\nLearner question: {question}".strip()},
+        ],
+        temperature=0.2,
+        request_kind="closing_question",
+        max_output_tokens=140,
+    )
+    answer = " ".join(str(raw or "").split())[:700]
+    if not answer:
+        raise RuntimeError("The coach could not prepare an answer.")
+    return answer
 
 
 def _record_usage_safely(response, *, model_name, response_time_ms, request_kind):

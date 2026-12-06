@@ -167,6 +167,7 @@ class AudioPersistenceContracts(unittest.TestCase):
                 subject="Python",
                 question="What is a tuple in Python?",
                 content_type="audio/webm",
+                candidate_name="",
             )
 
     def test_a_live_preview_transcribes_without_saving_anything(self):
