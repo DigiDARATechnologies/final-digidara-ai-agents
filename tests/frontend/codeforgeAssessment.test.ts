@@ -1,12 +1,22 @@
 jest.mock('../../src/lib/codeforgeApi', () => ({
   ASSESSMENT_KIND_LABELS: { hard: 'Hard problem', expert: 'Expert problem', real_world: 'Real-world task' },
   getAssessmentProblem: jest.fn(), finishAssessment: jest.fn(), submitProblem: jest.fn(), runProblem: jest.fn(),
-  askTutor: jest.fn(), ensureSession: jest.fn(), listCourses: jest.fn(), listTechnologies: jest.fn(), listLevelProblems: jest.fn(),
+  tutorChat: jest.fn(), ensureSession: jest.fn(), listCourses: jest.fn(), listTechnologies: jest.fn(), listLevelProblems: jest.fn(),
   getProblem: jest.fn(), submitMcqAnswer: jest.fn(),
 }));
 
 import * as api from '../../src/lib/codeforgeApi';
-import { enterAssessment, handleCodeForgeText, submitCodeForgeCode, type CodeForgeFlowState } from '../../src/lib/codeforgeFlow';
+import {
+  CODEFORGE_PROCTOR_END_ACTION, codeforgeProctorRef, enterAssessment, handleCodeForgeText, keepLiveProctoring,
+  startProctoredAssessment, submitCodeForgeCode, type CodeForgeFlowState,
+} from '../../src/lib/codeforgeFlow';
+
+/** Starts the assessment and turns the camera on (proctoring session ps-1). */
+async function startWatched(...args: Parameters<typeof enterAssessment>) {
+  const waiting = await enterAssessment(...args);
+  const opened = await startProctoredAssessment(waiting.state, 'ps-1');
+  return { state: opened.state, messages: [...waiting.messages, ...opened.messages] };
+}
 
 const items = [
   { position: 1, kind: 'hard' as const, best_score: 0, attempts: 0, problem_id: 11, name: 'Matrix Path', slug: 'matrix-path', difficulty: 'Hard' },
@@ -28,8 +38,54 @@ beforeEach(() => {
   jest.mocked(api.getAssessmentProblem).mockImplementation(async (_s, _id, position) => ({ problem: problem(position) }) as never);
 });
 
-test('an assessment opens its first problem, switches problems, keeps the best score and has no tutor', async () => {
-  const started = await enterAssessment(base, assessment, { slug: 'python', name: 'Python' });
+test('an assessment waits for the camera before its first problem opens', async () => {
+  jest.mocked(api.getAssessmentProblem).mockClear();
+  const waiting = await enterAssessment(base, assessment, { slug: 'python', name: 'Python' });
+  expect(waiting.state.awaitingCamera).toBe(true);
+  expect(waiting.state.problemId).toBeUndefined();
+  expect(waiting.messages[0].text).toContain('This assessment is proctored');
+  expect(api.getAssessmentProblem).not.toHaveBeenCalled();
+  expect(codeforgeProctorRef('chat-1', waiting.state)).toBe('assessment:5');
+
+  const early = await handleCodeForgeText(waiting.state, 'assessment_problem_2');
+  expect(early.messages[0].text).toContain('Turn on proctoring');
+
+  const opened = await startProctoredAssessment(waiting.state, 'ps-1');
+  expect(api.getAssessmentProblem).toHaveBeenCalledWith('s', 5, 1, 'ps-1');
+  expect(opened.state).toMatchObject({ step: 'awaiting_code', problemId: 11, proctorSessionId: 'ps-1', awaitingCamera: false });
+});
+
+test('an assessment ended by proctoring closes as not passed', async () => {
+  const started = await startWatched(base, assessment, { slug: 'python', name: 'Python' });
+  jest.mocked(api.finishAssessment).mockResolvedValue({ assessment: { ...assessment, status: 'terminated', score: 80, passed: false } } as never);
+  const ended = await handleCodeForgeText(started.state, CODEFORGE_PROCTOR_END_ACTION);
+  expect(api.finishAssessment).toHaveBeenCalledWith('s', 5, 'ps-1');
+  expect(ended.state.assessment).toBeUndefined();
+  expect(ended.state.proctorSessionId).toBeUndefined();
+  expect(ended.messages[0].text).toContain('ended by proctoring');
+  expect(ended.messages[0].text).not.toContain('Passed');
+});
+
+test('a camera refusal keeps the attempt running instead of ending it', async () => {
+  const started = await startWatched(base, assessment, { slug: 'python', name: 'Python' });
+  jest.mocked(api.finishAssessment).mockClear();
+  jest.mocked(api.getAssessmentProblem).mockRejectedValueOnce(new Error('This is a proctored test: turn on your camera to start.'));
+  const refused = await handleCodeForgeText(started.state, 'assessment_problem_2');
+  expect(refused.state.assessment?.id).toBe(5);
+  expect(refused.messages[0].text).toContain('turn on your camera');
+  expect(api.finishAssessment).not.toHaveBeenCalled();
+});
+
+test('a camera session id that arrives during a turn is kept', () => {
+  const before: CodeForgeFlowState = { ...base, problemId: 1, proctorSitting: 1 };
+  const latest = { ...before, proctorSessionId: 'ps-9' };
+  expect(keepLiveProctoring(latest, before, { ...before, step: 'awaiting_code' }).proctorSessionId).toBe('ps-9');
+  // A new sitting is a new test: the old session does not carry over.
+  expect(keepLiveProctoring(latest, before, { ...before, proctorSitting: 2 }).proctorSessionId).toBeUndefined();
+});
+
+test('an assessment switches problems, keeps the best score and has no tutor', async () => {
+  const started = await startWatched(base, assessment, { slug: 'python', name: 'Python' });
   expect(started.messages[0].text).toContain('Professional assessment · Python: 3 problems');
   expect(started.state.step).toBe('awaiting_code');
   expect(started.state.problemId).toBe(11);
@@ -37,7 +93,9 @@ test('an assessment opens its first problem, switches problems, keeps the best s
 
   const tutor = await handleCodeForgeText(started.state, 'explain_error');
   expect(tutor.messages[0].text).toContain('The AI tutor is off');
-  expect(api.askTutor).not.toHaveBeenCalled();
+  const hint = await handleCodeForgeText(started.state, 'tutor_hint');
+  expect(hint.messages[0].text).toContain('The AI tutor is off');
+  expect(api.tutorChat).not.toHaveBeenCalled();
 
   jest.mocked(api.submitProblem).mockResolvedValue({ submissionId: 1, mode: 'submit', status: 'Wrong Answer', score: 60, passedTests: 3, totalTests: 5, tests: [] });
   const submitted = await submitCodeForgeCode(started.state, 'print(1)');
@@ -50,7 +108,7 @@ test('an assessment opens its first problem, switches problems, keeps the best s
 });
 
 test('finishing shows the result and leaves the assessment', async () => {
-  const started = await enterAssessment(base, assessment, { slug: 'python', name: 'Python' });
+  const started = await startWatched(base, assessment, { slug: 'python', name: 'Python' });
   jest.mocked(api.finishAssessment).mockResolvedValue({ assessment: { ...assessment, status: 'submitted', score: 73.3, passed: true,
     items: items.map((i, n) => ({ ...i, best_score: [100, 60, 60][n] })) } } as never);
   const done = await handleCodeForgeText(started.state, 'finish_assessment');
@@ -65,7 +123,7 @@ test('HTML assessments are multiple-choice: each question is answered once', asy
     ...problem(position), question_type: 'mcq', language: 'html', description: `Question ${position}?`,
     options: { A: 'One', B: 'Two', C: 'Three', D: 'Four' },
   } }) as never);
-  const started = await enterAssessment(base, { ...assessment, technology: 'HTML', items: mcqItems }, { slug: 'html', name: 'HTML' });
+  const started = await startWatched(base, { ...assessment, technology: 'HTML', items: mcqItems }, { slug: 'html', name: 'HTML' });
   expect(started.messages[0].text).toContain('HTML: 2 questions');
   expect(started.state.step).toBe('awaiting_mcq_answer');
   expect(started.messages[1].text).toContain('Question 1 of 2 · Hard question');
@@ -73,7 +131,7 @@ test('HTML assessments are multiple-choice: each question is answered once', asy
 
   jest.mocked(api.submitMcqAnswer).mockResolvedValue({ status: 'Wrong Answer', score: 0, isCorrect: false, correctKey: 'C', explanation: 'Because.' } as never);
   const answered = await handleCodeForgeText(started.state, 'B');
-  expect(api.submitMcqAnswer).toHaveBeenCalledWith('s', 11, 'B');
+  expect(api.submitMcqAnswer).toHaveBeenCalledWith('s', 11, 'B', 'ps-1');
   expect(answered.messages[0].text).toContain('The answer was C.');
   expect(answered.state.assessment?.items[0].attempts).toBe(1);
 

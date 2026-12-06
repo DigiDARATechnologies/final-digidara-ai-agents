@@ -26,6 +26,11 @@ import {
   enterAssessment,
   runCodeForgeCode,
   submitCodeForgeCode,
+  startProctoredAssessment,
+  codeforgeProctorRef,
+  codeforgeGuardActive,
+  keepLiveProctoring,
+  CODEFORGE_PROCTOR_END_ACTION,
   type CodeForgeFlowState,
 } from "./lib/codeforgeFlow";
 import { handleAptitudeText, createInitialAptitudeState, openAptitudeChat, type AptitudeFlowState } from "./lib/aptitudeFlow";
@@ -102,7 +107,7 @@ import ProctorGate from "./components/ProctorGate";
 import AssessmentGate from "./components/AssessmentGate";
 import { markFreshSession, mockInterviewProctored, setAssessmentLaunch, vivaProctored, type AssessmentStart } from "./lib/proctoring";
 import KnowledgeTestView from "./components/KnowledgeTestView";
-import type { ProctoredAgent } from "./lib/proctorApi";
+import type { ProctoredAgent, ProctorState } from "./lib/proctorApi";
 import AgentDetailsModal from "./components/AgentDetailsModal";
 import { checkCapstoneHealth, fetchRegradeOffers, type RegradeOffer } from "./lib/capstoneApi";
 import { checkCodeForgeHealth } from "./lib/codeforgeApi";
@@ -132,7 +137,10 @@ const isGoogleOAuthCallback = () => window.location.pathname === GOOGLE_OAUTH_CA
  * sentence in silence, so they scored for words they did not speak. */
 const PRONUNCIATION_HINT = "A learner is practising English pronunciation.";
 
-interface ProctorWrap { key: string; agentName: ProctoredAgent; refId: string; sessionId?: string; label: string; onTerminate: () => void }
+interface ProctorWrap {
+  key: string; agentName: ProctoredAgent; refId: string; sessionId?: string; label: string; onTerminate: () => void;
+  onSession?: (state: ProctorState) => void;
+}
 
 function loadUser(): User | null {
   const saved = JSON.parse(localStorage.getItem("digidara_user") || "null") as User | null;
@@ -241,6 +249,11 @@ export default function App() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [capstoneStates, setCapstoneStates] = useState<Record<string, CapstoneFlowState>>({});
   const [codeforgeStates, setCodeforgeStates] = useState<Record<string, CodeForgeFlowState>>({});
+  // The latest Coding Practice states, for the proctoring screen's callbacks.
+  const codeforgeStatesRef = useRef(codeforgeStates);
+  codeforgeStatesRef.current = codeforgeStates;
+  // Assessments whose first problem is being opened now that the camera is on.
+  const assessmentsOpening = useRef(new Set<number>());
   const [aptitudeStates, setAptitudeStates] = useState<Record<string, AptitudeFlowState>>({});
   const [communicationStates, setCommunicationStates] = useState<Record<string, CommunicationFlowState>>({});
   const [resumeBuilderStates, setResumeBuilderStates] = useState<Record<string, ResumeBuilderFlowState>>({});
@@ -1429,6 +1442,60 @@ export default function App() {
     if (link) setSharedLink(link);
   }, [user]);
 
+  const activeCodeforgeState = currentChatId ? codeforgeStates[currentChatId] : undefined;
+  const activeCodeforgeProctorRef = currentChatId ? codeforgeProctorRef(currentChatId, activeCodeforgeState) : null;
+  // A proctored Coding test (re)opens: a session id kept from before (another
+  // sitting, or before a reload) no longer counts until the camera is on again.
+  useEffect(() => {
+    if (!activeCodeforgeProctorRef || !currentChatId) return;
+    const chatId = currentChatId;
+    setCodeforgeStates((prev) => (prev[chatId]?.proctorSessionId
+      ? { ...prev, [chatId]: { ...prev[chatId], proctorSessionId: undefined } }
+      : prev));
+  }, [activeCodeforgeProctorRef, currentChatId]);
+
+  // Beginner/Medium Coding Practice: no camera, but copy, paste and the
+  // right-click menu are off while a problem is open, and leaving the tab
+  // gets a warning (warnings only: nothing restarts at these levels).
+  const codeforgeBrowserGuard = view === "chat" && !newChatPending && codeforgeGuardActive(activeCodeforgeState);
+  useEffect(() => {
+    if (!codeforgeBrowserGuard) return;
+    let away = false;
+    let warnings = 0;
+    const block = (what: string) => (event: Event) => {
+      event.preventDefault();
+      showToast(`${what} is turned off while you solve a problem. Write the code yourself.`);
+    };
+    const onCopy = block("Copy");
+    const onCut = block("Cut");
+    const onPaste = block("Paste");
+    const onMenu = block("The right-click menu");
+    const back = () => {
+      if (!away) return;
+      away = false;
+      warnings += 1;
+      showToast(`Warning ${warnings}: stay on this tab while you solve the problem.`);
+    };
+    const onVisibility = () => { if (document.hidden) away = true; else back(); };
+    const onBlur = () => { away = true; };
+    document.addEventListener("copy", onCopy, true);
+    document.addEventListener("cut", onCut, true);
+    document.addEventListener("paste", onPaste, true);
+    document.addEventListener("contextmenu", onMenu, true);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", back);
+    return () => {
+      document.removeEventListener("copy", onCopy, true);
+      document.removeEventListener("cut", onCut, true);
+      document.removeEventListener("paste", onPaste, true);
+      document.removeEventListener("contextmenu", onMenu, true);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", back);
+    };
+  }, [codeforgeBrowserGuard, showToast]);
+
   /** Opens a project's second chance in its chat, or a new chat if it has none any more. */
   function openRegrade(threadId: string) {
     const offer = regradeOffers.find((item) => item.thread_id === threadId);
@@ -1656,7 +1723,7 @@ export default function App() {
         return;
       }
       handleCodeForgeText(flowState, text).then(({ state: nextState, messages, openProblemSet }) => {
-        setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
+        setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
         appendAgentMessages(chatId, messages);
         setTyping(false);
         if (openProblemSet) {
@@ -1915,7 +1982,7 @@ export default function App() {
     if (!flowState) return;
     setCodeBusy(true);
     runCodeForgeCode(flowState, code).then(({ state: nextState, messages }) => {
-      setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
+      setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
       appendAgentMessages(chatId, messages);
       setCodeBusy(false);
     });
@@ -1928,7 +1995,7 @@ export default function App() {
     if (!flowState) return;
     setCodeBusy(true);
     submitCodeForgeCode(flowState, code).then(({ state: nextState, messages }) => {
-      setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
+      setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
       appendAgentMessages(chatId, messages);
       setCodeBusy(false);
     });
@@ -1943,7 +2010,7 @@ export default function App() {
     setProblemSetOpen(false);
     setTyping(true);
     openCodeForgeProblem(flowState, target).then(({ state: nextState, messages }) => {
-      setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
+      setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
       appendAgentMessages(chatId, messages);
       setTyping(false);
     });
@@ -1958,8 +2025,32 @@ export default function App() {
     setProblemSetOpen(false);
     setTyping(true);
     enterAssessment(flowState, ...args).then(({ state: nextState, messages }) => {
+      setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
+      appendAgentMessages(chatId, messages);
+      setTyping(false);
+    });
+  }
+
+  /** The proctoring screen of a Coding Practice test reports its session:
+   * keep its id for every run, and open an assessment's first problem once
+   * the camera is on. */
+  function handleCodeforgeProctorSession(chatId: string, session: ProctorState) {
+    if (session.status !== "active") return;
+    setCodeforgeStates((prev) => {
+      const state = prev[chatId];
+      return !state || state.proctorSessionId === session.id ? prev : { ...prev, [chatId]: { ...state, proctorSessionId: session.id } };
+    });
+    const state = codeforgeStatesRef.current[chatId];
+    const assessment = state?.assessment;
+    if (!state || !assessment || !state.awaitingCamera || session.ref !== `assessment:${assessment.id}`
+      || assessmentsOpening.current.has(assessment.id)) return;
+    assessmentsOpening.current.add(assessment.id);
+    setTyping(true);
+    startProctoredAssessment(state, session.id).then(({ state: nextState, messages }) => {
       setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
       appendAgentMessages(chatId, messages);
+    }).finally(() => {
+      assessmentsOpening.current.delete(assessment.id);
       setTyping(false);
     });
   }
@@ -2180,6 +2271,8 @@ export default function App() {
   const capstoneVivaLive = isCapstoneChat && capstoneState?.step === "awaiting_viva_answer"
     && !capstoneState.vivaRetryPending && !!capstoneState.vivaQuestionText;
   const codeforgeState = currentChat ? codeforgeStates[currentChat.id] : undefined;
+  // Every assessment and Hard/Professional practice run under the camera.
+  const codeforgeProctorRefId = isCodeForgeChat && currentChat ? codeforgeProctorRef(currentChat.id, codeforgeState) : null;
   const aptitudeState = currentChat ? aptitudeStates[currentChat.id] : undefined;
   const communicationState = currentChat ? communicationStates[currentChat.id] : undefined;
   const resumeBuilderState = currentChat ? resumeBuilderStates[currentChat.id] : undefined;
@@ -2207,7 +2300,17 @@ export default function App() {
         label: "Capstone viva",
         onTerminate: () => sendMessage(VIVA_PROCTOR_END_ACTION, undefined, false, "Viva ended by proctoring"),
       }
-      : null;
+      : currentChat && codeforgeProctorRefId
+        ? {
+          // A new sitting (after 3 warnings) or another assessment is a new test: a new key.
+          key: `proctor:${currentChat.id}:${codeforgeProctorRefId}`,
+          agentName: "codeforge_agent",
+          refId: codeforgeProctorRefId,
+          label: codeforgeState?.assessment ? `Professional assessment · ${codeforgeState.assessment.technology}` : "Hard / Professional coding test",
+          onTerminate: () => sendMessage(CODEFORGE_PROCTOR_END_ACTION, undefined, false, "Test ended by proctoring"),
+          onSession: (session) => handleCodeforgeProctorSession(currentChat.id, session),
+        }
+        : null;
   const livePanel: ReactNode = currentChat && liveInterview && mockInterviewState
     ? <MockInterviewPanel key={`${currentChat.id}:${mockInterviewState.interviewId}:${mockInterviewState.questionOrder}:${mockInterviewState.step}`} state={mockInterviewState} busy={typing} onAnswer={(answer, timing) => sendMessage(answer || "Time expired without an answer", undefined, false, answer === "skip_introduction" ? "Skip introduction" : undefined, { answer, timing })} onViewFeedback={() => sendMessage("show_feedback", undefined, false, "View score and feedback")} onExit={(reason) => reason === "inactive" ? sendMessage("exit_interview_inactive", undefined, false, "No answer - interview ended") : sendMessage("exit_interview", undefined, false, "Exit interview")} onRetryReport={() => sendMessage("retry_report", undefined, false, "Retry full report")} onPracticeWeakTopics={handlePracticeWeakTopics} />
     : currentChat && capstoneVivaLive && capstoneState
@@ -2569,7 +2672,9 @@ export default function App() {
                   ? liveProctoredPanel
                   : capstoneVivaLive && capstoneState
                     ? liveProctoredPanel
-                    : undefined}
+                    : isCodeForgeChat && codeforgeProctorRefId
+                      ? liveProctoredPanel
+                      : undefined}
                 connectorQuickActions={connectorQuickActions}
                 onConnectorQuickAction={sendMessage}
                 dailyChallengeStatus={isCommunicationChat ? dailyChallengeStatus : undefined}

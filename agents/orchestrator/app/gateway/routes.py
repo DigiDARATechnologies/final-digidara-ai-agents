@@ -105,6 +105,11 @@ FREE_ACTIONS = {
     "transcribe_preview",
     # Phase 2 readiness: a read of the learner's own progress, no LLM call.
     "get_student_summary",
+    # Coding Practice: reopening the AI tutor's conversation is a read; the
+    # tutor's replies (tutor_chat) stay billable at their real token cost.
+    "tutor_history",
+    # Coding Practice: the orchestrator telling the agent a proctored session ended.
+    "proctoring_check",
     # The same live preview for the Communication Coach's spoken answers.
     "speaking_transcribe_preview",
     "mixed_test_config", "save_mixed_test_config", "daily_usage",
@@ -123,7 +128,9 @@ FREE_ACTIONS = {
 # payload would otherwise give any signed-in user another learner's session
 # just for their email (AI Certification's and Resume Builder's
 # `ensure_profile`, Communication Coach's `bridge_identity`).
-IDENTITY_ACTIONS = frozenset({"ensure_session", "ensure_profile", "bridge_identity", "get_student_summary", "regrade_offers"})
+IDENTITY_ACTIONS = frozenset({"ensure_session", "ensure_profile", "bridge_identity", "get_student_summary", "regrade_offers",
+                              # Coding Practice looks the learner up by this email.
+                              "proctoring_check"})
 
 
 def _resolve_agent(agent_name: str):
@@ -148,6 +155,10 @@ def _add_learner_context(agent_name: str, envelope: dict, user_id: str, organiza
     field is ignored by any agent that does not use it yet; it is part of the
     signed body. For actions that take a difficulty, the level also fills in
     `payload.difficulty` when the browser did not choose one."""
+    # Never the browser's own `learner`: agents trust this field (Coding's
+    # level locks, the AI tutor's level-based help), so when the lookup below
+    # fails the agent must get no learner context rather than a forged one.
+    envelope.pop("learner", None)
     try:
         context = learner_service.learner_context(user_id, agent_name)
     except Exception:
@@ -164,6 +175,26 @@ def _add_learner_context(agent_name: str, envelope: dict, user_id: str, organiza
         and not payload.get("difficulty")
     ):
         payload["difficulty"] = context["difficulty"]
+
+
+def _add_proctoring_context(agent_name: str, envelope: dict, user_id: str) -> None:
+    """Coding Practice runs Hard/Professional practice and assessments only
+    inside an active camera-proctored session. The browser names its session
+    (payload.proctor_session_id); the agent gets that session's real status,
+    and only when it is the caller's own -- never a `proctoring` field the
+    browser wrote itself."""
+    envelope.pop("proctoring", None)
+    if agent_name != proctoring_service.CODEFORGE_AGENT:
+        return
+    payload = envelope.get("payload")
+    session_id = payload.get("proctor_session_id") if isinstance(payload, dict) else None
+    try:
+        state = proctoring_service.envelope_state(user_id, agent_name, session_id)
+    except Exception:
+        logger.warning("proctoring context unavailable for agent=%s", agent_name, exc_info=True)
+        return
+    if state is not None:
+        envelope["proctoring"] = state
 
 
 @router.post("/agents/{agent_name}/invoke")
@@ -318,6 +349,7 @@ def _prepare(agent_name: str, body: bytes, envelope, user, content_type: str | N
         except Exception:
             logger.warning("assessment settings not applied: agent=%s action=%s", agent_name, action_name, exc_info=True)
         _add_learner_context(agent_name, envelope, user_id, user_org.id if user_org else None)
+        _add_proctoring_context(agent_name, envelope, user_id)
         body = json.dumps(envelope).encode("utf-8")
     return user_id, action_name, payer_id, charge_org_id, is_free_action, is_billable, is_multipart, headers, body
 

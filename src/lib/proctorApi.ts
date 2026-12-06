@@ -20,7 +20,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
-export type ProctoredAgent = "mock_interview_agent" | "capstone_project_agent" | "knowledge_test_agent";
+export type ProctoredAgent = "mock_interview_agent" | "capstone_project_agent" | "knowledge_test_agent" | "codeforge_agent";
 
 export interface ProctorSettings {
   tab: boolean;

@@ -24,6 +24,10 @@ class Config:
     MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD", "")
     LMS_API_SHARED_SECRET = os.getenv("LMS_API_SHARED_SECRET", "")
     CODING_PRACTICE_ENABLED = os.getenv("CODING_PRACTICE_ENABLED", "false").lower() == "true"
+    # Hard/Professional practice and every Professional assessment run only
+    # inside an active camera-proctored session (the gateway's signed
+    # `proctoring` field). "false" switches the requirement off (rollback).
+    CODING_PROCTORING_ENABLED = os.getenv("CODING_PROCTORING_ENABLED", "true").lower() != "false"
     SIGNATURE_MAX_AGE_SECONDS = int(os.getenv("SIGNATURE_MAX_AGE_SECONDS", "300"))
     SESSION_DAYS = int(os.getenv("SESSION_DAYS", "7"))
     JUDGE0_URL = os.getenv("JUDGE0_URL", "http://127.0.0.1:2358")

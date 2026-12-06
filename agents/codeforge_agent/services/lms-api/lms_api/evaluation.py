@@ -51,9 +51,13 @@ class EvaluationService:
                 "input": None if hidden else case["stdin_text"],
                 "expectedOutput": None if hidden else case["expected_output"],
                 "actualOutput": None if hidden else result["stdout"],
-                "stderr": result["stderr"],
+                # A program can print its hidden input to stderr, or encode it
+                # in an exit status ("Exited with error status 65"), so a
+                # hidden test shows its status only. Compiler output comes
+                # before any input is read, so it stays.
+                "stderr": None if hidden else result["stderr"],
                 "compileOutput": result["compileOutput"],
-                "message": result["message"],
+                "message": None if hidden else result["message"],
                 "time": result["time"],
                 "memory": result["memory"],
             })
