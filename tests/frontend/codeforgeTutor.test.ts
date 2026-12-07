@@ -13,8 +13,8 @@ jest.mock('../../src/lib/learnerApi', () => ({
 
 import * as api from '../../src/lib/codeforgeApi';
 import {
-  CODEFORGE_PROCTOR_END_ACTION, codeforgeGuardActive, codeforgeProctorRef, handleCodeForgeText, runCodeForgeCode,
-  type CodeForgeFlowState,
+  CODEFORGE_PROCTOR_END_ACTION, CODEFORGE_TAB_LIMIT_ACTION, codeforgeGuardActive, codeforgeProctorRef, codeforgeTabWarningsAllowed,
+  countTabSwitch, handleCodeForgeText, runCodeForgeCode, tabWarningText, type CodeForgeFlowState,
 } from '../../src/lib/codeforgeFlow';
 import { setLearnerContext } from '../../src/lib/learnerContext';
 
@@ -151,4 +151,70 @@ test('3 warnings end a Hard practice test: a new sitting starts on a different p
   expect(state.problemSlug).toBe('second');
   expect(codeforgeProctorRef('chat-1', state)).toBe('practice:chat-1:2');
   expect(messages[1].text).toContain('This is a proctored test');
+});
+
+/** Leaves the tab `times` times on the open problem, as the app's guard counts it. */
+function leaveTab(state: CodeForgeFlowState, times: number) {
+  let current = state;
+  let last = countTabSwitch(current);
+  for (let n = 0; n < times; n += 1) {
+    last = countTabSwitch(current);
+    current = last.state;
+  }
+  return last;
+}
+
+test('Beginner gets 5 tab-switch warnings: the 6th switch closes the problem', () => {
+  at('beginner');
+  expect(codeforgeTabWarningsAllowed()).toBe(5);
+  const fifth = leaveTab(solving, 5);
+  expect(fifth).toMatchObject({ count: 5, allowed: 5, overLimit: false });
+  expect(tabWarningText(5, 5)).toContain('Warning 5 of 5');
+  expect(tabWarningText(5, 5)).toContain('Leave once more and this problem closes.');
+  expect(tabWarningText(4, 5)).not.toContain('Leave once more');
+  expect(countTabSwitch(fifth.state).overLimit).toBe(true);
+});
+
+test('Medium gets 3 tab-switch warnings: the 4th switch closes the problem', () => {
+  at('medium');
+  expect(codeforgeTabWarningsAllowed()).toBe(3);
+  expect(leaveTab(solving, 3).overLimit).toBe(false);
+  expect(leaveTab(solving, 4)).toMatchObject({ count: 4, overLimit: true });
+});
+
+test('Hard and Professional have no tab count: the camera proctoring handles them', () => {
+  at('hard');
+  expect(codeforgeTabWarningsAllowed()).toBeNull();
+  at('professional');
+  expect(codeforgeTabWarningsAllowed()).toBeNull();
+});
+
+test('the count belongs to the open problem: another problem starts again from 0', () => {
+  at('medium');
+  const onFirst = leaveTab(solving, 3).state;
+  expect(countTabSwitch({ ...onFirst, problemId: 8 }).count).toBe(1);
+});
+
+test('going over the limit closes the problem and offers to start it again', async () => {
+  at('beginner');
+  const counted = leaveTab({ ...solving, problemName: 'First' }, 6).state;
+  const { state, messages } = await handleCodeForgeText(counted, CODEFORGE_TAB_LIMIT_ACTION);
+  expect(state.step).toBe('awaiting_problem');
+  expect(state.tabWarnings).toBeUndefined();
+  expect(codeforgeGuardActive(state)).toBe(false);
+  expect(messages[0].text).toContain('You left the tab 6 times');
+  expect(messages[0].options?.[0]).toEqual({ label: 'Start First again', value: 'first' });
+  expect(messages[0].options?.filter((o) => o.value === 'first')).toHaveLength(1);
+
+  mocked.getProblem.mockResolvedValue({ problem: { ...summary('first'), id: 7, input_format: 'n', output_format: 'x', constraints: '', examples: [], starter_code: '' } } as never);
+  const again = await handleCodeForgeText(state, 'first');
+  expect(again.state.step).toBe('awaiting_code');
+  expect(again.messages[0].text).toContain('after 5 warnings, leaving once more closes the problem');
+});
+
+test('a late limit signal after the problem closed does nothing', async () => {
+  const closed = { ...solving, step: 'awaiting_problem' as const };
+  const { state, messages } = await handleCodeForgeText(closed, CODEFORGE_TAB_LIMIT_ACTION);
+  expect(state).toBe(closed);
+  expect(messages).toEqual([]);
 });

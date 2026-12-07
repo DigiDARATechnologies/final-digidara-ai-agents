@@ -29,6 +29,9 @@ import {
   startProctoredAssessment,
   codeforgeProctorRef,
   codeforgeGuardActive,
+  CODEFORGE_TAB_LIMIT_ACTION,
+  countTabSwitch,
+  tabWarningText,
   keepLiveProctoring,
   CODEFORGE_PROCTOR_END_ACTION,
   type CodeForgeFlowState,
@@ -1460,12 +1463,13 @@ export default function App() {
 
   // Beginner/Medium Coding Practice: no camera, but copy, paste and the
   // right-click menu are off while a problem is open, and leaving the tab
-  // gets a warning (warnings only: nothing restarts at these levels).
+  // gets a warning. Beginner allows 5 warnings and Medium 3: leaving once
+  // more closes the problem (the count is kept per problem in the chat state).
   const codeforgeBrowserGuard = view === "chat" && !newChatPending && codeforgeGuardActive(activeCodeforgeState);
   useEffect(() => {
-    if (!codeforgeBrowserGuard) return;
+    if (!codeforgeBrowserGuard || !currentChatId) return;
+    const chatId = currentChatId;
     let away = false;
-    let warnings = 0;
     const block = (what: string) => (event: Event) => {
       event.preventDefault();
       showToast(`${what} is turned off while you solve a problem. Write the code yourself.`);
@@ -1477,8 +1481,15 @@ export default function App() {
     const back = () => {
       if (!away) return;
       away = false;
-      warnings += 1;
-      showToast(`Warning ${warnings}: stay on this tab while you solve the problem.`);
+      const state = codeforgeStatesRef.current[chatId];
+      if (!state) return;
+      const counted = countTabSwitch(state);
+      codeforgeStatesRef.current = { ...codeforgeStatesRef.current, [chatId]: counted.state };
+      setCodeforgeStates((prev) => (prev[chatId]
+        ? { ...prev, [chatId]: { ...prev[chatId], tabWarnings: counted.state.tabWarnings } }
+        : prev));
+      if (counted.overLimit) sendMessageRef.current(CODEFORGE_TAB_LIMIT_ACTION, undefined, false, "Left the tab too many times");
+      else showToast(tabWarningText(counted.count, counted.allowed));
     };
     const onVisibility = () => { if (document.hidden) away = true; else back(); };
     const onBlur = () => { away = true; };
@@ -1498,7 +1509,7 @@ export default function App() {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", back);
     };
-  }, [codeforgeBrowserGuard, showToast]);
+  }, [codeforgeBrowserGuard, currentChatId, showToast]);
 
   /** Opens a project's second chance in its chat, or a new chat if it has none any more. */
   function openRegrade(threadId: string) {
@@ -1559,6 +1570,8 @@ export default function App() {
    * Capstone topic-request message regenerate topics from the new wording:
    * it's just re-running the normal flow handler with different text from
    * the same starting point, not a special "edit" code path per agent. */
+  const sendMessageRef = useRef(sendMessage);
+  sendMessageRef.current = sendMessage;
   function sendMessage(
     text: string,
     editIndex?: number,

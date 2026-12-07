@@ -29,6 +29,11 @@ import {
 
 /** Sent when the proctoring screen ends a test after too many warnings. */
 export const CODEFORGE_PROCTOR_END_ACTION = "__proctoring_ended__";
+/** Sent when a Beginner/Medium learner leaves the tab once more than their level allows. */
+export const CODEFORGE_TAB_LIMIT_ACTION = "__tab_switch_limit__";
+
+/** Tab-switch warnings Beginner and Medium practice allow: one more closes the problem. */
+const TAB_WARNINGS_ALLOWED: Record<string, number> = { beginner: 5, medium: 3 };
 
 export type CodeForgeStep =
   | "awaiting_course"
@@ -88,6 +93,8 @@ export interface CodeForgeFlowState {
   failedRuns?: number;
   /** Company Prep: the box this chat was opened from, until the learner starts or leaves it. */
   practice?: PracticeContext;
+  /** Times a Beginner/Medium learner left the tab on the open problem. */
+  tabWarnings?: { problemId: number; count: number };
 }
 
 /** The ref a proctored session for this chat is kept under, or null when
@@ -115,6 +122,46 @@ export function keepLiveProctoring(latest: CodeForgeFlowState | undefined, befor
 export function codeforgeGuardActive(state: CodeForgeFlowState | undefined): boolean {
   return Boolean(state?.problemId && !state.assessment && (state.step === "awaiting_code" || state.step === "awaiting_mcq_answer")
     && !codeforgeProctored(learnerLevel("codeforge_agent")));
+}
+
+/** Tab-switch warnings the learner's level allows on an open problem, or null when the camera watches instead. */
+export function codeforgeTabWarningsAllowed(): number | null {
+  const level = learnerLevel("codeforge_agent");
+  if (codeforgeProctored(level)) return null;
+  return TAB_WARNINGS_ALLOWED[level] ?? TAB_WARNINGS_ALLOWED.medium;
+}
+
+/** The learner left the tab again: the count on the open problem, and whether it is now past the limit. */
+export function countTabSwitch(state: CodeForgeFlowState): { state: CodeForgeFlowState; count: number; allowed: number; overLimit: boolean } {
+  const allowed = codeforgeTabWarningsAllowed() ?? TAB_WARNINGS_ALLOWED.medium;
+  const problemId = state.problemId ?? 0;
+  const count = (state.tabWarnings?.problemId === problemId ? state.tabWarnings.count : 0) + 1;
+  return { state: { ...state, tabWarnings: { problemId, count } }, count, allowed, overLimit: count > allowed };
+}
+
+/** The toast for a tab switch that is still within the limit. */
+export function tabWarningText(count: number, allowed: number): string {
+  const last = count === allowed ? " Leave once more and this problem closes." : "";
+  return `Warning ${count} of ${allowed}: stay on this tab while you solve the problem.${last}`;
+}
+
+/** Too many tab switches: the problem closes and the learner is back at the list. */
+function tabLimitReached(state: CodeForgeFlowState): CodeForgeResult {
+  if (!state.problemId || state.assessment || (state.step !== "awaiting_code" && state.step !== "awaiting_mcq_answer")) {
+    return { state, messages: [] };
+  }
+  const allowed = codeforgeTabWarningsAllowed() ?? TAB_WARNINGS_ALLOWED.medium;
+  const closed: CodeForgeFlowState = {
+    ...state, step: "awaiting_problem", tabWarnings: undefined, lastResult: undefined, lastGuidance: undefined, failedRuns: 0,
+  };
+  const again = state.problemSlug ? [{ label: `Start ${state.problemName ?? "this problem"} again`, value: state.problemSlug }] : [];
+  return {
+    state: closed,
+    messages: [{
+      text: `🚫 You left the tab ${allowed + 1} times, so ${state.problemName ? `**${state.problemName}**` : "this problem"} was closed. You can start it again from the beginning: stay on this tab until you finish.`,
+      options: [...again, ...afterProblemOptions(closed).filter((option) => option.value !== state.problemSlug)],
+    }],
+  };
 }
 
 function matchSlugOrName<T extends { slug: string; name: string }>(list: T[], value: string): T | undefined {
@@ -440,7 +487,7 @@ function tutorLine(): string {
 function practiceRulesLine(): string {
   return codeforgeProctored(learnerLevel("codeforge_agent"))
     ? "📷 This is a proctored test: turn on your camera in the Proctored panel. Copy and paste are off, and the 3rd warning ends the test; a new test then starts with a different problem."
-    : "Copy and paste are off, and stay on this tab while you solve it.";
+    : `Copy and paste are off. Stay on this tab: after ${codeforgeTabWarningsAllowed() ?? TAB_WARNINGS_ALLOWED.medium} warnings, leaving once more closes the problem.`;
 }
 
 /** What the learner may not get past at their level, once the hints run out. */
@@ -771,6 +818,7 @@ export async function handleCodeForgeText(
   const command = trimmed.toLowerCase();
 
   if (command === CODEFORGE_PROCTOR_END_ACTION) return proctoringEnded(state);
+  if (command === CODEFORGE_TAB_LIMIT_ACTION) return tabLimitReached(state);
 
   // Company Prep start: handled once, then the chat is an ordinary CodeForge chat.
   if (state.practice) {
