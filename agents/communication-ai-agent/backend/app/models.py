@@ -696,3 +696,113 @@ class LlmUsage(db.Model):
     total_tokens = db.Column(db.Integer, default=0)
     request_type = db.Column(db.String(64), default="unspecified")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class GdSession(db.Model):
+    __tablename__ = "gd_sessions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    topic_title = db.Column(db.String(200), nullable=False)
+    topic_description = db.Column(db.String(500), nullable=True)
+    topic_source = db.Column(db.String(20), nullable=False, default="predefined")  # predefined | ai
+    difficulty = db.Column(db.String(20), nullable=False, default="medium")  # easy | medium | hard
+    total_rounds = db.Column(db.Integer, nullable=False, default=3)
+    current_round = db.Column(db.Integer, nullable=False, default=1)
+    status = db.Column(db.String(20), nullable=False, default="in_progress")  # in_progress | completed | early_ended | incomplete
+    ended_by_user = db.Column(db.Boolean, default=False, nullable=False)
+    human_turns_count = db.Column(db.Integer, default=0, nullable=False)
+
+    # Human-only post-discussion evaluation fields (all nullable; never populated for AI turns).
+    grammar_score = db.Column(db.Float, nullable=True)
+    vocabulary_score = db.Column(db.Float, nullable=True)
+    fluency_score = db.Column(db.Float, nullable=True)
+    clarity_score = db.Column(db.Float, nullable=True)
+    relevance_score = db.Column(db.Float, nullable=True)
+    logical_thinking_score = db.Column(db.Float, nullable=True)
+    confidence_score = db.Column(db.Float, nullable=True)
+    overall_score = db.Column(db.Float, nullable=True)
+
+    summary_feedback = db.Column(db.Text, nullable=True)
+    strengths_json = db.Column(db.Text, nullable=True)
+    weaknesses_json = db.Column(db.Text, nullable=True)
+    common_mistakes_json = db.Column(db.Text, nullable=True)
+    recommendation = db.Column(db.Text, nullable=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    completed_at = db.Column(db.DateTime, nullable=True)
+
+    turns = db.relationship(
+        "GdTurn",
+        backref="session",
+        cascade="all, delete-orphan",
+        order_by="GdTurn.sequence_order",
+    )
+
+    def to_summary_dict(self):
+        return {
+            "id": self.id,
+            "type": "gd",
+            "user_id": self.user_id,
+            "topic_title": self.topic_title,
+            "topic_description": self.topic_description,
+            "topic_source": self.topic_source,
+            "difficulty": self.difficulty,
+            "total_rounds": self.total_rounds,
+            "current_round": self.current_round,
+            "status": self.status,
+            "ended_by_user": self.ended_by_user,
+            "human_turns_count": self.human_turns_count,
+            "overall_score": to_score10(self.overall_score),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
+        }
+
+    def to_detail_dict(self):
+        data = self.to_summary_dict()
+        data.update({
+            "grammar_score": to_score10(self.grammar_score),
+            "vocabulary_score": to_score10(self.vocabulary_score),
+            "fluency_score": to_score10(self.fluency_score),
+            "clarity_score": to_score10(self.clarity_score),
+            "relevance_score": to_score10(self.relevance_score),
+            "logical_thinking_score": to_score10(self.logical_thinking_score),
+            "confidence_score": to_score10(self.confidence_score),
+            "summary_feedback": self.summary_feedback,
+            "strengths": _json_list(self.strengths_json),
+            "areas_to_improve": _json_list(self.weaknesses_json),
+            "common_mistakes": _json_list(self.common_mistakes_json),
+            "recommendation": self.recommendation,
+            "turns": [t.to_dict() for t in self.turns],
+        })
+        return data
+
+
+class GdTurn(db.Model):
+    __tablename__ = "gd_turns"
+    __table_args__ = (
+        db.UniqueConstraint("session_id", "submission_id", name="uq_gd_turn_submission"),
+        db.UniqueConstraint("session_id", "sequence_order", name="uq_gd_turn_sequence"),
+        db.Index("idx_gd_turns_session_round", "session_id", "round_number"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    session_id = db.Column(db.Integer, db.ForeignKey("gd_sessions.id"), nullable=False, index=True)
+    round_number = db.Column(db.Integer, nullable=False)
+    sequence_order = db.Column(db.Integer, nullable=False)
+    speaker = db.Column(db.String(20), nullable=False)  # agent_1 | agent_2 | human
+    content = db.Column(db.Text, nullable=False)
+    submission_id = db.Column(db.String(64), nullable=True)
+    submission_response_json = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "session_id": self.session_id,
+            "round_number": self.round_number,
+            "sequence_order": self.sequence_order,
+            "speaker": self.speaker,
+            "content": self.content,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }

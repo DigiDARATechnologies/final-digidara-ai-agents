@@ -256,6 +256,7 @@ export default function App() {
   const assessmentsOpening = useRef(new Set<number>());
   const [aptitudeStates, setAptitudeStates] = useState<Record<string, AptitudeFlowState>>({});
   const [communicationStates, setCommunicationStates] = useState<Record<string, CommunicationFlowState>>({});
+  const commRequestSeqRef = useRef<Record<string, number>>({});
   const [resumeBuilderStates, setResumeBuilderStates] = useState<Record<string, ResumeBuilderFlowState>>({});
   const [certificateStates, setCertificateStates] = useState<Record<string, CertificateFlowState>>({});
   const certificateStatesRef = useRef(certificateStates);
@@ -1758,11 +1759,21 @@ export default function App() {
         setTyping(false);
         return;
       }
-      handleCommunicationText(flowState, text).then(({ state: nextState, messages }) => {
-        setCommunicationStates((prev) => ({ ...prev, [chatId]: nextState }));
-        appendAgentMessages(chatId, messages);
-        setTyping(false);
-      });
+      const seq = (commRequestSeqRef.current[chatId] ?? 0) + 1;
+      commRequestSeqRef.current[chatId] = seq;
+      handleCommunicationText(flowState, text)
+        .then(({ state: nextState, messages }) => {
+          if (commRequestSeqRef.current[chatId] !== seq) return;
+          setCommunicationStates((prev) => ({ ...prev, [chatId]: nextState }));
+          appendAgentMessages(chatId, messages);
+        })
+        .catch((error) => {
+          if (commRequestSeqRef.current[chatId] !== seq) return;
+          appendAgentMessages(chatId, [{ text: `Communication request failed: ${(error as Error).message}` }]);
+        })
+        .finally(() => {
+          if (commRequestSeqRef.current[chatId] === seq) setTyping(false);
+        });
       return;
     }
 
@@ -2696,6 +2707,16 @@ export default function App() {
                 dailyChallengeStatus={isCommunicationChat ? dailyChallengeStatus : undefined}
                 onDailyChallenge={() => sendMessage("daily_challenge")}
                 immersiveSpeaking={isCommunicationChat && communicationState?.step === "speaking_turn"}
+                gdLive={isCommunicationChat && communicationState?.step === "gd_turn"
+                  ? {
+                      active: true,
+                      topic: communicationState.gdTopicTitle || "Group Discussion",
+                      round: communicationState.turnNumber ?? 1,
+                      totalRounds: communicationState.totalTurns ?? 3,
+                      turns: communicationState.gdTurns || [],
+                      newTurns: communicationState.gdNewTurns || [],
+                    }
+                  : undefined}
                 autoStopVoiceOnSilence={isCommunicationChat && communicationState?.step === "pronunciation_turn"}
                 voiceOnly={isCommunicationChat && communicationState?.step === "pronunciation_turn"}
                 composerSeed={isCommunicationChat && communicationState?.step === "writing_turn" ? communicationState.rewriteDraft : undefined}
