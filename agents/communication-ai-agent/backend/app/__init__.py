@@ -12,6 +12,7 @@ from .extensions import db, limiter
 from .routes.auth import auth_bp
 from .routes.dashboard import dashboard_bp
 from .routes.daily_challenges import daily_challenges_bp
+from .routes.gd import gd_bp
 from .routes.history import history_bp
 from .routes.invoke import invoke_bp
 from .routes.practice import practice_bp
@@ -153,6 +154,7 @@ def create_app(config_overrides=None):
     app.register_blueprint(writing_bp, url_prefix="/api/writing")
     app.register_blueprint(practice_bp, url_prefix="/api/practice")
     app.register_blueprint(pronunciation_bp, url_prefix="/api/pronunciation")
+    app.register_blueprint(gd_bp, url_prefix="/api/gd")
     app.register_blueprint(history_bp, url_prefix="/api/history")
     app.register_blueprint(profile_bp, url_prefix="/api/profile")
     app.register_blueprint(invoke_bp)

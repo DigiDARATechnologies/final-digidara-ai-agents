@@ -162,18 +162,36 @@ def transcribe_speaking_audio(audio_bytes, filename="speaking-answer.webm", cont
         # and the learner sees a transcript that is not what they said.
         post_data["prompt"] = VERBATIM_TRANSCRIPTION_PROMPT
 
-    for attempt in range(2):
-        response = httpx.post(
-            endpoint_url,
-            headers={"Authorization": f"Bearer {api_key}"},
-            files={"file": (filename or "speaking-answer.webm", audio_bytes, content_type or "audio/webm")},
-            data=post_data,
-            timeout=45,
-        )
+    last_exc = None
+    response = None
+    for attempt in range(3):
+        try:
+            response = httpx.post(
+                endpoint_url,
+                headers={"Authorization": f"Bearer {api_key}"},
+                files={"file": (filename or "speaking-answer.webm", audio_bytes, content_type or "audio/webm")},
+                data=post_data,
+                timeout=httpx.Timeout(45.0, connect=12.0),
+            )
+            last_exc = None
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError) as exc:
+            last_exc = exc
+            if attempt >= 2:
+                raise
+            current_app.logger.warning(
+                "%s audio transcription network blip (attempt %s/3): %s",
+                provider_name,
+                attempt + 1,
+                exc,
+            )
+            time.sleep(0.5 * (attempt + 1))
+            continue
         # A blip at the provider (5xx, a busy-minute 429) is tried once more.
         if attempt or not _transcription_blip(response):
             break
         time.sleep(1)
+    if response is None and last_exc is not None:
+        raise last_exc
     latency_ms = int((time.monotonic() - started) * 1000)
     if response.status_code >= 400:
         code = _transcription_error_code(response)
@@ -272,9 +290,10 @@ def fallback_daily_conversation_set():
 
 def evaluate_daily_answer(question, answer, previous_turns, next_question, vocabulary):
     answer = strip_completion_command(answer)
+    intent = _detect_speaking_intent_heuristic(answer)
     recent = "\n".join(
         f"Q{turn.get('turn_number')}: {turn.get('question')}\nA: {turn.get('answer')}"
-        for turn in (previous_turns or [])[-5:]
+        for turn in (previous_turns or [])[-12:]
     ) or "No previous turns."
     system_prompt = (
         "You are a warm English conversation partner and spoken-English coach. Return strict JSON only. "
@@ -283,11 +302,14 @@ def evaluate_daily_answer(question, answer, previous_turns, next_question, vocab
         "The reaction field is mandatory and must never be skipped. Score each value from 0.0 to 10.0."
     )
     user_prompt = (
-        f"Current question: {question}\nStudent answer: {answer}\nNext planned question: {next_question or 'none'}\n"
+        f"Current question: {question}\nStudent answer: {answer}\nDetected intent: {intent}\n"
+        f"Next planned question: {next_question or 'none'}\n"
         f"Recent conversation:\n{recent}\nToday's vocabulary: {', '.join(vocabulary or [])}\n\n"
         "Required structure:\n"
-        "1. reaction: one warm friend-like sentence that responds to something specific the student said.\n"
-        "2. corrected_answer/natural_version/short_tip: include only when the answer has a real grammar or phrasing issue; use null/empty tip if already fine. corrected_answer must be the learner's WHOLE answer with only the mistakes fixed: keep every sentence, every idea and the learner's own words, in the same order and about the same length. Never summarize, shorten, merge or drop any part of it.\n"
+        "1. reaction: one warm friend-like sentence that responds to something specific the student said. "
+        "If the student asked a question (QUESTION), answer it directly and concisely first in reaction. "
+        "If the student said 'I don't know' (DONT_KNOW), respond warmly and encouragingly.\n"
+        "2. corrected_answer/natural_version/short_tip: include only when the answer has a real grammar or phrasing issue; use null/empty tip if already fine or if the turn is QUESTION, CLARIFICATION, DONT_KNOW, GOODBYE, or a trivial acknowledgement ('Yes', 'Okay', 'Maybe'). corrected_answer must be the learner's WHOLE answer with only the mistakes fixed: keep every sentence, every idea and the learner's own words, in the same order and about the same length. Never summarize, shorten, merge or drop any part of it.\n"
         "3. transition: a short bridge toward the next planned question, if useful.\n\n"
         "Examples:\n"
         "Student: \"I visited my grandmother last weekend.\" -> reaction: \"Oh nice, that sounds like a meaningful visit.\" corrected_answer: null transition: \"Let's talk a little more about that.\"\n"
@@ -302,19 +324,41 @@ def evaluate_daily_answer(question, answer, previous_turns, next_question, vocab
     data = _extract_json(_chat(system_prompt, user_prompt, temperature=0.35, max_tokens=1000, retry_rate_limit=True, timeout=12, operation="speaking.daily_conversation_evaluation", module="speaking", service="groq_speaking.evaluate_daily_answer"))
     if not isinstance(data, dict):
         raise ValueError("Daily feedback was not an object")
+    norm_orig = _normalized_text(answer)
+    suppress_for_non_answer = intent in {"QUESTION", "CLARIFICATION", "DONT_KNOW", "GOODBYE"} or (
+        intent == "SHORT_ANSWER" and norm_orig in _TRIVIAL_SHORT_ACKNOWLEDGEMENTS
+    )
     scores = data.get("scores") if isinstance(data.get("scores"), dict) else {}
     normalized_scores = {}
     for key in ("confidence", "fluency", "grammar", "clarity", "overall"):
+        if suppress_for_non_answer:
+            normalized_scores[key] = None
+            continue
         value = scores.get(key)
         try:
             normalized_scores[key] = max(0.0, min(100.0, float(value) * 10 if float(value) <= 10 else float(value)))
         except (TypeError, ValueError):
             normalized_scores[key] = None
+    raw_corrected = str(data.get("corrected_answer") or "").strip() or None
+    if (
+        suppress_for_non_answer
+        or not raw_corrected
+        or not _correction_changes_visible_answer(answer, raw_corrected)
+        or _normalized_text(raw_corrected) == norm_orig
+        or _contains_completion_command(raw_corrected)
+    ):
+        corrected_answer = None
+        natural_version = None
+        short_tip = ""
+    else:
+        corrected_answer = raw_corrected
+        natural_version = str(data.get("natural_version") or "").strip() or None
+        short_tip = str(data.get("short_tip") or "").strip()
     return _ensure_reaction({
         "reaction": str(data.get("reaction") or "Thanks for sharing that.").strip(),
-        "corrected_answer": str(data.get("corrected_answer") or "").strip() or None,
-        "natural_version": str(data.get("natural_version") or "").strip() or None,
-        "short_tip": str(data.get("short_tip") or "").strip(),
+        "corrected_answer": corrected_answer,
+        "natural_version": natural_version,
+        "short_tip": short_tip,
         "scores": normalized_scores,
         "vocabulary_used": [str(item).strip() for item in data.get("vocabulary_used", []) if str(item).strip()][:3],
         "transition": str(data.get("transition") or "").strip(),
@@ -862,6 +906,21 @@ def generate_speaking_question(mode, difficulty, topic_title, turn_number, histo
             "11. Return only the next question as plain text. Do not include feedback, numbering, quotation marks or explanations."
         )
 
+    latest_answer = ""
+    for item in reversed(history or []):
+        latest_answer = (item.get("answer") or "").strip()
+        if latest_answer:
+            break
+    latest_intent = _detect_speaking_intent_heuristic(latest_answer) if latest_answer else "ANSWER"
+    if latest_intent == "DONT_KNOW":
+        user_prompt += "\n12. The student said they do not know. Respond encouragingly and ask a simpler, easier, or hinted follow-up question."
+    elif latest_intent == "QUESTION":
+        user_prompt += "\n12. The student asked a question. Answer it briefly and naturally in one sentence first, then ask one relevant follow-up question."
+    elif latest_intent == "SHORT_ANSWER":
+        user_prompt += "\n12. The student gave a very short reply. Respond warmly and ask one gentle, specific follow-up to help them elaborate."
+    elif latest_intent == "TOPIC_CHANGE":
+        user_prompt += "\n12. The student changed the topic. Follow their new topic naturally with one relevant question."
+
     operation = "speaking.first_question_generation" if int(turn_number or 1) <= 1 else "speaking.next_question_generation"
     question = _chat_speaking_question_with_retry(system_prompt, user_prompt, temperature=0.7, operation=operation)
     if _is_duplicate_question(question, previous_questions):
@@ -1085,6 +1144,42 @@ def analyze_speaking_intent(answer, history):
         return data.get("intent", "ANSWER")
     except Exception:
         return "ANSWER"
+_TRIVIAL_SHORT_ACKNOWLEDGEMENTS = {
+    "yes", "no", "ok", "okay", "alright", "sure", "fine", "good", "great",
+    "thanks", "thank you", "yes i do", "no i don t", "no i dont", "i think so",
+    "maybe", "nothing", "hmm", "uh huh", "not really",
+}
+
+
+def _detect_speaking_intent_heuristic(answer):
+    clean = strip_completion_command(answer or "").strip()
+    if not clean:
+        return "SHORT_ANSWER"
+    if GOODBYE_PHRASE_PATTERN.match(clean):
+        return "GOODBYE"
+    lower = clean.lower()
+    if re.match(r"^(i\s+don'?t\s+know|dont\s+know|no\s+idea|not\s+sure|i\s+have\s+no\s+idea|i'?m\s+not\s+sure|idk)\b", lower):
+        return "DONT_KNOW"
+    if re.match(r"^(i\s+don'?t\s+understand|dont\s+understand|what\s+do\s+you\s+mean|can\s+you\s+repeat|say\s+that\s+again|pardon|sorry\??|what\??)$", lower):
+        return "CLARIFICATION"
+    if re.search(r"\b(change\s+(the\s+)?topic|talk\s+about\s+something\s+else|let'?s\s+talk\s+about|can\s+we\s+talk\s+about|switch\s+to)\b", lower):
+        return "TOPIC_CHANGE"
+    if clean.endswith("?") or re.match(r"^(what|why|how|when|where|who|which|can\s+you|could\s+you|do\s+you|did\s+you|have\s+you|is\s+|are\s+|will\s+)\b", lower):
+        return "QUESTION"
+    if len(clean.split()) <= 3:
+        return "SHORT_ANSWER"
+    return "ANSWER"
+
+
+def _extract_topic_change_subject(answer):
+    clean = strip_completion_command(answer or "").strip()
+    match = re.search(r"(?:let'?s\s+talk\s+about|can\s+we\s+talk\s+about|talk\s+about|switch\s+to)\s+(.+)", clean, re.IGNORECASE)
+    if not match:
+        return None
+    subject = re.sub(r"\binstead\b.*$", "", match.group(1), flags=re.IGNORECASE).strip(" .?!,")
+    return subject[:120] if subject else None
+
+
 def process_speaking_turn_conversation_engine(
     mode,
     difficulty,
@@ -1124,14 +1219,17 @@ def process_speaking_turn_conversation_engine(
                 "has_errors": False,
                 "correction_available": False,
                 "source": "engine",
-                "scores": {"confidence": 85, "fluency": 85, "grammar": 85, "overall": 85},
+                "scores": {"confidence": None, "fluency": None, "grammar": None, "overall": None},
             },
             "next_question": None,
             "detected_new_topic": None,
         }
 
-    history_slice = history[-4:] if isinstance(history, list) else []
+    history_list = history if isinstance(history, list) else []
+    history_slice = history_list[-12:]
     history_text = "\n".join([f"Q: {h.get('question', '')}\nA: {h.get('answer', '')}" for h in history_slice]) or "None yet."
+    all_previous_questions = [str(q).strip() for q in (previous_questions or []) if str(q or "").strip()]
+    asked_text = "\n".join(f"- {q}" for q in all_previous_questions) or "None yet."
 
     system_prompt = (
         "You are CommuniCoach, a friendly, warm, human-like English conversation partner and speaking coach.\n"
@@ -1181,7 +1279,10 @@ def process_speaking_turn_conversation_engine(
         "   - next_question: null  (STRICT: NEVER ask a question on goodbye!)\n\n"
         "BACKGROUND LANGUAGE ANALYSIS (SILENT - FOR FINAL REPORT ONLY):\n"
         "- Do NOT put grammar corrections in 'reaction' or 'next_question'. Those fields are strictly for live spoken conversation.\n"
-        "- In 'corrected_answer': provide the grammatically correct version (e.g., 'I have been working with Python for two years.'). Set null if already correct. corrected_answer must be the learner's WHOLE answer with only the mistakes fixed: keep every sentence, every idea and the learner's own words, in the same order and about the same length. Never summarize, shorten, merge or drop any part of it.\n"
+        "- In 'corrected_answer': set null if the sentence is already grammatically acceptable. ONLY provide a correction when there is a genuine, meaningful grammar or sentence-structure mistake (e.g. 'Yesterday I go to office.' -> 'Yesterday, I went to the office.').\n"
+        "- NEVER generate stylistic rewrites or word-order preferences for grammatically acceptable sentences (e.g. if the user says 'I went to the office yesterday.', set corrected_answer: null).\n"
+        "- NEVER correct trivial short acknowledgements ('Yes, I do.', 'Okay', 'Sure', 'Fine') or QUESTION / CLARIFICATION / DONT_KNOW / GOODBYE turns (set corrected_answer: null). Only correct a short answer if it has a real grammar mistake (e.g. 'Yes, I goes.' -> 'Yes, I go.').\n"
+        "- When correcting, keep the learner's WHOLE answer with only the mistakes fixed: keep every sentence, every idea and the learner's own words, in the same order and about the same length. Never summarize, shorten, merge or drop any part of it.\n"
         "- In 'explanation': briefly explain the grammar rule for the final report (e.g., 'Use for with time duration instead of from.').\n"
         "- In 'mistake_points': list specific mistake items.\n"
         "- In 'scores': assign scores { confidence, fluency, grammar, overall (0-100) }.\n\n"
@@ -1194,6 +1295,7 @@ def process_speaking_turn_conversation_engine(
     user_prompt = (
         f"Mode: {mode}. Topic: {topic_title or 'General Conversation'}. Difficulty: {difficulty}.\n"
         f"Recent History:\n{history_text}\n\n"
+        f"Questions already asked (DO NOT repeat or rephrase these):\n{asked_text}\n\n"
         f"Current Question: {current_question}\n"
         f"Student's Answer: {clean_ans}\n\n"
         "Respond with the JSON object."
@@ -1214,43 +1316,202 @@ def process_speaking_turn_conversation_engine(
         logger.warning("Conversation engine call failed; using fallback split pipeline: %s", exc)
         data = {}
 
-    intent = str(data.get("intent") or "ANSWER").upper()
-    should_end = bool(data.get("should_end_session") or intent == "GOODBYE")
+    intent = str(data.get("intent") or "ANSWER").upper() if isinstance(data, dict) else "ANSWER"
+    should_end = bool(data.get("should_end_session") or intent == "GOODBYE") if isinstance(data, dict) else False
 
-    if not isinstance(data, dict) or (not should_end and not data.get("next_question")):
-        # Fallback to existing separate evaluation and question generation
+    if not isinstance(data, dict) or not data or (not should_end and not data.get("next_question")):
+        fallback_intent = intent if intent != "ANSWER" else _detect_speaking_intent_heuristic(clean_ans)
+        if fallback_intent == "GOODBYE":
+            return {
+                "intent": "GOODBYE",
+                "should_end_session": True,
+                "feedback": {
+                    "reaction": "Okay! Goodbye! Have a great day!",
+                    "appreciation": "Thank you for practicing today!",
+                    "corrected_answer": None,
+                    "explanation": "",
+                    "mistake_points": [],
+                    "has_errors": False,
+                    "correction_available": False,
+                    "source": "engine_fallback",
+                    "scores": {"confidence": None, "fluency": None, "grammar": None, "overall": None},
+                },
+                "next_question": None,
+                "detected_new_topic": None,
+            }
+
+        norm_orig_fb = _normalized_text(clean_ans)
+        is_non_answer_fb = fallback_intent in {"QUESTION", "CLARIFICATION", "DONT_KNOW"} or (
+            fallback_intent == "SHORT_ANSWER" and norm_orig_fb in _TRIVIAL_SHORT_ACKNOWLEDGEMENTS
+        )
+        detected_topic_fb = (
+            (data.get("detected_new_topic") if isinstance(data, dict) else None)
+            or (_extract_topic_change_subject(clean_ans) if fallback_intent == "TOPIC_CHANGE" else None)
+        )
+        if is_non_answer_fb:
+            reaction_map = {
+                "QUESTION": "That's a great question!",
+                "CLARIFICATION": "No problem! Let me put that more simply.",
+                "DONT_KNOW": "That's completely okay! Take your time — let's try an easier angle.",
+                "SHORT_ANSWER": "Got it!",
+            }
+            fb = {
+                "reaction": (data.get("reaction") if isinstance(data, dict) else None) or reaction_map.get(fallback_intent, "Thanks for sharing that."),
+                "appreciation": "Good effort.",
+                "corrected_answer": None,
+                "explanation": "",
+                "mistake_points": [],
+                "has_errors": False,
+                "correction_available": False,
+                "source": "engine_fallback",
+                "scores": {"confidence": None, "fluency": None, "grammar": None, "overall": None},
+            }
+        else:
+            try:
+                fb = evaluate_speaking_answer(mode, difficulty, detected_topic_fb or topic_title, current_question, clean_ans)
+            except Exception:
+                fb = {
+                    "reaction": "That sounds interesting!",
+                    "corrected_answer": None,
+                    "scores": {"confidence": None, "fluency": None, "grammar": None, "overall": None},
+                }
+
         try:
-            fb = evaluate_speaking_answer(mode, difficulty, topic_title, current_question, clean_ans)
+            fallback_history = history_slice + [{"question": current_question, "answer": clean_ans}]
+            nq = generate_speaking_question(
+                mode,
+                difficulty,
+                detected_topic_fb or topic_title,
+                len(history_list) + 1,
+                fallback_history,
+                total_turns=total_turns,
+                daily_category=daily_category,
+                previous_questions=all_previous_questions,
+                topic_description=topic_description,
+            )
         except Exception:
-            fb = {"reaction": "That sounds interesting!", "corrected_answer": None, "scores": {"overall": 75}}
-        try:
-            nq = generate_speaking_question(mode, difficulty, topic_title, len(history_slice) + 1, history, total_turns=total_turns)
-        except Exception:
-            nq = "Tell me more about that!"
+            nq = fallback_speaking_question(
+                mode,
+                difficulty,
+                detected_topic_fb or topic_title,
+                len(history_list) + 1,
+                history_slice + [{"question": current_question, "answer": clean_ans}],
+                total_turns=total_turns,
+                daily_category=daily_category,
+                previous_questions=all_previous_questions,
+                topic_description=topic_description,
+            )
         return {
-            "intent": "ANSWER",
+            "intent": fallback_intent,
             "should_end_session": False,
             "feedback": fb,
             "next_question": nq,
-            "detected_new_topic": None,
+            "detected_new_topic": detected_topic_fb,
         }
 
+    next_question = None if should_end else str(data.get("next_question") or "").strip()
+    if not should_end and next_question and all_previous_questions and _is_duplicate_question(next_question, all_previous_questions):
+        try:
+            regen_raw = _chat(
+                "You are CommuniCoach. Generate exactly ONE fresh, non-duplicate follow-up question as plain text.",
+                (
+                    f"Topic: {data.get('detected_new_topic') or topic_title or 'General Conversation'}.\n"
+                    f"Student's latest answer: {clean_ans}\n"
+                    f"Rejected duplicate question: {next_question}\n"
+                    f"Already asked questions:\n{asked_text}\n\n"
+                    "Ask ONE clearly different, natural follow-up question based on the student's latest answer."
+                ),
+                temperature=0.7,
+                max_tokens=120,
+                operation="speaking.conversation_engine_dedup",
+                module="speaking",
+                service="groq_speaking.process_speaking_turn_conversation_engine",
+            )
+            regenerated = _clean_question(regen_raw)
+        except Exception:
+            regenerated = ""
+        if regenerated and not _is_duplicate_question(regenerated, all_previous_questions):
+            next_question = regenerated
+        else:
+            next_question = fallback_speaking_question(
+                mode,
+                difficulty,
+                data.get("detected_new_topic") or topic_title,
+                len(history_list) + 1,
+                history_slice + [{"question": current_question, "answer": clean_ans}],
+                total_turns=total_turns,
+                daily_category=daily_category,
+                previous_questions=all_previous_questions,
+                topic_description=topic_description,
+            )
+    if not should_end and not next_question:
+        next_question = fallback_speaking_question(
+            mode,
+            difficulty,
+            data.get("detected_new_topic") or topic_title,
+            len(history_list) + 1,
+            history_slice + [{"question": current_question, "answer": clean_ans}],
+            total_turns=total_turns,
+            daily_category=daily_category,
+            previous_questions=all_previous_questions,
+            topic_description=topic_description,
+        )
+
+    raw_corrected = str(data.get("corrected_answer") or "").strip() or None
+    norm_orig = _normalized_text(clean_ans)
+    norm_corr = _normalized_text(raw_corrected)
+    suppress_for_intent = intent in {"QUESTION", "CLARIFICATION", "DONT_KNOW", "GOODBYE"}
+    suppress_for_trivial_short = intent == "SHORT_ANSWER" and norm_orig in _TRIVIAL_SHORT_ACKNOWLEDGEMENTS
+    is_non_answer = suppress_for_intent or suppress_for_trivial_short
+
     scores = data.get("scores") if isinstance(data.get("scores"), dict) else {}
-    clamped_scores = {
-        "confidence": _clamp_score(scores.get("confidence", 80)),
-        "fluency": _clamp_score(scores.get("fluency", 80)),
-        "grammar": _clamp_score(scores.get("grammar", 80)),
-        "overall": _clamp_score(scores.get("overall", 80)),
-    }
+    if is_non_answer:
+        clamped_scores = {
+            "confidence": None,
+            "fluency": None,
+            "grammar": None,
+            "overall": None,
+        }
+    else:
+        clamped_scores = {
+            "confidence": _clamp_score(scores.get("confidence", 80)),
+            "fluency": _clamp_score(scores.get("fluency", 80)),
+            "grammar": _clamp_score(scores.get("grammar", 80)),
+            "overall": _clamp_score(scores.get("overall", 80)),
+        }
+    orig_words = set(norm_orig.split())
+    corr_words = set(norm_corr.split())
+    hallucinated_correction = bool(
+        raw_corrected
+        and len(orig_words) >= 3
+        and corr_words
+        and not (orig_words & corr_words)
+    )
+    if (
+        not raw_corrected
+        or suppress_for_intent
+        or suppress_for_trivial_short
+        or not _correction_changes_visible_answer(clean_ans, raw_corrected)
+        or norm_corr == norm_orig
+        or _contains_completion_command(raw_corrected)
+        or hallucinated_correction
+    ):
+        corrected_answer = None
+        explanation = ""
+        mistake_points = []
+    else:
+        corrected_answer = raw_corrected
+        explanation = data.get("explanation") or ""
+        mistake_points = data.get("mistake_points") if isinstance(data.get("mistake_points"), list) else []
 
     feedback = {
         "reaction": data.get("reaction") or ("Okay! Goodbye! Have a great day! 😊" if should_end else "Thank you for sharing that."),
         "appreciation": data.get("reaction") or "Good effort.",
-        "corrected_answer": data.get("corrected_answer"),
-        "explanation": data.get("explanation") or "",
-        "mistake_points": data.get("mistake_points") if isinstance(data.get("mistake_points"), list) else [],
-        "has_errors": bool(data.get("corrected_answer")),
-        "correction_available": bool(data.get("corrected_answer")),
+        "corrected_answer": corrected_answer,
+        "explanation": explanation,
+        "mistake_points": mistake_points,
+        "has_errors": bool(corrected_answer),
+        "correction_available": bool(corrected_answer),
         "source": "groq",
         "scores": clamped_scores,
     }
@@ -1259,6 +1520,6 @@ def process_speaking_turn_conversation_engine(
         "intent": intent,
         "should_end_session": should_end,
         "feedback": feedback,
-        "next_question": None if should_end else (data.get("next_question") or "Tell me more about that."),
+        "next_question": None if should_end else next_question,
         "detected_new_topic": data.get("detected_new_topic"),
     }
