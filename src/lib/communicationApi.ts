@@ -280,6 +280,116 @@ export function endPronunciationSession(authToken: string, sessionId: number) {
   return invoke<Record<string, any>>("pronunciation_session_end", { authToken, session_id: sessionId });
 }
 
+// ── Group Discussion (GD) ──────────────────────────────────────────────────
+
+export interface GdTopic {
+  title: string;
+  description?: string;
+  difficulty?: string;
+  source?: string;
+}
+
+export interface GdTurnItem {
+  id: number;
+  session_id: number;
+  round_number: number;
+  sequence_order: number;
+  speaker: "agent_1" | "agent_2" | "human" | string;
+  content: string;
+  created_at?: string | null;
+}
+
+export interface GdStartResult {
+  success: boolean;
+  session_id: number;
+  session: Record<string, any>;
+  current_round: number;
+  total_rounds: number;
+  turns: GdTurnItem[];
+}
+
+export interface GdRespondResult {
+  success: boolean;
+  done: boolean;
+  session_id: number;
+  status: string;
+  current_round: number;
+  total_rounds: number;
+  new_turns: GdTurnItem[];
+  summary?: Record<string, any>;
+}
+
+export function getGdTopics(authToken: string, difficulty: Difficulty) {
+  return invoke<{ success: boolean; difficulty: string; topics: GdTopic[] }>(
+    "gd_topics",
+    { authToken, difficulty },
+  );
+}
+
+export function startGd(
+  authToken: string,
+  opts: { difficulty: Difficulty; topicTitle?: string; topicDescription?: string; topicSource?: string; totalRounds?: number },
+) {
+  return invoke<GdStartResult>("gd_start", {
+    authToken,
+    difficulty: opts.difficulty,
+    topic_title: opts.topicTitle,
+    topic_description: opts.topicDescription,
+    topic_source: opts.topicSource,
+    total_rounds: opts.totalRounds,
+  });
+}
+
+export function respondGd(authToken: string, sessionId: number, answer: string, submissionId?: string) {
+  return invoke<GdRespondResult>("gd_respond", {
+    authToken,
+    session_id: sessionId,
+    answer,
+    ...(submissionId ? { submission_id: submissionId } : {}),
+  });
+}
+
+export function endGd(authToken: string, sessionId: number) {
+  return invoke<{ success: boolean; done: boolean; session_id: number; status: string; summary: Record<string, any> }>(
+    "gd_end",
+    { authToken, session_id: sessionId },
+  );
+}
+
+export function getGdSession(authToken: string, sessionId: number) {
+  return invoke<{ success: boolean; session: Record<string, any> }>("gd_session", {
+    authToken,
+    session_id: sessionId,
+  });
+}
+
+export async function downloadGdReportPdf(authToken: string, sessionId: number): Promise<void> {
+  const result = await invoke<{ success: boolean; session_id: number; filename: string; pdf_base64: string }>(
+    "gd_report_pdf",
+    { authToken, session_id: sessionId, format: "json" },
+  );
+
+  if (!result?.pdf_base64) {
+    throw new Error("PDF report generation did not return data.");
+  }
+
+  const binaryString = window.atob(result.pdf_base64);
+  const len = binaryString.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: "application/pdf" });
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = result.filename || `GD_Report_${sessionId}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.URL.revokeObjectURL(url);
+}
+
 /** Transcribes a recorded spoken answer on the server (Whisper). Used on
  * phones, where the browser's own live speech recognition is unreliable —
  * see src/lib/voiceCapture.ts. */

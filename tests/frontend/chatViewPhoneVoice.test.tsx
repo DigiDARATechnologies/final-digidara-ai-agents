@@ -28,6 +28,15 @@ jest.mock('../../src/hooks/useSpeechRecognition', () => ({
     cancel: mockCancel,
   }),
 }));
+const mockWatchStop = jest.fn();
+let latestWatchCallback: (() => void) | null = null;
+const mockWatchForSpeech = jest.fn((cb: () => void) => {
+  latestWatchCallback = cb;
+  return mockWatchStop;
+});
+jest.mock('../../src/lib/voiceActivity', () => ({
+  watchForSpeech: (cb: () => void) => mockWatchForSpeech(cb),
+}));
 jest.mock('../../src/lib/coachVoice', () => ({
   // The coach finishes speaking at once, handing over to the microphone.
   playCoachSpeech: jest.fn((_text: string, options: { onEnd?: () => void }) => { options.onEnd?.(); return Promise.resolve(); }),
@@ -279,5 +288,109 @@ describe('the microphone in word practice', () => {
     expect(mockStart).toHaveBeenCalledTimes(1);
     expect(mockCancel).not.toHaveBeenCalled();
     expect(mockStop).not.toHaveBeenCalled();
+  });
+});
+
+describe('voice barge-in during immersive speaking practice', () => {
+  const coach = jest.requireMock('../../src/lib/coachVoice') as {
+    playCoachSpeech: jest.Mock;
+    stopCoachAudio: jest.Mock;
+  };
+  const speakingChat: Chat = {
+    id: 'speak-barge',
+    agentId: 'communication',
+    title: 'Speaking',
+    messages: [{ role: 'agent', text: 'Tell me about your favourite hobby.' }],
+    updatedAt: 0,
+  } as Chat;
+
+  let activeHandlers: { onStart?: () => void; onEnd?: () => void; onError?: () => void } | null = null;
+
+  beforeEach(() => {
+    activeHandlers = null;
+    latestWatchCallback = null;
+    mockWatchForSpeech.mockClear();
+    mockWatchStop.mockClear();
+    coach.stopCoachAudio.mockClear();
+    coach.playCoachSpeech.mockImplementation((_text: string, opts: { onStart?: () => void; onEnd?: () => void; onError?: () => void }) => {
+      activeHandlers = opts;
+      opts.onStart?.();
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    coach.playCoachSpeech.mockImplementation((_text: string, options: { onEnd?: () => void }) => {
+      options.onEnd?.();
+      return Promise.resolve();
+    });
+  });
+
+  const renderImmersive = (onSend = jest.fn()) => render(
+    <ChatView
+      chat={speakingChat} agent={agent} user={user} typing={false}
+      onBack={jest.fn()} onSend={onSend} onChooseOption={jest.fn()}
+      attachEnabled={false} pendingFiles={[]} onAttachFiles={jest.fn()} onAttachDisabled={jest.fn()}
+      transcribeAudio={jest.fn()} previewAudio={jest.fn()} alwaysRecordVoice immersiveSpeaking
+    />,
+  );
+
+  test('user speech interrupts AI playback, starts mic once, and ignores late onEnd', () => {
+    const onSend = jest.fn();
+    renderImmersive(onSend);
+
+    expect(mockWatchForSpeech).toHaveBeenCalledTimes(1);
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(screen.getByText('Coach is speaking...')).toBeInTheDocument();
+
+    act(() => { latestWatchCallback?.(); });
+
+    expect(coach.stopCoachAudio).toHaveBeenCalledTimes(1);
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockWatchStop).toHaveBeenCalledTimes(1);
+
+    // Late onEnd/onError from stopCoachAudio must NOT start a duplicate listening session
+    act(() => {
+      activeHandlers?.onEnd?.();
+      activeHandlers?.onError?.();
+    });
+    expect(mockStart).toHaveBeenCalledTimes(1);
+
+    // Normal speaking turn submission still works after barge-in
+    act(() => { mockStart.mock.calls[0][0]('I enjoy painting landscapes.', true); });
+    expect(onSend).toHaveBeenCalledWith('I enjoy painting landscapes.');
+  });
+
+  test('manual orb-tap interruption still works without duplicate listening', () => {
+    renderImmersive();
+    expect(mockStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText('Interrupt coach'));
+    expect(coach.stopCoachAudio).toHaveBeenCalledTimes(1);
+    expect(mockStart).toHaveBeenCalledTimes(1);
+
+    act(() => { activeHandlers?.onEnd?.(); });
+    expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+
+  test('no interruption detection when AI is not speaking, and cleanup runs on unmount', () => {
+    coach.playCoachSpeech.mockImplementation((_text: string, opts: { onEnd?: () => void }) => {
+      opts.onEnd?.();
+      return Promise.resolve();
+    });
+    const { unmount } = renderImmersive();
+    expect(mockWatchForSpeech).not.toHaveBeenCalled();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(coach.stopCoachAudio).toHaveBeenCalled();
+    expect(mockStop).toHaveBeenCalled();
+  });
+
+  test('watchForSpeech cleanup runs when component unmounts mid-speech', () => {
+    const { unmount } = renderImmersive();
+    expect(mockWatchForSpeech).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(mockWatchStop).toHaveBeenCalledTimes(1);
   });
 });

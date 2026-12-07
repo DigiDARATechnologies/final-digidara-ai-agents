@@ -544,6 +544,12 @@ def _respond_daily(session, current_turn, answer, answer_time_seconds):
         for turn in answered_before
     ]
     vocabulary = _json_list(session.daily_vocabulary_json)
+    daily_intent = groq_service._detect_speaking_intent_heuristic(answer) if hasattr(groq_service, "_detect_speaking_intent_heuristic") else "ANSWER"
+    if daily_intent == "TOPIC_CHANGE" and hasattr(groq_service, "_extract_topic_change_subject"):
+        new_daily_topic = groq_service._extract_topic_change_subject(answer)
+        if new_daily_topic:
+            session.topic_title = new_daily_topic[:120]
+            session.topic_description = f"Continue the everyday conversation naturally about {new_daily_topic}."
     next_question_source = "stored"
     if next_turn:
         history_for_next_question = [
@@ -561,7 +567,7 @@ def _respond_daily(session, current_turn, answer, answer_time_seconds):
                 session.difficulty,
                 session.topic_title,
                 next_turn.turn_number,
-                history_for_next_question[-5:],
+                history_for_next_question[-12:],
                 total_turns=session.total_turns or DAILY_TOTAL_QUESTIONS,
                 daily_category=session.daily_category,
                 previous_questions=previous_questions,
@@ -575,7 +581,7 @@ def _respond_daily(session, current_turn, answer, answer_time_seconds):
                 session.difficulty,
                 session.topic_title,
                 next_turn.turn_number,
-                history_for_next_question[-5:],
+                history_for_next_question[-12:],
                 total_turns=session.total_turns or DAILY_TOTAL_QUESTIONS,
                 daily_category=session.daily_category,
                 previous_questions=previous_questions,
@@ -589,7 +595,7 @@ def _respond_daily(session, current_turn, answer, answer_time_seconds):
                 session.difficulty,
                 session.topic_title,
                 next_turn.turn_number,
-                history_for_next_question[-5:],
+                history_for_next_question[-12:],
                 total_turns=session.total_turns or DAILY_TOTAL_QUESTIONS,
                 daily_category=session.daily_category,
                 previous_questions=previous_questions,
@@ -603,7 +609,7 @@ def _respond_daily(session, current_turn, answer, answer_time_seconds):
                 session.difficulty,
                 session.topic_title,
                 next_turn.turn_number,
-                history_for_next_question[-5:],
+                history_for_next_question[-12:],
                 total_turns=session.total_turns or DAILY_TOTAL_QUESTIONS,
                 daily_category=session.daily_category,
                 previous_questions=previous_questions,
@@ -645,7 +651,7 @@ def _respond_daily(session, current_turn, answer, answer_time_seconds):
     if not next_turn:
         history_for_next_question = [
             {"question": turn.ai_question, "answer": groq_service.strip_completion_command(turn.user_answer)}
-            for turn in _answered_turns(session)[-5:]
+            for turn in _answered_turns(session)[-12:]
         ]
         previous_questions = [turn.ai_question for turn in session.turns]
         next_turn_number = max((turn.turn_number for turn in session.turns), default=current_turn.turn_number) + 1
@@ -1119,7 +1125,10 @@ def respond():
             should_end = bool(engine_res.get("should_end_session"))
             next_question_source = "groq"
             if engine_res.get("detected_new_topic"):
-                session.topic_title = str(engine_res["detected_new_topic"])[:120]
+                new_topic = str(engine_res["detected_new_topic"]).strip()[:120]
+                if new_topic:
+                    session.topic_title = new_topic
+                    session.topic_description = f"Continue the conversation naturally about {new_topic}."
         except Exception as exc:
             current_app.logger.warning("Conversation engine fallback triggered: %s", exc)
             use_engine = False
@@ -1139,13 +1148,14 @@ def respond():
 
         next_turn_number = current_turn.turn_number + 1
         next_question_source = "groq"
+        fallback_history = history + [{"question": current_turn.ai_question, "answer": answer}]
         try:
             next_question = groq_service.generate_speaking_question(
                 session.mode,
                 session.difficulty,
                 session.topic_title,
                 next_turn_number,
-                history,
+                fallback_history,
                 total_turns=session.total_turns,
                 daily_category=session.daily_category,
                 previous_questions=previous_questions,
@@ -1158,7 +1168,7 @@ def respond():
                 session.difficulty,
                 session.topic_title,
                 next_turn_number,
-                history,
+                fallback_history,
                 total_turns=session.total_turns,
                 daily_category=session.daily_category,
                 previous_questions=previous_questions,

@@ -1,17 +1,22 @@
 import type { ChatOption, User } from "../types";
 import {
   bridgeIdentity,
+  downloadGdReportPdf,
   downloadSpeakingReportPdf,
   downloadWritingReportPdf,
+  endGd,
   finishWritingChat,
   endPronunciationSession,
   endSpeaking,
   endWriting,
   getDailyChallengeToday,
   getDashboard,
+  getGdTopics,
   getHistory,
+  respondGd,
   respondSpeaking,
   respondWriting,
+  startGd,
   startPronunciationAttempt,
   startPronunciationSession,
   startSpeaking,
@@ -19,6 +24,8 @@ import {
   writingChat,
   submitPronunciation,
   type Difficulty,
+  type GdTopic,
+  type GdTurnItem,
   type PronunciationItemPayload,
   type PronunciationMode,
   type SpeakingTurnResult,
@@ -33,11 +40,14 @@ export type CommunicationStep =
   | "awaiting_writing_mode"
   | "awaiting_speaking_topic"
   | "awaiting_pronunciation_mode"
+  | "awaiting_gd_difficulty"
+  | "awaiting_gd_topic"
   | "writing_turn"
   | "writing_result"
   | "writing_chat_turn"
   | "speaking_turn"
-  | "pronunciation_turn";
+  | "pronunciation_turn"
+  | "gd_turn";
 
 export interface CommunicationFlowState {
   step: CommunicationStep;
@@ -54,7 +64,7 @@ export interface CommunicationFlowState {
   currentAttemptId?: string;
   /** The first captured word while completing a minimal-pair item. */
   minimalPairResponses?: string[];
-  activeModule?: "writing" | "speaking" | "pronunciation";
+  activeModule?: "writing" | "speaking" | "pronunciation" | "gd";
   writingMode?: "write" | "chat";
   /** Write mode: the paragraph just scored, and the box's text while rewriting it. */
   lastParagraph?: string;
@@ -62,6 +72,10 @@ export interface CommunicationFlowState {
   writingTopic?: string;
   writingTopicDescription?: string;
   writingChatHistory?: Array<{ role: "assistant" | "user"; text: string }>;
+  gdTopics?: GdTopic[];
+  gdTopicTitle?: string;
+  gdTurns?: GdTurnItem[];
+  gdNewTurns?: GdTurnItem[];
   lastScores?: Record<string, number | null>;
   lastFeedback?: string;
 }
@@ -75,6 +89,7 @@ export const MENU_OPTIONS: ChatOption[] = [
   { label: "Speaking Practice", value: "speaking" },
   { label: "Writing Practice", value: "writing" },
   { label: "Pronunciation Practice", value: "pronunciation" },
+  { label: "Group Discussion", value: "group_discussion" },
 ];
 
 function greetingFor(name?: string): string {
@@ -290,6 +305,66 @@ function formatScores(scores: Record<string, unknown> | null | undefined): strin
     .map(([key, value]) => scoreLine(key[0].toUpperCase() + key.slice(1), value as number | null))
     .concat(scores.overall === null || scores.overall === undefined ? [] : scoreLine("Overall", scores.overall as number | null))
     .join(" · ");
+}
+
+const GD_DIFFICULTY_OPTIONS: ChatOption[] = [
+  { label: "Easy", value: "easy" },
+  { label: "Medium", value: "medium" },
+  { label: "Hard", value: "hard" },
+];
+
+function formatGdTurns(turns: GdTurnItem[], currentRound: number, totalRounds: number): string {
+  const speakerLines = turns
+    .filter((t) => t.speaker === "agent_1" || t.speaker === "agent_2")
+    .map((t) => {
+      const label = t.speaker === "agent_1" ? "Arjun (Proponent)" : "Meera (Challenger)";
+      return `**${label}:** ${t.content}`;
+    });
+  return [
+    `**Round ${currentRound} of ${totalRounds}**`,
+    ...speakerLines,
+    "Your turn — share your viewpoint (type or use the microphone), or click **End session**.",
+  ].join("\n\n");
+}
+
+function formatGdScorecard(summary: Record<string, any>): string {
+  const humanTurns = Number(summary.human_turns_count ?? 0) || 0;
+  if (!humanTurns) {
+    return [
+      "🏁 **Group Discussion ended — no score yet**",
+      "You didn't submit a response during this discussion, so no scores were generated.",
+    ].join("\n\n");
+  }
+  const scores100 = (summary.scores_100 || {}) as Record<string, number | undefined>;
+  const metricOrder: Array<[string, string]> = [
+    ["overall", "Overall"],
+    ["grammar", "Grammar"],
+    ["vocabulary", "Vocabulary"],
+    ["fluency", "Fluency"],
+    ["clarity", "Clarity"],
+    ["relevance", "Relevance"],
+    ["logical_thinking", "Logical Thinking"],
+    ["confidence", "Confidence"],
+  ];
+  const scoreLines = metricOrder
+    .filter(([key]) => typeof scores100[key] === "number")
+    .map(([key, label]) => `• **${label}:** ${scores100[key]}/100`);
+
+  const parts = ["🏆 **Group Discussion Complete**"];
+  if (scoreLines.length) {
+    parts.push(`📊 **Performance Scorecard** (${humanTurns} response${humanTurns === 1 ? "" : "s"} evaluated):\n${scoreLines.join("\n")}`);
+  } else {
+    parts.push("📊 **Performance Scorecard:** Evaluation was temporarily unavailable; your transcript is saved.");
+  }
+  if (summary.summary_feedback) parts.push(`💬 **Summary:**\n${summary.summary_feedback}`);
+  if (Array.isArray(summary.strengths) && summary.strengths.length) {
+    parts.push(`✨ **Strengths:**\n${summary.strengths.map((s: string) => `• ${s}`).join("\n")}`);
+  }
+  if (Array.isArray(summary.areas_to_improve) && summary.areas_to_improve.length) {
+    parts.push(`🎯 **Areas to Improve:**\n${summary.areas_to_improve.map((s: string) => `• ${s}`).join("\n")}`);
+  }
+  if (summary.recommendation) parts.push(`🚀 **Recommendation:**\n${summary.recommendation}`);
+  return parts.join("\n\n");
 }
 
 function itemText(item: PronunciationItemPayload): string {
@@ -563,6 +638,33 @@ export async function handleCommunicationText(
     }
   }
 
+  if (command === "download_gd_pdf") {
+    if (!state.sessionId || !state.authToken) {
+      return showMenu(state, "No completed Group Discussion session found to download.");
+    }
+    try {
+      await downloadGdReportPdf(state.authToken, state.sessionId);
+      return {
+        state: { ...state, step: "main_menu" as const },
+        messages: [{
+          text: "Your Group Discussion Report PDF has been downloaded successfully! 📄✨\n\nWhat would you like to practice next?",
+          options: MENU_OPTIONS,
+        }],
+      };
+    } catch (error) {
+      return {
+        state: { ...state, step: "main_menu" as const },
+        messages: [{
+          text: `Could not download the Group Discussion report PDF: ${(error as Error).message}`,
+          options: [
+            { label: "📄 Try Download PDF Again", value: "download_gd_pdf" },
+            ...MENU_OPTIONS,
+          ],
+        }],
+      };
+    }
+  }
+
   if (state.step === "main_menu") {
     if (command === "dashboard") return showDashboard(state);
     if (command === "history") return showHistory(state);
@@ -593,7 +695,131 @@ export async function handleCommunicationText(
         messages: [{ text: "Choose a pronunciation practice mode:", options: PRONUNCIATION_MODE_OPTIONS }],
       };
     }
+    if (command === "group_discussion") {
+      return {
+        state: { ...state, step: "awaiting_gd_difficulty" },
+        messages: [{
+          text: "Welcome to Group Discussion! You will debate alongside Arjun and Meera.\n\nChoose a difficulty level:",
+          options: GD_DIFFICULTY_OPTIONS,
+        }],
+      };
+    }
     return showMenu(state, "Pick an option below to get started.");
+  }
+
+  if (state.step === "awaiting_gd_difficulty") {
+    const selectedDiff: Difficulty = (["easy", "medium", "hard"].includes(command) ? command : "medium") as Difficulty;
+    try {
+      const { topics } = await getGdTopics(state.authToken!, selectedDiff);
+      const topicOptions: ChatOption[] = (topics || []).slice(0, 6).map((t, idx) => ({
+        label: t.title,
+        value: `gd_topic_${idx}`,
+        description: t.description,
+      }));
+      return {
+        state: { ...state, difficulty: selectedDiff, step: "awaiting_gd_topic", gdTopics: topics },
+        messages: [{
+          text: `Difficulty set to **${selectedDiff}**. Pick a Group Discussion topic below, or type your own topic:`,
+          options: topicOptions,
+        }],
+      };
+    } catch (error) {
+      return showMenu(state, `Could not load Group Discussion topics: ${(error as Error).message}`);
+    }
+  }
+
+  if (state.step === "awaiting_gd_topic") {
+    const match = /^gd_topic_(\d+)$/.exec(command);
+    const chosen = match ? state.gdTopics?.[Number(match[1])] : undefined;
+    const topicTitle = chosen?.title || trimmed;
+    const topicDescription = chosen?.description || `Discuss: ${topicTitle}`;
+    const topicSource = chosen?.source || "custom";
+    try {
+      const result = await startGd(state.authToken!, {
+        difficulty: state.difficulty,
+        topicTitle,
+        topicDescription,
+        topicSource,
+        totalRounds: 3,
+      });
+      return {
+        state: {
+          ...state,
+          step: "gd_turn",
+          activeModule: "gd",
+          sessionId: result.session_id,
+          turnNumber: result.current_round,
+          totalTurns: result.total_rounds,
+          gdTopicTitle: topicTitle,
+          gdTopics: undefined,
+          gdTurns: result.turns,
+          gdNewTurns: result.turns,
+        },
+        messages: [{
+          text: `**Topic:** ${topicTitle}\n\n${formatGdTurns(result.turns, result.current_round, result.total_rounds)}`,
+          options: [{ label: "End session", value: "end_session" }],
+        }],
+      };
+    } catch (error) {
+      return showMenu(state, `Could not start Group Discussion: ${(error as Error).message}`);
+    }
+  }
+
+  if (state.step === "gd_turn") {
+    if (command === "end_session") {
+      try {
+        const res = await endGd(state.authToken!, state.sessionId!);
+        const hasTurns = Boolean(res.summary?.human_turns_count);
+        return {
+          state: { ...state, step: "main_menu" as const },
+          messages: [{
+            text: formatGdScorecard(res.summary || {}),
+            options: hasTurns
+              ? [{ label: "📄 Download PDF Report", value: "download_gd_pdf" }, ...MENU_OPTIONS]
+              : MENU_OPTIONS,
+          }],
+        };
+      } catch (error) {
+        return showMenu(state, `Could not end Group Discussion: ${(error as Error).message}`);
+      }
+    }
+    try {
+      const submissionId = `gd-${state.sessionId}-${state.turnNumber ?? 1}-${Date.now()}`.slice(0, 64);
+      const res = await respondGd(state.authToken!, state.sessionId!, trimmed, submissionId);
+      if (res.done) {
+        const hasTurns = Boolean(res.summary?.human_turns_count);
+        return {
+          state: { ...state, step: "main_menu" as const },
+          messages: [{
+            text: `${formatGdScorecard(res.summary || {})}\n\nYour Group Discussion Report PDF is ready:`,
+            options: hasTurns
+              ? [{ label: "📄 Download PDF Report", value: "download_gd_pdf" }, ...MENU_OPTIONS]
+              : MENU_OPTIONS,
+          }],
+        };
+      }
+      return {
+        state: {
+          ...state,
+          turnNumber: res.current_round,
+          totalTurns: res.total_rounds,
+          gdTurns: [...(state.gdTurns || []), ...(res.new_turns || [])],
+          gdNewTurns: res.new_turns,
+        },
+        messages: [{
+          text: formatGdTurns(res.new_turns, res.current_round, res.total_rounds),
+          options: [{ label: "End session", value: "end_session" }],
+        }],
+      };
+    } catch (error) {
+      return {
+        state,
+        messages: [{
+          text: `Could not submit your Group Discussion response: ${(error as Error).message}`,
+          options: [{ label: "End session", value: "end_session" }],
+        }],
+      };
+    }
   }
 
   if (state.step === "awaiting_writing_topic") {

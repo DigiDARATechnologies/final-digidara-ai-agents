@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
-from ..models import PronunciationAttempt, PronunciationSession, SpeakingSession, WritingSession
+from ..models import GdSession, PronunciationAttempt, PronunciationSession, SpeakingSession, WritingSession
 
 history_bp = Blueprint("history", __name__)
 
@@ -20,13 +20,14 @@ def list_history():
         per_page = 10
     per_page = max(1, min(per_page, 50))
     item_type = (request.args.get("type") or "all").strip().lower()
-    if item_type not in {"all", "speaking", "writing", "pronunciation"}:
-        return jsonify({"success": False, "message": "type must be all, speaking, writing or pronunciation", "error_code": "INVALID_TYPE"}), 400
+    if item_type not in {"all", "speaking", "writing", "pronunciation", "gd"}:
+        return jsonify({"success": False, "message": "type must be all, speaking, writing, pronunciation or gd", "error_code": "INVALID_TYPE"}), 400
 
     speaking = []
     writing = []
     pronunciation_sessions = []
     standalone_attempts = []
+    gd_sessions = []
 
     if item_type in {"all", "speaking"}:
         speaking = SpeakingSession.query.filter(
@@ -46,12 +47,18 @@ def list_history():
                 PronunciationAttempt.session_id.is_(None),
             ).all()
         )
+    if item_type in {"all", "gd"}:
+        gd_sessions = GdSession.query.filter(
+            GdSession.user_id == user_id,
+            GdSession.status.in_(["completed", "early_ended"]),
+        ).all()
 
     items = (
         [s.to_summary_dict() for s in speaking]
         + [s.to_summary_dict() for s in writing]
         + [s.to_summary_dict() for s in pronunciation_sessions]
         + [a.to_summary_dict() for a in standalone_attempts]
+        + [g.to_summary_dict() for g in gd_sessions]
     )
     items.sort(key=lambda s: s["created_at"] or "", reverse=True)
     total = len(items)
@@ -90,6 +97,9 @@ def unified_detail(session_id):
     pronunciation = PronunciationAttempt.query.filter_by(id=session_id, user_id=user_id).first()
     if pronunciation:
         return jsonify({"success": True, "data": {"session": pronunciation.to_detail_dict()}})
+    gd_session = GdSession.query.filter_by(id=session_id, user_id=user_id).first()
+    if gd_session:
+        return jsonify({"success": True, "data": {"session": gd_session.to_detail_dict()}})
     return jsonify({"success": False, "message": "Session not found.", "error_code": "SESSION_NOT_FOUND"}), 404
 
 
@@ -119,3 +129,11 @@ def pronunciation_detail(attempt_id):
         return jsonify({"success": True, "data": {"session": pron_session.to_detail_dict()}, **pron_session.to_detail_dict()})
     attempt = PronunciationAttempt.query.filter_by(id=attempt_id, user_id=user_id).first_or_404()
     return jsonify({"success": True, "data": {"session": attempt.to_detail_dict()}, **attempt.to_detail_dict()})
+
+
+@history_bp.get("/gd/<int:session_id>")
+@jwt_required()
+def gd_detail(session_id):
+    user_id = int(get_jwt_identity())
+    session = GdSession.query.filter_by(id=session_id, user_id=user_id).first_or_404()
+    return jsonify({"success": True, "data": {"session": session.to_detail_dict()}, **session.to_detail_dict()})

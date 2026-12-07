@@ -1,5 +1,6 @@
 import { pickIndianVoice } from "./indianVoice";
 import { speakNatural, stopSpeaking } from "./voiceEngine";
+import { loadVoicePrefs } from "./voicePrefs";
 
 /**
  * Hybrid Voice Engine: natural voice (lib/voiceEngine.ts) with browser fallback.
@@ -10,6 +11,7 @@ import { speakNatural, stopSpeaking } from "./voiceEngine";
  */
 
 let activeAudioElement: HTMLAudioElement | null = null;
+let coachSpeechSession = 0;
 
 /** The device's Indian voice, used only when the platform voice is unreachable. */
 export function selectBestCoachVoice(): SpeechSynthesisVoice | null {
@@ -44,6 +46,7 @@ export interface CoachSpeechOptions {
   pitch?: number;
   volume?: number;
   voiceName?: "nova" | "shimmer" | "alloy";
+  speakerGender?: "male" | "female";
   authToken?: string;
   preferNeural?: boolean;
   onStart?: () => void;
@@ -53,6 +56,7 @@ export interface CoachSpeechOptions {
 
 /** Stop any currently playing coach audio (both neural HTML5 audio and browser speech). */
 export function stopCoachAudio(): void {
+  coachSpeechSession += 1;
   stopSpeaking();
   if (activeAudioElement) {
     try {
@@ -68,6 +72,22 @@ export function stopCoachAudio(): void {
   }
 }
 
+function pickGenderedVoice(gender?: "male" | "female"): SpeechSynthesisVoice | null {
+  if (!gender || typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return selectBestCoachVoice();
+  }
+  const voices = window.speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+  if (!voices.length) return selectBestCoachVoice();
+  const maleHints = /\b(male|man|ravi|prabhat|hemant|daniel|alex|david|mark|george|oliver|ryan|guy|aaron)\b/i;
+  const femaleHints = /\b(female|woman|heera|neerja|priya|veena|samantha|victoria|karen|zira|hazel|susan|aria|jenny|ava|alice)\b/i;
+  const hint = gender === "male" ? maleHints : femaleHints;
+  return (
+    voices.find((v) => /in/i.test(v.lang) && hint.test(v.name)) ||
+    voices.find((v) => hint.test(v.name)) ||
+    selectBestCoachVoice()
+  );
+}
+
 /** Fallback: Play through calibrated Phase 1 browser voice. */
 export function playBrowserCoachSpeech(text: string, options: CoachSpeechOptions = {}): boolean {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
@@ -78,11 +98,11 @@ export function playBrowserCoachSpeech(text: string, options: CoachSpeechOptions
   const processedText = formatCoachSpeechText(text);
   const utterance = new SpeechSynthesisUtterance(processedText);
   utterance.rate = options.rate ?? 0.90;
-  utterance.pitch = options.pitch ?? 1.02;
+  utterance.pitch = options.pitch ?? (options.speakerGender === "male" ? 0.86 : options.speakerGender === "female" ? 1.12 : 1.02);
   utterance.volume = options.volume ?? 1.0;
   utterance.lang = "en-IN";
 
-  const voice = selectBestCoachVoice();
+  const voice = pickGenderedVoice(options.speakerGender);
   if (voice) {
     utterance.voice = voice;
     utterance.lang = voice.lang || "en-IN";
@@ -97,14 +117,43 @@ export function playBrowserCoachSpeech(text: string, options: CoachSpeechOptions
 }
 
 /**
- * Speak as the coach, through the natural voice engine (warm persona, always
- * English, sentence-by-sentence so it starts fast), which falls back to the
- * browser voice on its own. Only onStart and onEnd fire: an error ends in
- * the fallback, so callers that resume listening from both never resume twice.
+ * Speak as the coach through the natural voice engine, falling back to the
+ * browser's SpeechSynthesis voice when the platform voice is unavailable
+ * (e.g. local dev without an orchestrator OpenAI API key).
+ * Only onStart and onEnd fire once so callers that resume listening never
+ * resume twice.
  */
 export async function playCoachSpeech(text: string, options: CoachSpeechOptions = {}): Promise<void> {
   stopCoachAudio();
-  await speakNatural(formatCoachSpeechText(text), { onStart: options.onStart, onEnd: options.onEnd ?? options.onError });
+  const mySession = coachSpeechSession;
+  const formatted = formatCoachSpeechText(text);
+  const onEnd = options.onEnd ?? options.onError;
+
+  if (!formatted || !loadVoicePrefs().enabled) {
+    onEnd?.();
+    return;
+  }
+
+  let naturalStarted = false;
+  let naturalEnded = false;
+  const spoken = await speakNatural(formatted, {
+    onStart: () => {
+      naturalStarted = true;
+      options.onStart?.();
+    },
+    onEnd: () => {
+      naturalEnded = true;
+      if (naturalStarted) onEnd?.();
+    },
+  });
+
+  if (mySession !== coachSpeechSession) return;
+  if (spoken) {
+    if (!naturalEnded) onEnd?.();
+    return;
+  }
+
+  playBrowserCoachSpeech(text, options);
 }
 
 /** Compatibility helper for existing SpeechSynthesisUtterance references. */
