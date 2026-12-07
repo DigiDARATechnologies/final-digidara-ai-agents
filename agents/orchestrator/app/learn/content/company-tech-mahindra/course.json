@@ -1,0 +1,63 @@
+{
+  "slug": "company-tech-mahindra",
+  "title": "Tech Mahindra Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "TM",
+  "color": "#334155",
+  "order": 5,
+  "kind": "tutorial",
+  "summary": "The complete Tech Mahindra preparation for freshers: ASE and SuperCoder roles, the aptitude test with essay, technical MCQs, Automata Fix debugging, coding with tested solutions, the psychometric and AI communication tests, interview questions with answers and a full mock test.",
+  "outcomes": [
+    "Know the Associate Software Engineer and SuperCoder routes and every test in the process",
+    "Clear the quantitative, logical and English sections and write a 200-word essay",
+    "Find and fix bugs quickly in Automata Fix questions",
+    "Solve Tech Mahindra coding problems, from basic to SuperCoder level",
+    "Answer the psychometric test honestly and prepare for the AI communication test",
+    "Answer technical and HR interview questions and test yourself with a full mock test"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the Tech Mahindra process",
+      "summary": "Roles, salary, eligibility, every online test and the targets to aim for.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "aptitude",
+      "title": "Aptitude and essay",
+      "summary": "Quantitative aptitude, logical reasoning, English and the short essay.",
+      "lessons": ["quantitative-aptitude", "logical-reasoning", "english-and-essay"]
+    },
+    {
+      "id": "technical",
+      "title": "Technical and psychometric",
+      "summary": "Programming and CS fundamentals MCQs, and the personality test.",
+      "lessons": ["technical-mcqs", "psychometric-test"]
+    },
+    {
+      "id": "coding",
+      "title": "Automata Fix and coding",
+      "summary": "Debugging given code, then basic and SuperCoder-level problems with tested solutions.",
+      "lessons": ["automata-fix", "coding-section", "supercoder-coding"]
+    },
+    {
+      "id": "interview",
+      "title": "Communication and interviews",
+      "summary": "The AI communication test, and technical and HR questions with answers.",
+      "lessons": ["ai-communication-assessment", "technical-interview", "hr-interview"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock test",
+      "summary": "A full Tech Mahindra practice test with answers.",
+      "lessons": ["mock-test"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for the ASE route and the SuperCoder route.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}

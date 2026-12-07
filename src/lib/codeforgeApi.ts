@@ -187,12 +187,18 @@ export interface EvaluationResult {
   tests: EvaluationTest[];
 }
 
-export function runProblem(sessionToken: string, problem_id: number, sourceCode: string) {
-  return invoke<EvaluationResult>("run_problem", { sessionToken, problem_id, sourceCode });
+/** The camera-proctored session watching this call (Hard/Professional
+ * practice and every assessment); the gateway checks it is the learner's own. */
+function watched(proctorSessionId?: string): { proctor_session_id?: string } {
+  return proctorSessionId ? { proctor_session_id: proctorSessionId } : {};
 }
 
-export function submitProblem(sessionToken: string, problem_id: number, sourceCode: string) {
-  return invoke<EvaluationResult>("submit_problem", { sessionToken, problem_id, sourceCode });
+export function runProblem(sessionToken: string, problem_id: number, sourceCode: string, proctorSessionId?: string) {
+  return invoke<EvaluationResult>("run_problem", { sessionToken, problem_id, sourceCode, ...watched(proctorSessionId) });
+}
+
+export function submitProblem(sessionToken: string, problem_id: number, sourceCode: string, proctorSessionId?: string) {
+  return invoke<EvaluationResult>("submit_problem", { sessionToken, problem_id, sourceCode, ...watched(proctorSessionId) });
 }
 
 export interface McqAnswerResult {
@@ -205,8 +211,8 @@ export interface McqAnswerResult {
   explanation: string;
 }
 
-export function submitMcqAnswer(sessionToken: string, problem_id: number, selectedKey: string) {
-  return invoke<McqAnswerResult>("submit_mcq_answer", { sessionToken, problem_id, selectedKey });
+export function submitMcqAnswer(sessionToken: string, problem_id: number, selectedKey: string, proctorSessionId?: string) {
+  return invoke<McqAnswerResult>("submit_mcq_answer", { sessionToken, problem_id, selectedKey, ...watched(proctorSessionId) });
 }
 
 export interface TutorGuidance {
@@ -220,6 +226,54 @@ export interface TutorGuidance {
 
 export function askTutor(sessionToken: string, problem_id: number, submissionId: number, hintLevel = 2) {
   return invoke<{ guidance: TutorGuidance }>("tutor", { sessionToken, problem_id, submissionId, hintLevel });
+}
+
+/** One reply of the level-aware AI tutor, already cut to what the learner's
+ * level may see (Beginner: a small fix; Hard: the line, no fix; ...). */
+export interface TutorReply {
+  source: "ai" | "guided";
+  hintLevel: 1 | 2 | 3 | 4;
+  hintName: "Understand" | "Approach" | "Steps" | "Pinpoint";
+  message: string;
+  steps: string[];
+  checkQuestion: string;
+  focusLine: number | null;
+  code: string | null;
+  fullSolutionAllowed: false;
+}
+
+export interface TutorPolicyView {
+  level: "beginner" | "medium" | "hard" | "professional";
+  maxHint: number;
+  ladder: number[];
+  hintNames: Record<string, string>;
+  codeAllowed: boolean;
+  stepsAllowed: boolean;
+  offerHintAfterFailures: number | null;
+  dailyReplyLimit: number;
+  hintsGiven: number;
+  repliesLeftToday: number;
+  nextHint: { available: boolean; needsRun: boolean; level: number | null };
+}
+
+export interface TutorChatResult {
+  reply: TutorReply;
+  atLimit: boolean;
+  policy: TutorPolicyView;
+}
+
+/** The next hint ("hint") or an answer to the learner's own question. */
+export function tutorChat(sessionToken: string, problem_id: number, kind: "hint" | "question", question?: string, sourceCode?: string) {
+  return invoke<TutorChatResult>("tutor_chat", {
+    sessionToken, problem_id, kind,
+    ...(question ? { question } : {}),
+    ...(sourceCode !== undefined ? { sourceCode } : {}),
+  });
+}
+
+export function tutorHistory(sessionToken: string, problem_id: number) {
+  return invoke<{ messages: { role: "student" | "tutor"; kind: string; hintLevel: number | null; content: Record<string, unknown>; createdAt: string | null }[]; policy: TutorPolicyView }>(
+    "tutor_history", { sessionToken, problem_id });
 }
 
 export function getDashboard(sessionToken: string) {
@@ -296,7 +350,8 @@ export interface AssessmentItem {
 
 export interface Assessment {
   id: number;
-  status: "in_progress" | "submitted" | "expired";
+  /** "terminated": ended by proctoring (too many warnings), never a pass. */
+  status: "in_progress" | "submitted" | "expired" | "terminated";
   technology: string;
   started_at: string | null;
   deadline_at: string | null;
@@ -334,10 +389,10 @@ export function startAssessment(sessionToken: string, technology_slug: string) {
   return invoke<{ assessment: Assessment }>("start_assessment", { sessionToken, technology_slug });
 }
 
-export function getAssessmentProblem(sessionToken: string, assessment_id: number, position: number) {
-  return invoke<{ problem: AssessmentProblem }>("assessment_problem", { sessionToken, assessment_id, position });
+export function getAssessmentProblem(sessionToken: string, assessment_id: number, position: number, proctorSessionId?: string) {
+  return invoke<{ problem: AssessmentProblem }>("assessment_problem", { sessionToken, assessment_id, position, ...watched(proctorSessionId) });
 }
 
-export function finishAssessment(sessionToken: string, assessment_id: number) {
-  return invoke<{ assessment: Assessment }>("finish_assessment", { sessionToken, assessment_id });
+export function finishAssessment(sessionToken: string, assessment_id: number, proctorSessionId?: string) {
+  return invoke<{ assessment: Assessment }>("finish_assessment", { sessionToken, assessment_id, ...watched(proctorSessionId) });
 }

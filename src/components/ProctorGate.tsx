@@ -27,6 +27,9 @@ interface Props {
   label: string;
   /** Too many warnings: end the interview or viva. */
   onTerminate: () => void;
+  /** The session as the server keeps it, whenever it changes (Coding Practice
+   * sends its id with every code run so the agent knows it is watched). */
+  onSession?: (state: ProctorState) => void;
   children: ReactNode;
   /** Where to draw it, when that place comes and goes (the latest chat message).
    * The camera, full screen and the watching carry on while there is none. */
@@ -119,7 +122,7 @@ async function openCamera(): Promise<MediaStream> {
  * finding is sent to the server, which keeps the score and decides when too
  * many warnings end the test.
  */
-export default function ProctorGate({ agentName, refId, sessionId, label, onTerminate, children, slot }: Props) {
+export default function ProctorGate({ agentName, refId, sessionId, label, onTerminate, onSession, children, slot }: Props) {
   const [phase, setPhase] = useState<"consent" | "starting" | "live">("consent");
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
@@ -137,6 +140,8 @@ export default function ProctorGate({ agentName, refId, sessionId, label, onTerm
   const terminatedRef = useRef(false);
   const onTerminateRef = useRef(onTerminate);
   onTerminateRef.current = onTerminate;
+  const onSessionRef = useRef(onSession);
+  onSessionRef.current = onSession;
   // An assessment attempt is started on the link's page, where the learner agreed.
   const presetRef = useRef(Boolean(sessionId && isFreshSession(sessionId)));
 
@@ -146,6 +151,7 @@ export default function ProctorGate({ agentName, refId, sessionId, label, onTerm
     const previous = sessionRef.current;
     sessionRef.current = next;
     setSession(next);
+    onSessionRef.current?.(next);
     if (next.terminated && !terminatedRef.current) {
       terminatedRef.current = true;
       onTerminateRef.current();

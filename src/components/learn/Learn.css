@@ -82,12 +82,14 @@
 .lh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
 .lh-card { display: flex; flex-direction: column; gap: 14px; text-align: left; padding: 20px; border-radius: 14px; border: 1px solid var(--line); background: #fff; font: inherit; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
 .lh-card:hover { border-color: #c7cdd8; box-shadow: 0 10px 26px -18px rgb(17 24 39 / .3); }
-.lh-card-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.lh-card-icon { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: color-mix(in srgb, var(--cc, var(--c)) 13%, #fff); color: var(--cc, var(--c)); font-size: 14px; font-weight: 800; }
+.lh-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex: 1; }
+.lh-card-icon { flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 14px; background: color-mix(in srgb, var(--cc, var(--c)) 13%, #fff); color: var(--cc, var(--c)); font-size: 17px; font-weight: 800; }
+.lh-card-icon.has-logo { background: #f4f6fa; border: 1px solid var(--line); }
+.lh-card-icon img { width: 40px; height: 40px; object-fit: contain; }
+.lh-card-chips { margin-top: -2px; }
 .lh-card-body { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .lh-card-body b { font-size: 18px; color: var(--ink); }
 .lh-card-body small { color: var(--muted); font-size: 14px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.lh-card-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text); font-weight: 600; }
 
 /* ---------- paths and search results ---------- */
 .lh-paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
@@ -269,3 +271,22 @@
 .lh-soon { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
 .lh-soon li { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 10px; border: 1px dashed #d1d5db; background: #fff; color: var(--muted); font-weight: 600; font-size: 14px; }
 .lh-soon span { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 5px; border-radius: 8px; background: #f3f4f6; color: var(--muted); font-size: 11px; font-weight: 700; }
+
+/* The Company Prep strip on the Learning Hub home */
+.lh-company-strip { display: flex; align-items: center; gap: 16px; width: 100%; margin: 0 0 30px; padding: 18px 22px; border: 0; border-radius: 16px; background: linear-gradient(110deg, #2f4fe8 0%, #5b2bd6 100%); color: #fff; font: inherit; text-align: left; cursor: pointer; box-shadow: 0 16px 32px -24px rgb(49 46 129 / .8); transition: transform .15s, box-shadow .15s; }
+.lh-company-strip:hover { transform: translateY(-2px); box-shadow: 0 20px 36px -22px rgb(49 46 129 / .85); }
+.lh-company-strip:focus-visible { outline: 2px solid #1e3a8a; outline-offset: 3px; }
+.lh-company-strip-icon { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: rgb(255 255 255 / .16); font-size: 24px; }
+.lh-company-strip-text { display: grid; gap: 3px; flex: 1; }
+.lh-company-strip-text b { font-size: 17px; }
+.lh-company-strip-text small { font-size: 13.5px; color: rgb(255 255 255 / .85); }
+.lh-company-strip-cta { flex: none; padding: 9px 16px; border-radius: 10px; background: #fff; color: #2f3fd6; font-size: 14px; font-weight: 700; }
+
+@media (max-width: 560px) {
+  .lh-company-strip { flex-wrap: wrap; }
+  .lh-company-strip-cta { width: 100%; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lh-company-strip { transition: none; }
+  .lh-company-strip:hover { transform: none; }
+}

@@ -1,5 +1,6 @@
 jest.mock('../../src/lib/session', () => ({ sessionToken: () => 'token' }));
 jest.mock('../../src/lib/voiceApiBase', () => ({ VOICE_API_BASE: 'http://api.test' }));
+jest.mock('../../src/lib/browserSpeech', () => ({ speakBrowserText: jest.fn() }));
 
 // The voice element: plays when asked and ends when the test says so.
 const mockPlayers: FakeAudio[] = [];
@@ -23,6 +24,7 @@ class FakeAudio {
 const spoken: string[] = [];
 beforeEach(() => {
   jest.useFakeTimers();
+  jest.clearAllMocks();
   mockPlayers.length = 0;
   spoken.length = 0;
   (globalThis as unknown as { Audio: typeof FakeAudio }).Audio = FakeAudio;
@@ -34,6 +36,7 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 import { createSpeechQueue, stopSpeaking } from '../../src/lib/voiceEngine';
+import { speakBrowserText } from '../../src/lib/browserSpeech';
 
 async function flush(ms = 0) {
   await jest.advanceTimersByTimeAsync(ms);
@@ -59,6 +62,32 @@ test('after the opening words, the rest of a streamed reply is made as one piece
   await flush();
   mockPlayers[1].onended?.();
   await flush();
+  expect(onEnd).toHaveBeenCalledTimes(1);
+  stopSpeaking();
+});
+
+test('uses browser speech once when orchestrator voice returns 503', async () => {
+  globalThis.fetch = jest.fn(async (_url: string) => ({
+    ok: false,
+    status: 503,
+  }) as Response) as unknown as typeof fetch;
+  (speakBrowserText as jest.Mock).mockImplementation(async (_text, handlers) => {
+    handlers?.onStart?.();
+    handlers?.onEnd?.();
+    return true;
+  });
+
+  const onEnd = jest.fn();
+  const queue = createSpeechQueue({ onEnd }, true);
+  queue.push('What is your strongest technical skill?');
+  queue.end();
+  await flush();
+
+  expect(speakBrowserText).toHaveBeenCalledTimes(1);
+  expect(speakBrowserText).toHaveBeenCalledWith(
+    'What is your strongest technical skill?',
+    expect.objectContaining({ onStart: expect.any(Function), onEnd: expect.any(Function) }),
+  );
   expect(onEnd).toHaveBeenCalledTimes(1);
   stopSpeaking();
 });

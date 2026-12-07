@@ -352,3 +352,21 @@ def test_an_account_that_must_verify_its_email_cannot_use_agents(client, upstrea
         session.get(User, "learner").email_verified = True
         session.commit()
     assert invoke(client, "generate").status_code == 200
+
+
+def test_a_browser_supplied_learner_never_reaches_the_agent(monkeypatch):
+    """Agents trust `learner` (Coding's level locks and its AI tutor's
+    level-based help): when the gateway's own lookup fails, the agent gets no
+    learner context, never the one the browser put in the body."""
+    def broken(user_id, agent_name):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(gateway.learner_service, "learner_context", broken)
+    envelope = {"action": "tutor_chat", "payload": {}, "learner": {"level": "beginner"}}
+    gateway._add_learner_context("codeforge_agent", envelope, "learner")
+    assert "learner" not in envelope
+
+    monkeypatch.setattr(gateway.learner_service, "learner_context", lambda user_id, agent_name: {"level": "hard"})
+    envelope = {"action": "tutor_chat", "payload": {}, "learner": {"level": "beginner"}}
+    gateway._add_learner_context("codeforge_agent", envelope, "learner")
+    assert envelope["learner"]["level"] == "hard"

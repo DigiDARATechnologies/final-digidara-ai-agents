@@ -13,11 +13,12 @@
       "action": {
         "type": "string",
         "enum": [
-          "health", "ensure_session", "start_interview", "submit_answer",
+          "health", "ensure_session", "analyze_resume", "start_interview", "submit_answer",
           "end_interview", "exit_interview", "active_interview",
           "daily_usage", "dashboard", "history", "history_detail",
           "profile", "update_profile", "record_focus_event",
-          "download_report", "export_user_data", "delete_user_data"
+          "download_report", "export_user_data", "delete_user_data", "answer_closing_question",
+          "transcribe_conversation"
         ]
       },
       "payload": { "type": "object" }

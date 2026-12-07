@@ -65,6 +65,7 @@ def transcribe():
     round_type = "technical"
     subject = None
     question = None
+    candidate_name = " ".join(str(request.form.get("candidate_name") or "").split())[:100]
     raw_interview_id = request.form.get("interview_id")
     # A preview transcribes the answer so far while the candidate is still
     # speaking (phones show it live in the answer box). It is never the
@@ -134,6 +135,7 @@ def transcribe():
                 subject=subject,
                 question=question,
                 content_type=audio_type,
+                candidate_name=candidate_name,
             )
     except Exception:
         log(

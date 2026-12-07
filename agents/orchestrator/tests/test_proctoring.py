@@ -533,3 +533,73 @@ def test_staff_see_only_their_own_assessments_and_students_sittings(api, intervi
     pdf = api.get(f"/organizations/{org_id}/proctoring/{sittings['p']}/interview.pdf", headers=auth(priya))
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     assert api.get(f"/organizations/{org_id}/proctoring/{sittings['r']}/interview", headers=auth(priya)).status_code == 404
+
+
+# --- Coding Practice -----------------------------------------------------------
+
+def _coding_session(api, ref="practice:chat-1:1", user="learner"):
+    return api.post("/proctoring/sessions", headers=auth(user),
+                    json={"agent_name": "codeforge_agent", "ref": ref, "consent": True}).json()
+
+
+def test_coding_practice_ends_on_the_third_warning(api):
+    started = _coding_session(api)
+    assert started["max_warnings"] == 2 and started["settings"]["webcam"]
+    state = api.post(f"/proctoring/sessions/{started['id']}/events", headers=auth(), json={"events": [
+        {"kind": "focus_lost"}, {"kind": "camera_off"}]}).json()
+    assert state["warnings"] == 2 and not state["terminated"]
+    state = api.post(f"/proctoring/sessions/{started['id']}/events", headers=auth(),
+                     json={"events": [{"kind": "fullscreen_exit"}]}).json()
+    assert state["terminated"] and state["warnings"] == 3
+
+
+def test_coding_counts_a_second_face_or_a_phone_but_not_looking_down(api, database, monkeypatch):
+    seen = iter([{"faces": 0, "phone": False}, {"faces": 2, "phone": False}, {"faces": 1, "phone": True}])
+    monkeypatch.setattr(service, "_vision_check", lambda raw: next(seen))
+    sid = _coding_session(api)["id"]
+    for _ in range(3):
+        api.post(f"/proctoring/sessions/{sid}/snapshots", headers=auth(), json={"image": "data:image/jpeg;base64," + JPEG})
+    state = api.get(f"/proctoring/sessions/{sid}", headers=auth()).json()
+    # No face (eyes on the keyboard) costs integrity only; two faces and a phone are warnings.
+    assert state["warnings"] == 2 and state["integrity"] == 75 and not state["terminated"]
+
+
+def test_other_agents_keep_their_warning_rules(api, database, monkeypatch):
+    monkeypatch.setattr(service, "_vision_check", lambda raw: {"faces": 2, "phone": True})
+    sid = api.post("/proctoring/sessions", headers=auth(),
+                   json={"agent_name": "mock_interview_agent", "ref": "77", "consent": True}).json()["id"]
+    api.post(f"/proctoring/sessions/{sid}/snapshots", headers=auth(), json={"image": "data:image/jpeg;base64," + JPEG})
+    state = api.get(f"/proctoring/sessions/{sid}", headers=auth()).json()
+    assert state["warnings"] == 0 and state["max_warnings"] == 3
+
+
+def test_the_gateway_hands_coding_only_the_callers_own_session(api):
+    mine = _coding_session(api)
+    theirs = _coding_session(api, user="other")
+    envelope = {"action": "run_problem", "payload": {"proctor_session_id": mine["id"]},
+                "proctoring": {"status": "active", "ref": "assessment:1"}}
+    gateway._add_proctoring_context("codeforge_agent", envelope, "learner")
+    assert envelope["proctoring"] == {"session_id": mine["id"], "status": "active", "ref": "practice:chat-1:1",
+                                      "warnings": 0, "max_warnings": 2}
+    forged = {"action": "run_problem", "payload": {"proctor_session_id": theirs["id"]}, "proctoring": {"status": "active"}}
+    gateway._add_proctoring_context("codeforge_agent", forged, "learner")
+    assert "proctoring" not in forged
+    other_agent = {"action": "x", "payload": {"proctor_session_id": mine["id"]}, "proctoring": {"status": "active"}}
+    gateway._add_proctoring_context("mock_interview_agent", other_agent, "learner")
+    assert "proctoring" not in other_agent
+
+
+def test_an_ended_coding_assessment_session_tells_the_agent(api, monkeypatch):
+    told = []
+
+    async def fake_invoke(agent_name, action, payload, user, caller=None):
+        told.append((agent_name, action, payload["proctor_session_id"], user.id))
+
+    monkeypatch.setattr(gateway, "invoke_json", fake_invoke)
+    practice = _coding_session(api)
+    api.post(f"/proctoring/sessions/{practice['id']}/events", headers=auth(), json={"events": [{"kind": "focus_lost"}] * 3})
+    assert told == []  # a practice sitting has no attempt to close
+    exam = _coding_session(api, ref="assessment:12")
+    state = api.post(f"/proctoring/sessions/{exam['id']}/events", headers=auth(), json={"events": [{"kind": "focus_lost"}] * 3}).json()
+    assert state["terminated"]
+    assert told == [("codeforge_agent", "proctoring_check", exam["id"], "learner")]

@@ -41,6 +41,14 @@ export interface MockInterviewAnswerResult {
   answered_question_verdict?: { verdict?: string | null; reason?: string | null };
 }
 
+export interface MockInterviewResumeContext {
+  skills: string[];
+  projects: string[];
+  experience: string[];
+  internships: string[];
+  target_role?: string;
+}
+
 export interface MockInterviewSummary {
   provisional?: boolean;
   report_status?: "provisional" | "completed";
@@ -74,8 +82,8 @@ export interface MockInterviewSummary {
   }>;
 }
 
-function invoke<T>(action: string, payload: Record<string, unknown>): Promise<T> {
-  return invokeAgent<T>(INVOKE_URL, action, payload, 1, TIMEOUT_MS);
+function invoke<T>(action: string, payload: Record<string, unknown>, timeoutMs = TIMEOUT_MS): Promise<T> {
+  return invokeAgent<T>(INVOKE_URL, action, payload, 1, timeoutMs);
 }
 
 export async function checkMockInterviewHealth(): Promise<boolean> {
@@ -95,11 +103,29 @@ export function startMockInterview(sessionToken: string, input: {
   subject?: string;
   role_name?: string;
   resolved_subjects?: string[];
+  resume_context?: MockInterviewResumeContext;
   difficulty: string;
   interview_mode: "course" | "custom_topic" | "role" | "weak_topic_practice";
   num_questions: 5 | 10 | 15;
 }) {
   return invoke<MockInterviewQuestion>("start_interview", { sessionToken, ...input });
+}
+
+export async function analyzeMockInterviewResume(sessionToken: string, file: File): Promise<MockInterviewResumeContext> {
+  if (!file || file.size === 0) throw new Error("The selected resume is empty.");
+  if (file.size > 5 * 1024 * 1024) throw new Error("Upload a resume smaller than 5 MB.");
+  if (!/\.(pdf|docx|txt)$/i.test(file.name)) throw new Error("Upload a PDF, DOCX, or TXT resume.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
+  }
+  return invoke<MockInterviewResumeContext>("analyze_resume", {
+    sessionToken,
+    filename: file.name,
+    file_data: btoa(binary),
+  }, 60_000);
 }
 
 export function submitMockInterviewAnswer(sessionToken: string, interviewId: number, questionOrder: number, answer: string, timeTakenSec = 0, timedOut = false) {
@@ -114,14 +140,29 @@ export async function transcribeMockInterviewAudio(
   interviewId: number,
   questionOrder: number,
   audio: Blob,
+  candidateName?: string,
 ) {
   return invoke<{ transcript: string; audio_path?: string | null }>("transcribe_audio", {
     sessionToken,
     interview_id: interviewId,
     question_order: questionOrder,
+    candidate_name: candidateName?.slice(0, 100),
     audio_data: await audioBlobToBase64(audio),
     audio_type: baseAudioType(audio),
   });
+}
+
+/** Server-side transcription for the introduction and closing discussion,
+ * which happen outside a scored interview question. */
+export async function transcribeMockInterviewConversationAudio(sessionToken: string, audio: Blob, focus?: string, candidateName?: string): Promise<string> {
+  const response = await invoke<{ transcript: string }>("transcribe_conversation", {
+    sessionToken,
+    focus: focus?.slice(0, 150),
+    candidate_name: candidateName?.slice(0, 100),
+    audio_data: await audioBlobToBase64(audio),
+    audio_type: baseAudioType(audio),
+  }, 60_000);
+  return response.transcript;
 }
 
 /** The answer so far, transcribed while the candidate is still speaking (a
@@ -145,6 +186,12 @@ export async function transcribeMockInterviewPreview(
 
 export function endMockInterview(sessionToken: string, interviewId: number) {
   return invoke<MockInterviewSummary>("end_interview", { sessionToken, interview_id: interviewId });
+}
+
+export function answerMockInterviewClosingQuestion(sessionToken: string, interviewId: number, question: string, focus?: string) {
+  return invoke<{ answer: string }>("answer_closing_question", {
+    sessionToken, interview_id: interviewId, question, focus,
+  });
 }
 
 /** An exit grades the questions already answered: their scorecard and marks

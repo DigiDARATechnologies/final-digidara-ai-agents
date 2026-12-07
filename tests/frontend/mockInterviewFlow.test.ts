@@ -1,5 +1,6 @@
 jest.mock('../../src/lib/mockInterviewApi', () => ({
   ensureMockInterviewSession: jest.fn(),
+  answerMockInterviewClosingQuestion: jest.fn(),
   getActiveMockInterview: jest.fn(),
   startMockInterview: jest.fn(),
   submitMockInterviewAnswer: jest.fn(),
@@ -14,6 +15,13 @@ import { createInitialMockInterviewState, handleMockInterviewText, openMockInter
 const user = { id: 'u1', name: 'Asha Rao', email: 'asha@example.com', mobile: '', initial: 'A' };
 const mocked = api as jest.Mocked<typeof api>;
 const withSession = (extra: Partial<MockInterviewFlowState> = {}): MockInterviewFlowState => ({ ...createInitialMockInterviewState(), sessionToken: 'token', ...extra });
+async function chooseQuestionCount(state: MockInterviewFlowState, count: '5' | '10' | '15') {
+  let result = await handleMockInterviewText(state, user, count);
+  if (result.state.step === 'awaiting_introduction') {
+    result = await handleMockInterviewText(result.state, user, 'I am practising for my next interview.');
+  }
+  return result;
+}
 
 test('opening the chat creates a session and offers both rounds', async () => {
   mocked.ensureMockInterviewSession.mockResolvedValue({ sessionToken: 'token', student_id: 1 });
@@ -21,7 +29,7 @@ test('opening the chat creates a session and offers both rounds', async () => {
   const { state, messages } = await openMockInterviewChat(user);
   expect(mocked.ensureMockInterviewSession).toHaveBeenCalledWith('u1', 'Asha Rao', 'asha@example.com');
   expect(state.sessionToken).toBe('token');
-  expect(messages[0].options?.map((o) => o.value)).toEqual(['technical', 'hr']);
+  expect(messages[0].options?.map((o) => o.value)).toEqual(['technical', 'resume_upload', 'hr']);
 });
 
 test('a failed session surfaces a retry option instead of throwing', async () => {
@@ -41,10 +49,12 @@ test('a technical custom-topic round asks for a topic, then starts at the learne
   expect(result.state).toMatchObject({ step: 'choose_question_count', subject: 'Python', difficulty: 'beginner' });
 
   mocked.startMockInterview.mockResolvedValue({ interview_id: 9, question_order: 1, question: 'What is a list?', total_questions: 10 });
-  result = await handleMockInterviewText(result.state, user, '10');
-  expect(mocked.startMockInterview).toHaveBeenCalledWith('token', { round_type: 'technical', interview_mode: 'custom_topic', subject: 'Python', difficulty: 'beginner', num_questions: 10 });
+  result = await chooseQuestionCount(result.state, '10');
+  expect(mocked.startMockInterview).toHaveBeenCalledWith('token', { round_type: 'technical', interview_mode: 'custom_topic', subject: 'Python', resolved_subjects: ['Python'], difficulty: 'beginner', num_questions: 10 });
   expect(result.state).toMatchObject({ step: 'in_interview', interviewId: 9, questionOrder: 1 });
-  expect(result.messages[1].text).toContain('What is a list?');
+  expect(result.messages[0].text).toContain('What is a list?');
+  expect(result.messages).toHaveLength(1);
+  expect(result.messages[0].text).not.toContain('Your interview has started');
 });
 
 test('starting a new interview while a finished one waits for its report shows that report, not its last question', async () => {
@@ -53,7 +63,7 @@ test('starting a new interview while a finished one waits for its report shows t
   result = await handleMockInterviewText(result.state, user, 'Excel');
   mocked.startMockInterview.mockResolvedValue({ interview_id: 30, question_order: 15, question: 'How would you troubleshoot an Excel dashboard?', total_questions: 15, resumed_existing: true, awaiting_report: true });
   mocked.endMockInterview.mockResolvedValue({ total_marks: 10, max_marks: 15, scorecard: [] } as never);
-  result = await handleMockInterviewText(result.state, user, '5');
+  result = await chooseQuestionCount(result.state, '5');
   expect(mocked.endMockInterview).toHaveBeenCalledWith('token', 30);
   expect(result.state.step).toBe('completed');
   expect(result.messages.map((m) => m.text).join(' ')).not.toContain('How would you troubleshoot');
@@ -68,7 +78,7 @@ test('a report that cannot be made still offers a way out of the interview', asy
   mocked.endMockInterview.mockRejectedValue(new Error('This interview is not ready to complete.'));
   // Closing it failed too, so the learner is offered the way out.
   mocked.exitMockInterview.mockRejectedValueOnce(new Error('offline'));
-  result = await handleMockInterviewText(result.state, user, '5');
+  result = await chooseQuestionCount(result.state, '5');
   expect(result.state.step).toBe('in_interview');
   expect(result.messages[result.messages.length - 1].options?.map((o) => o.value)).toEqual(['retry_report', 'exit_interview']);
 });
@@ -79,7 +89,7 @@ test('a resumed interview whose next question was just issued continues with it'
   result = await handleMockInterviewText(result.state, user, 'Excel');
   mocked.endMockInterview.mockClear();
   mocked.startMockInterview.mockResolvedValue({ interview_id: 32, question_order: 4, real_question_index: 4, question: 'What is a pivot table?', total_questions: 5, resumed_existing: true, awaiting_report: false });
-  result = await handleMockInterviewText(result.state, user, '5');
+  result = await chooseQuestionCount(result.state, '5');
   expect(mocked.endMockInterview).not.toHaveBeenCalled();
   expect(result.state).toMatchObject({ step: 'in_interview', interviewId: 32, questionOrder: 4 });
   expect(result.messages[1].text).toContain('What is a pivot table?');
@@ -101,7 +111,7 @@ test('a technical role round sends the selected role to the backend', async () =
   expect(result.state.roleName).toBe('AI Engineer');
   mocked.startMockInterview.mockResolvedValue({ interview_id: 10, question_order: 1, question: 'What is retrieval?', total_questions: 10 });
   expect(result.state.step).toBe('choose_question_count');
-  await handleMockInterviewText(result.state, user, '10');
+  await chooseQuestionCount(result.state, '10');
   expect(mocked.startMockInterview).toHaveBeenCalledWith('token', { round_type: 'technical', interview_mode: 'role', role_name: 'AI Engineer', difficulty: 'beginner', num_questions: 10 });
 });
 
@@ -109,8 +119,46 @@ test('an HR round skips the topic step', async () => {
   const result = await handleMockInterviewText(withSession(), user, 'hr');
   expect(result.state.step).toBe('choose_question_count');
   mocked.startMockInterview.mockResolvedValue({ interview_id: 11, question_order: 1, question: 'Tell me about yourself.', total_questions: 10 });
-  await handleMockInterviewText(result.state, user, '10');
+  await chooseQuestionCount(result.state, '10');
   expect(mocked.startMockInterview).toHaveBeenCalledWith('token', { round_type: 'hr', interview_mode: 'course', subject: undefined, difficulty: 'beginner', num_questions: 10 });
+});
+
+test('skipping the introduction does not thank the learner for an introduction', async () => {
+  const state = withSession({ step: 'choose_question_count', roundType: 'technical', interviewMode: 'custom_topic', subject: 'Python', difficulty: 'beginner' });
+  const prompt = await handleMockInterviewText(state, user, '5');
+  expect(prompt.state.step).toBe('awaiting_introduction');
+  mocked.startMockInterview.mockResolvedValue({ interview_id: 50, question_order: 1, question: 'What is a dictionary?', total_questions: 5 });
+  const started = await handleMockInterviewText(prompt.state, user, 'skip_introduction');
+  expect(started.state.step).toBe('in_interview');
+  expect(started.messages[0].text).toContain('No problem. Let’s begin');
+  expect(started.messages[0].text).not.toContain('Thanks for the introduction');
+});
+
+test('HR interview starts with its generated question and no generic start paragraph', async () => {
+  const state = await handleMockInterviewText(withSession(), user, 'hr');
+  mocked.startMockInterview.mockResolvedValue({ interview_id: 61, question_order: 1, question: 'Tell me about a time you handled conflict.', total_questions: 5, round_type: 'hr' });
+  const started = await chooseQuestionCount(state.state, '5');
+  expect(started.state).toMatchObject({ step: 'in_interview', roundType: 'hr' });
+  expect(started.messages.at(-1)?.text).toContain('Tell me about a time you handled conflict.');
+  expect(started.messages.map((message) => message.text).join(' ')).not.toContain('Your interview has started');
+});
+
+test('closing questions get a concise answer before the report is shown', async () => {
+  const state = withSession({ step: 'awaiting_interview_close', interviewId: 51, roleName: 'Python Developer', conversationalFlow: true });
+  mocked.answerMockInterviewClosingQuestion.mockResolvedValue({ answer: 'Dictionary keys are unique and hashable.' });
+  const reply = await handleMockInterviewText(state, user, 'What can be a dictionary key?');
+  expect(mocked.answerMockInterviewClosingQuestion).toHaveBeenCalledWith('token', 51, 'What can be a dictionary key?', 'Python Developer');
+  expect(reply.state.step).toBe('awaiting_interview_close');
+  expect(reply.messages[0].text).toContain('Dictionary keys are unique and hashable.');
+  expect(reply.messages[0].options?.map((option) => option.value)).toEqual(['show_feedback']);
+});
+
+test('a timed-out answer gets a neutral transition before the next question', async () => {
+  const state = withSession({ step: 'in_interview', conversationalFlow: true, interviewId: 52, question: 'What is a list?', questionOrder: 1, realQuestionIndex: 1, totalQuestions: 5 });
+  mocked.submitMockInterviewAnswer.mockResolvedValue({ question: 'What is a tuple?', question_order: 2, real_question_index: 2, total_questions: 5 });
+  const result = await handleMockInterviewText(state, user, '', { timeTakenSec: 60, timedOut: true });
+  expect(result.messages[1].text).toContain('No worries. Let’s move on to the next question.');
+  expect(result.messages[1].text).not.toContain('Thanks for your answer');
 });
 
 test('answers advance with their timing and finish with the four scores and scorecard', async () => {
@@ -197,7 +245,8 @@ describe('with a target role', () => {
     mocked.getActiveMockInterview.mockResolvedValue({ active: false } as never);
     const { messages } = await openMockInterviewChat(user);
     expect(messages[0].options?.map((o) => o.label)).toEqual([
-      'Technical interview for Python Developer', 'Python interview', 'Django interview', 'SQL interview', 'HR interview for Python Developer',
+      'Technical interview for Python Developer', 'Python interview', 'Django interview', 'SQL interview',
+      'Custom technical interview', 'Upload a resume', 'HR interview for Python Developer',
     ]);
     expect(JSON.stringify(messages)).not.toMatch(/Beginner|Intermediate|Advanced/);
   });
@@ -206,7 +255,7 @@ describe('with a target role', () => {
     let result = await handleMockInterviewText(withSession(), user, 'skill:Django');
     expect(result.state).toMatchObject({ step: 'choose_question_count', subject: 'Django', interviewMode: 'custom_topic', difficulty: 'advanced' });
     mocked.startMockInterview.mockResolvedValue({ interview_id: 12, question_order: 1, question: 'What is an ORM?', total_questions: 5 });
-    result = await handleMockInterviewText(result.state, user, '5');
+    result = await chooseQuestionCount(result.state, '5');
     expect(mocked.startMockInterview).toHaveBeenCalledWith('token', { round_type: 'technical', interview_mode: 'custom_topic', subject: 'Django', difficulty: 'advanced', num_questions: 5 });
   });
 });
@@ -220,7 +269,7 @@ describe('a previous interview whose report can never be made', () => {
     jest.mocked(api.startMockInterview).mockResolvedValueOnce(resumed as never).mockResolvedValueOnce(fresh as never);
     jest.mocked(api.endMockInterview).mockRejectedValueOnce(new Error('This interview is not ready to complete. Answer all main questions or exit the interview instead.'));
     jest.mocked(api.exitMockInterview).mockResolvedValueOnce({ scorecard: [] } as never);
-    const result = await handleMockInterviewText(choosing as never, user, '5');
+    const result = await chooseQuestionCount(choosing as never, '5');
     expect(api.exitMockInterview).toHaveBeenCalledWith('token', 7, 5);
     expect(result.state.step).toBe('in_interview');
     expect(result.state.interviewId).toBe(8);
@@ -232,7 +281,7 @@ describe('a previous interview whose report can never be made', () => {
     jest.mocked(api.startMockInterview).mockResolvedValue(resumed as never);
     jest.mocked(api.endMockInterview).mockRejectedValue(new Error('This interview is not ready to complete.'));
     jest.mocked(api.exitMockInterview).mockResolvedValue({ scorecard: [] } as never);
-    const result = await handleMockInterviewText(choosing as never, user, '5');
+    const result = await chooseQuestionCount(choosing as never, '5');
     expect(api.exitMockInterview).toHaveBeenCalledTimes(1);
     expect(result.state.step).toBe('in_interview');
     jest.mocked(api.startMockInterview).mockReset();
@@ -243,7 +292,7 @@ describe('a previous interview whose report can never be made', () => {
     jest.mocked(api.exitMockInterview).mockClear();
     jest.mocked(api.startMockInterview).mockResolvedValueOnce(resumed as never);
     jest.mocked(api.endMockInterview).mockRejectedValueOnce(new Error('Interview evaluation is temporarily unavailable.'));
-    const result = await handleMockInterviewText(choosing as never, user, '5');
+    const result = await chooseQuestionCount(choosing as never, '5');
     expect(api.exitMockInterview).not.toHaveBeenCalled();
     expect(result.messages.map((m) => m.text).join(' ')).toContain('still processing');
   });

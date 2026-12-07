@@ -19,6 +19,18 @@ export function levelProctored(level: LevelId): boolean {
   return PROCTORED_LEVELS.includes(level);
 }
 
+/** Coding Practice: Hard and Professional practice runs under the camera
+ * (every Professional assessment does, whatever the level). Beginner and
+ * Medium only have copy/paste turned off and a warning for leaving the page. */
+export function codeforgeProctored(level: LevelId): boolean {
+  return levelProctored(level);
+}
+
+/** Beginner/Medium Coding Practice: the browser guards without a camera. */
+export function codeforgeGuarded(level: LevelId): boolean {
+  return !levelProctored(level);
+}
+
 export const EVENT_LABELS: Record<string, string> = {
   focus_lost: "Left the test tab or window",
   fullscreen_exit: "Left full screen",

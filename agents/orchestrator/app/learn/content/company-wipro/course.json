@@ -1,0 +1,63 @@
+{
+  "slug": "company-wipro",
+  "title": "Wipro Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "WIP",
+  "color": "#334155",
+  "order": 3,
+  "kind": "tutorial",
+  "summary": "The complete Wipro preparation for freshers: the Elite National Talent Hunt, Project Engineer and Turbo roles, every section of the online test including the essay, coding with tested solutions, interview questions with answers and a full mock test.",
+  "outcomes": [
+    "Know the Elite NLTH, Project Engineer, Turbo and WILP routes and their eligibility",
+    "Clear the quantitative, logical and verbal sections of the Wipro test",
+    "Write a well-structured essay in 20 minutes",
+    "Solve Wipro coding problems, from basic to Turbo level",
+    "Answer Wipro technical and HR questions and prepare for the communication round",
+    "Test yourself with a full timed mock test"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the Wipro process",
+      "summary": "Roles, eligibility, salary, the test pattern and the targets to aim for.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "aptitude",
+      "title": "Aptitude sections",
+      "summary": "Quantitative, logical and verbal ability in the Wipro style.",
+      "lessons": ["quantitative-ability", "logical-ability", "verbal-ability"]
+    },
+    {
+      "id": "essay",
+      "title": "Essay writing",
+      "summary": "How the essay is judged, a simple structure and sample essays.",
+      "lessons": ["essay-writing"]
+    },
+    {
+      "id": "coding",
+      "title": "Coding",
+      "summary": "How the coding section works, then basic, medium and Turbo-level problems with tested solutions.",
+      "lessons": ["coding-section", "coding-practice", "turbo-coding"]
+    },
+    {
+      "id": "interview",
+      "title": "Interview rounds",
+      "summary": "Technical and HR questions with answers, and the communication round.",
+      "lessons": ["technical-interview", "hr-interview", "communication-round"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock test",
+      "summary": "A full Elite NLTH practice test with answers.",
+      "lessons": ["mock-test-elite"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for the main route and the Turbo route.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}

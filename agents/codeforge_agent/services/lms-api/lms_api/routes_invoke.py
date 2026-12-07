@@ -13,6 +13,7 @@ way require_student validates the X-CodeForge-Session header
 
 from flask import Blueprint, current_app, jsonify, request
 
+from . import tutor_policy
 from .errors import ApiError
 from .readiness import build_student_summary
 from .repository import technology_level
@@ -110,6 +111,52 @@ def _int(value, field):
         raise ApiError(f"{field} is invalid.", 400, "invalid_parameter") from None
 
 
+# Levels whose practice runs only under camera proctoring (every
+# Professional assessment is proctored, whatever the level).
+PROCTORED_LEVELS = ("hard", "professional")
+
+
+def _proctoring(body):
+    """The proctored session the gateway verified for this call: its status
+    and what it watches ("practice:..." or "assessment:<id>"). None without."""
+    value = body.get("proctoring")
+    return value if isinstance(value, dict) else None
+
+
+def _settle_proctoring(body, student_id):
+    """An assessment whose proctored session was ended by too many warnings
+    closes at once as not passed, on the first call that brings the news."""
+    proctoring = _proctoring(body)
+    if not proctoring or proctoring.get("status") != "terminated":
+        return
+    ref = str(proctoring.get("ref") or "")
+    if ref.startswith("assessment:") and ref[len("assessment:"):].isdigit():
+        repo().terminate_assessment(student_id, int(ref[len("assessment:"):]))
+
+
+def _require_proctoring(body, assessment_id=None):
+    """Hard/Professional practice and every assessment need an active
+    proctored session watching them: the practice sitting, or this attempt."""
+    if not current_app.config.get("CODING_PROCTORING_ENABLED", True):
+        return
+    if assessment_id is None:
+        learner = body.get("learner")
+        level = str(learner.get("level") or "").lower() if isinstance(learner, dict) else ""
+        if level not in PROCTORED_LEVELS:
+            return
+        expected = None
+    else:
+        expected = f"assessment:{assessment_id}"
+    proctoring = _proctoring(body)
+    ref = str((proctoring or {}).get("ref") or "")
+    if not proctoring or (ref != expected if expected else not ref.startswith("practice:")):
+        raise ApiError("This is a proctored test: turn on your camera to start.", 403, "proctoring_required")
+    if proctoring.get("status") == "terminated":
+        raise ApiError("This test ended after too many proctoring warnings. Start a new test.", 403, "proctoring_terminated")
+    if proctoring.get("status") != "active":
+        raise ApiError("This proctored test has ended. Start a new test.", 403, "proctoring_required")
+
+
 @invoke_bp.post("/api/invoke")
 def invoke():
     if not current_app.config["CODING_PRACTICE_ENABLED"]:
@@ -158,6 +205,18 @@ def invoke():
         passed = [row for row in (repo().passed_assessments(email) if email else []) if in_periods(row.get("finished_at"), periods)]
         return jsonify(build_student_summary(rows, totals, payload.get("difficulty"), passed))
 
+    if action == "proctoring_check":
+        # The orchestrator tells the agent the moment a proctored session ends
+        # (the learner's browser may never call again). Identity comes from
+        # the gateway, which overwrites payload.email with the verified one.
+        if not str(request.headers.get("X-DigiDARA-User-Id") or "").strip():
+            raise ApiError("Verified SkillDARA identity is required.", 401, "unverified_identity")
+        email = str(payload.get("email", "")).strip().lower()
+        student_id = repo().student_id_by_email(email) if email else None
+        if student_id is not None:
+            _settle_proctoring(body, student_id)
+        return jsonify({"checked": student_id is not None})
+
     if action == "list_languages":
         # Static reference data from Judge0 itself — no session required.
         languages = current_app.extensions["evaluation"].judge.languages()
@@ -177,6 +236,7 @@ def invoke():
         return jsonify(result)
     # Every remaining action requires a real, previously-issued session.
     student = _student_from_payload(payload)
+    _settle_proctoring(body, student["id"])
 
     if action == "dashboard":
         data = repo().dashboard(student["id"])
@@ -222,8 +282,9 @@ def invoke():
         return jsonify({"assessment": repo().start_assessment(student["id"], payload.get("technology_slug"), ASSESSMENT_MINUTES)}), 201
 
     if action == "assessment_problem":
-        problem = repo().assessment_problem(student["id"], _int(payload.get("assessment_id"), "assessment_id"),
-                                            _int(payload.get("position"), "position"))
+        assessment_id = _int(payload.get("assessment_id"), "assessment_id")
+        _require_proctoring(body, assessment_id)
+        problem = repo().assessment_problem(student["id"], assessment_id, _int(payload.get("position"), "position"))
         return jsonify({"problem": problem})
 
     if action == "finish_assessment":
@@ -269,6 +330,7 @@ def invoke():
         item = _assessment_gate(student, problem)
         if item is None:
             _require_level(body, problem.get("difficulty"), student["id"], problem.get("technology_id"))
+        _require_proctoring(body, item["assessment_id"] if item else None)
         mode = "run" if action == "run_problem" else "submit"
         outcome = current_app.extensions["evaluation"].evaluate(
             student["id"], problem_id, payload.get("sourceCode"), mode
@@ -283,6 +345,7 @@ def invoke():
         item = _assessment_gate(student, problem)
         if item is None:
             _require_level(body, problem.get("difficulty"), student["id"], problem.get("technology_id"))
+        _require_proctoring(body, item["assessment_id"] if item else None)
         selected_key = payload.get("selectedKey")
         if not isinstance(selected_key, str) or not selected_key:
             raise ApiError("selectedKey is required.", 400, "invalid_parameter")
@@ -318,9 +381,94 @@ def invoke():
             raise ApiError("The AI tutor is off during a Professional assessment.", 403, "assessment_no_tutor")
         submission = repo().get_submission(student["id"], problem_id, submission_id)
         guidance = current_app.extensions["tutor"].explain(problem_row, submission, hint_level)
+        # The older one-shot explanation keeps to the same level rules as
+        # tutor_chat: no step-by-step workflow and no code at Hard/Professional.
+        policy = tutor_policy.policy_for(tutor_policy.learner_level(body))
+        guidance = {**guidance, "workflow": guidance.get("workflow", []) if policy.steps else [],
+                    "explanation": tutor_policy.prose(policy, guidance.get("explanation"), 1200),
+                    "nextAction": tutor_policy.prose(policy, guidance.get("nextAction"), 300)}
         repo().save_tutor_interaction(
             student["id"], problem_id, submission_id, guidance["errorCategory"], guidance["explanation"]
         )
         return jsonify({"guidance": guidance})
 
+    if action in ("tutor_chat", "tutor_history"):
+        problem_id = _int(payload.get("problem_id"), "problem_id")
+        problem = _tutor_problem(body, student, problem_id)
+        policy = tutor_policy.policy_for(tutor_policy.learner_level(body))
+        state = repo().tutor_state(student["id"], problem_id)
+        latest = repo().latest_submission(student["id"], problem_id)
+        ran_since = _ran_since_last_hint(state, latest)
+        if action == "tutor_history":
+            return jsonify({"messages": repo().tutor_history(student["id"], problem_id),
+                            "policy": _tutor_view(policy, state["max_hint"], state["replies_today"], ran_since)})
+
+        kind = payload.get("kind", "hint")
+        if kind not in ("hint", "question"):
+            raise ApiError("kind must be hint or question.", 400, "invalid_parameter")
+        question = payload.get("question")
+        if kind == "question":
+            if not isinstance(question, str) or not question.strip() or len(question) > 1000:
+                raise ApiError("Your question must contain 1 to 1,000 characters.", 400, "invalid_question")
+            question = question.strip()
+        else:
+            question = None
+        source_code = payload.get("sourceCode")
+        if source_code is not None and (not isinstance(source_code, str) or len(source_code) > 50000):
+            raise ApiError("Source code must contain at most 50,000 characters.", 400, "invalid_source")
+        if state["replies_today"] >= tutor_policy.DAILY_REPLY_LIMIT:
+            raise ApiError("You have used today's tutor help for this problem. Keep trying -- it opens again tomorrow.",
+                           429, "tutor_daily_limit")
+        decision = tutor_policy.allowed_hint(policy, kind, state["max_hint"], ran_since)
+        if decision.needs_run:
+            raise ApiError("Try the last hint first: run your code, then ask for the next hint.", 409, "run_needed")
+
+        history = [{"role": m["role"], "text": m["content"].get("text") or m["content"].get("message") or ""}
+                   for m in repo().tutor_history(student["id"], problem_id, limit=8)]
+        reply = current_app.extensions["tutor"].coach(problem, policy, decision.hint_level, kind, question,
+                                                      source_code, latest, history)
+        repo().save_tutor_exchange(student["id"], problem_id, policy.level, kind, decision.hint_level,
+                                   question or "Next hint", reply, latest["id"] if latest else None)
+        given = max(state["max_hint"], decision.hint_level) if kind == "hint" else state["max_hint"]
+        return jsonify({
+            "reply": reply,
+            "atLimit": decision.at_limit,
+            # A new hint has just seen the latest run, so the next rung waits for another run.
+            "policy": _tutor_view(policy, given, state["replies_today"] + 1, ran_since and kind == "question"),
+        })
+
     raise ApiError(f"Unknown action: {action!r}", 400, "unknown_action")
+
+
+def _tutor_problem(body, student, problem_id):
+    """A coding problem the learner may get tutor help on right now."""
+    problem = repo().problem_for_evaluation(student["id"], problem_id)
+    if problem.get("question_type") == "mcq":
+        raise ApiError("The AI tutor helps with coding problems, not multiple-choice questions.", 409, "tutor_unavailable")
+    # An assessment is your own work: no tutor until it is over.
+    if problem.get("track") == "professional" or repo().assessment_item_for(student["id"], problem_id) is not None:
+        raise ApiError("The AI tutor is off during a Professional assessment.", 403, "assessment_no_tutor")
+    _require_level(body, problem.get("difficulty"), student["id"], problem.get("technology_id"))
+    return problem
+
+
+def _ran_since_last_hint(state, latest):
+    """Whether the learner has run their code since the last hint they got."""
+    if latest is None:
+        return False
+    return not state["has_hint"] or latest["id"] != state["last_hint_submission_id"]
+
+
+def _tutor_view(policy, given, replies_today, ran_since):
+    reached = policy.reached(given)
+    next_hint = tutor_policy.allowed_hint(policy, "hint", given, ran_since)
+    upcoming = policy.next_rung(reached)
+    return {
+        **tutor_policy.describe(policy),
+        "hintsGiven": reached,
+        "repliesLeftToday": max(0, tutor_policy.DAILY_REPLY_LIMIT - replies_today),
+        # The next rung: available now, or waiting for a run of the code
+        # (level None once the learner has every hint their level allows).
+        "nextHint": {"available": upcoming is not None and not next_hint.needs_run,
+                     "needsRun": upcoming is not None and next_hint.needs_run, "level": upcoming},
+    }

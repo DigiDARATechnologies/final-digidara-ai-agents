@@ -1,0 +1,63 @@
+{
+  "slug": "company-hcltech",
+  "title": "HCLTech Placement Preparation",
+  "track": "companies",
+  "level": "All levels",
+  "icon": "HCL",
+  "color": "#334155",
+  "order": 4,
+  "kind": "tutorial",
+  "summary": "The complete HCLTech preparation for freshers: hiring routes and salary tiers, every section of the online test including technical MCQs and output prediction, coding with tested solutions, technical, HR and group discussion rounds, and a full mock test.",
+  "outcomes": [
+    "Know HCLTech's hiring routes, salary tiers and selection rounds",
+    "Clear the quantitative, logical and verbal sections within the 15-minute section timers",
+    "Score well in the technical MCQ section, including C, Java and Python output questions",
+    "Solve HCLTech coding problems with tested solutions",
+    "Answer technical and HR questions and handle a group discussion",
+    "Test yourself with a full timed mock test"
+  ],
+  "chapters": [
+    {
+      "id": "about",
+      "title": "About the HCLTech process",
+      "summary": "Routes, salary tiers, eligibility, the test pattern and the targets to aim for.",
+      "lessons": ["hiring-process", "test-pattern", "selection-tips"]
+    },
+    {
+      "id": "aptitude",
+      "title": "Aptitude sections",
+      "summary": "Quantitative aptitude, logical reasoning and verbal ability in the HCLTech style.",
+      "lessons": ["quantitative-aptitude", "logical-reasoning", "verbal-ability"]
+    },
+    {
+      "id": "technical",
+      "title": "Technical section",
+      "summary": "Programming and CS fundamentals MCQs, and predicting the output of C, Java and Python code.",
+      "lessons": ["programming-mcqs", "cs-fundamentals-mcqs", "output-prediction"]
+    },
+    {
+      "id": "coding",
+      "title": "Coding",
+      "summary": "How coding is tested at HCLTech, then basic and medium problems with tested solutions.",
+      "lessons": ["coding-section", "coding-practice"]
+    },
+    {
+      "id": "interview",
+      "title": "Interview rounds",
+      "summary": "Technical and HR questions with answers, and the group discussion round.",
+      "lessons": ["technical-interview", "hr-interview", "group-discussion"]
+    },
+    {
+      "id": "mock",
+      "title": "Mock test",
+      "summary": "A full HCLTech practice test with answers.",
+      "lessons": ["mock-test"]
+    },
+    {
+      "id": "plan",
+      "title": "Preparation plan",
+      "summary": "A 30-day plan for the whole HCLTech process.",
+      "lessons": ["30-day-plan"]
+    }
+  ]
+}

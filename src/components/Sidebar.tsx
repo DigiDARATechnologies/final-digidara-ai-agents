@@ -32,7 +32,7 @@ export interface SidebarProps {
   onGoHome: () => void;
   onOpenChat: (chatId: string) => void;
   onOpenHelpPage: (page: "help-center" | "release-notes" | "contact" | "bug-report") => void;
-  onNavAction: (action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses") => void;
+  onNavAction: (action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses" | "company-prep") => void;
   onToggleUserMenu: (e: React.MouseEvent) => void;
   onUserMenuAction: (action: "profile" | "settings" | "upgrade" | "logout") => void;
   onToggleChatMenu: (chatId: string, e: React.MouseEvent) => void;
@@ -42,7 +42,7 @@ export interface SidebarProps {
 }
 
 const NAV_VIEW: Record<string, string> = {
-  "my-agents": "store", "learning-dashboard": "learning-dashboard", assessments: "assessments", courses: "courses",
+  "my-agents": "store", "learning-dashboard": "learning-dashboard", assessments: "assessments", courses: "courses", "company-prep": "company-prep",
   readiness: "readiness", leaderboard: "leaderboard", organization: "organization", admin: "admin",
 };
 
@@ -238,6 +238,14 @@ export default function Sidebar({
             </svg>
           </span>
           <span className="label">Courses</span>
+        </button>
+        <button className={`nav-item${NAV_VIEW["company-prep"] && NAV_VIEW["company-prep"] === activeView ? " active-tab" : ""}`} data-nav="company-prep" onClick={() => onNavAction("company-prep")}>
+          <span className="nav-icon">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 20V6.5A1.5 1.5 0 0 1 5.5 5h7A1.5 1.5 0 0 1 14 6.5V20M14 10h4.5a1.5 1.5 0 0 1 1.5 1.5V20M3 20h18M7.5 8.5h3M7.5 12h3M7.5 15.5h3M16.5 13.5h1M16.5 16.5h1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <span className="label">Company Prep</span>
         </button>
         <button className={`nav-item${NAV_VIEW["readiness"] && NAV_VIEW["readiness"] === activeView ? " active-tab" : ""}`} data-nav="readiness" onClick={() => onNavAction("readiness")}>
           <span className="nav-icon">

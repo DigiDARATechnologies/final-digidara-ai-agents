@@ -239,6 +239,36 @@ def _as_int(value):
         return None
 
 
+def _clean_resume_context(value):
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValidationError("resume_context must be an object.")
+    cleaned = {}
+    for field in ("skills", "projects", "experience", "internships"):
+        items = value.get(field, [])
+        if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+            raise ValidationError(f"resume_context.{field} must be a list of text items.")
+        cleaned[field] = [" ".join(item.split())[:260] for item in items if item.strip()][:12]
+    cleaned["target_role"] = " ".join(str(value.get("target_role") or "").split())[:150]
+    return cleaned
+
+
+def _resume_question_areas(resume_context, skills):
+    """Schedule resume evidence categories before rotating through skills."""
+    if not resume_context:
+        return list(skills or [])
+    areas = []
+    if resume_context.get("projects"):
+        areas.append("resume project discussion")
+    if resume_context.get("experience"):
+        areas.append("resume work experience")
+    if resume_context.get("internships"):
+        areas.append("resume internship experience")
+    areas.extend(skills or [])
+    return areas or ["resume experience"]
+
+
 def _batch_evaluations_or_error(interview_row, interview_id, pending_rows):
     """Evaluate every pending answer without leaking 500s: one request for all
     of them first; anything missing or invalid is asked again in small groups
@@ -336,6 +366,7 @@ def start_interview():
         "background_schedule_seconds": 0.0,
     }
     data = request.get_json(silent=True) or {}
+    resume_context = _clean_resume_context(data.get("resume_context"))
     student_id = positive_int(data.get("student_id"), "student_id")
     set_log_context(student_id=student_id)
     round_type = text(
@@ -349,6 +380,8 @@ def start_interview():
     ).lower()
     if interview_mode not in {"course", "custom_topic", "role", "weak_topic_practice"}:
         raise ValidationError("interview_mode is invalid.")
+    if resume_context and (interview_mode != "role" or round_type != "technical"):
+        raise ValidationError("Resume-based interviews must use the technical role workflow.")
 
     raw_subject = data.get("subject")
     subject = raw_subject.strip() if isinstance(raw_subject, str) else None
@@ -407,6 +440,23 @@ def start_interview():
         if not 1 <= len(resolved_subjects) <= 10:
             raise ValidationError("Role interviews need between 1 and 10 skill areas.")
         subject = resolved_subjects[0]
+    elif interview_mode == "custom_topic" and round_type == "technical" and resolved_subjects is not None:
+        if not isinstance(resolved_subjects, list) or not all(isinstance(item, str) for item in resolved_subjects):
+            raise ValidationError("resolved_subjects must be a list of topics.")
+        topics = []
+        seen_topics = set()
+        for item in resolved_subjects:
+            topic = item.strip()
+            if not topic or len(topic) > MAX_SUBJECT_LENGTH:
+                continue
+            key = topic.casefold()
+            if key not in seen_topics:
+                seen_topics.add(key)
+                topics.append(topic)
+        if not 1 <= len(topics) <= 10:
+            raise ValidationError("Custom-topic interviews need between 1 and 10 topics.")
+        resolved_subjects = topics
+        subject = topics[0]
     elif round_type == "technical" and not subject:
         raise ValidationError("Select a preset subject or enter a custom topic.")
     if subject and len(subject) > MAX_SUBJECT_LENGTH:
@@ -489,6 +539,11 @@ def start_interview():
                 # within a Full Stack role) must stay within that explicit
                 # scope instead of expanding back to every role skill.
                 role_skills = list(resolved_subjects or [])
+            elif interview_mode == "custom_topic" and explicit_subject_scope:
+                # A custom-topic interview can rotate through the learner's
+                # explicit topic list instead of collapsing it to the first
+                # subject in the list.
+                role_skills = list(resolved_subjects or [])
             elif round_type == "technical" and role_skill_scope:
                 if interview_mode == "role":
                     inferred = groq_client.infer_role_skills(role_skill_scope, difficulty) or []
@@ -562,6 +617,7 @@ def start_interview():
                         role_context=role_subject_prompt(role_name, skill_area),
                         role_skills=role_skills,
                         skill_area=skill_area,
+                        resume_context=resume_context,
                     )
                     return {**generated, "subject_tag": skill_area or subject_for_question(resolved_subjects, 0)}
             else:
@@ -572,21 +628,29 @@ def start_interview():
                 plan_skills = role_skills if round_type == "technical" else None
 
                 def generate_ai_question(asked, skill_area):
+                    scoped_subject = (
+                        skill_area or question_subject
+                        if interview_mode == "custom_topic" and explicit_subject_scope
+                        else question_subject
+                    )
                     generated = groq_client.generate_question(
-                        round_type, question_subject, difficulty,
+                        round_type, scoped_subject, difficulty,
                         asked_so_far=list(asked), recent_topic_areas=topic_area_context,
                         role_context=role_subject_prompt(role_name, skill_area)
-                        if resolved_subjects else None,
+                        if interview_mode == "role" and resolved_subjects else None,
                         role_skills=role_skills,
                         skill_area=skill_area,
                     )
-                    return {**generated, "subject_tag": skill_area or question_subject}
+                    return {**generated, "subject_tag": skill_area or scoped_subject}
 
             question_generation_started_at = time.perf_counter()
             question_plan = groq_client.build_interview_questions(
                 plan_role, difficulty, round_type, num_questions, generate_ai_question,
                 already_asked_hashes, plan_skills, question_context,
-                skill_order=prioritized_skills if interview_mode in {"role", "weak_topic_practice"} else plan_skills,
+                skill_order=_resume_question_areas(resume_context, prioritized_skills)
+                if resume_context else prioritized_skills
+                if interview_mode in {"role", "weak_topic_practice"} else plan_skills,
+                resume_context=resume_context,
             )
             timing["question_generation_seconds"] = round(
                 time.perf_counter() - question_generation_started_at, 4
@@ -693,7 +757,7 @@ def start_interview():
         student_id, round_type, history_scope, difficulty, interview_id,
         question_plan or [{**generated_question, "source": generated_question.get("source", "ai_generated")}],
     )
-    if interview_mode == "role" and _live_web_search_enabled():
+    if interview_mode == "role" and not resume_context and _live_web_search_enabled():
         background_schedule_started_at = time.perf_counter()
         schedule_live_question_search(
             interview_id,
@@ -719,10 +783,10 @@ def start_interview():
         log(
             logging.INFO,
             "background_live_question_search_disabled",
-            "Live web search is disabled; retaining the all-AI-generated question plan",
+            "Live web search is disabled or omitted for resume-grounded interviews",
             interview_id=interview_id,
             role=role_name,
-            enabled=False,
+            enabled=bool(not resume_context and _live_web_search_enabled()),
         )
     usage_scope.attach(interview_id, creation.get("first_detail_id"))
     set_log_context(interview_id=interview_id)

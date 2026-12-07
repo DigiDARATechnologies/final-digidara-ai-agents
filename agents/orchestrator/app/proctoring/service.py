@@ -10,6 +10,13 @@ score is 100 minus the penalties. Leaving the tab or full screen, and
 reloading the page mid-test, are warnings: one more than the session allows
 ends the test.
 
+Coding Practice (codeforge_agent) is proctored at the Hard and Professional
+levels and in every Professional assessment, more strictly: the third warning
+ends the test, and a second face, a phone or the camera going off count as
+warnings too. The gateway hands the agent the session's status (its signed
+`proctoring` field), so the agent refuses code runs outside an active one;
+when a session watching an assessment ends, the agent is told at once.
+
 An assessment is a mock interview an organization admin configures (round,
 role or topic, number of questions, level, which checks run) and shares as a
 link. The gateway applies the admin's settings to the interview the learner
@@ -46,7 +53,8 @@ from app.organizations import service as org_service
 
 logger = logging.getLogger("orchestrator.proctoring")
 
-PROCTORED_AGENTS = ("mock_interview_agent", "capstone_project_agent")
+PROCTORED_AGENTS = ("mock_interview_agent", "capstone_project_agent", "codeforge_agent")
+CODEFORGE_AGENT = "codeforge_agent"
 CHECKS = ("tab", "fullscreen", "copy_paste", "webcam", "face")
 DEFAULT_MAX_WARNINGS = 3
 # Every check on: Hard/Professional practice sittings.
@@ -70,6 +78,11 @@ PENALTIES: dict[str, tuple[int, str]] = {
 }
 # Findings the learner controls; one more than max_warnings ends the test.
 WARNING_KINDS = frozenset({"focus_lost", "fullscreen_exit", "session_resumed"})
+# Coding Practice: 2 warnings allowed, so the third ends the test, and what
+# the camera sees counts as well. "No face" stays a penalty only: a learner
+# looking down at the keyboard while typing code is not cheating.
+CODEFORGE_SETTINGS = {**FULL_SETTINGS, "max_warnings": 2}
+CODEFORGE_WARNING_KINDS = WARNING_KINDS | {"multiple_faces", "phone", "camera_off", "camera_blocked"}
 
 MAX_EVENTS_PER_CALL = 50
 MAX_EVENTS_PER_SESSION = 500
@@ -196,7 +209,7 @@ def _add_event(session, ps: ProctorSession, kind: str, detail: str = "") -> bool
         return False
     session.add(ProctorEvent(session_id=ps.id, kind=kind, detail=_clean(detail, 255), penalty=penalty))
     ps.integrity = max(0, (ps.integrity if ps.integrity is not None else 100) - penalty)
-    if kind in WARNING_KINDS:
+    if kind in (CODEFORGE_WARNING_KINDS if ps.agent_name == CODEFORGE_AGENT else WARNING_KINDS):
         ps.warnings = (ps.warnings or 0) + 1
         if ps.status == "active" and ps.warnings > settings["max_warnings"]:
             ps.status = "terminated"
@@ -224,7 +237,8 @@ def start_practice(user_id: str, agent_name: str, ref: str, consent: bool) -> di
                 _add_event(session, existing, "session_resumed", "The page was reloaded or reopened.")
                 session.commit()
             return _session_dict(existing)
-        ps = ProctorSession(user_id=user_id, agent_name=agent_name, ref=ref, settings=dict(FULL_SETTINGS))
+        settings = CODEFORGE_SETTINGS if agent_name == CODEFORGE_AGENT else FULL_SETTINGS
+        ps = ProctorSession(user_id=user_id, agent_name=agent_name, ref=ref, settings=dict(settings))
         session.add(ps)
         session.commit()
         return _session_dict(ps)
@@ -236,6 +250,7 @@ def record_events(user_id: str, session_id: str, events: list[dict]) -> dict:
     session = db.get_session()
     try:
         ps = _own_session(session, user_id, session_id)
+        was_active = ps.status == "active"
         if ps.status == "active":
             count = session.query(ProctorEvent).filter_by(session_id=ps.id).count()
             for event in events[:MAX_EVENTS_PER_CALL]:
@@ -247,9 +262,49 @@ def record_events(user_id: str, session_id: str, events: list[dict]) -> dict:
                 if ps.status != "active":
                     break
             session.commit()
-        return _session_dict(ps)
+        state = _session_dict(ps)
     finally:
         session.close()
+    if was_active and state["terminated"]:
+        notify_agent_ended(user_id, state)
+    return state
+
+
+def envelope_state(user_id: str, agent_name: str, session_id) -> dict | None:
+    """What the gateway tells an agent about the proctored session a call
+    names: only the caller's own session for that agent, else None."""
+    if not isinstance(session_id, str) or not session_id or len(session_id) > 64:
+        return None
+    session = db.get_session()
+    try:
+        ps = session.get(ProctorSession, session_id)
+        if ps is None or ps.user_id != user_id or ps.agent_name != agent_name:
+            return None
+        state = _session_dict(ps)
+    finally:
+        session.close()
+    return {"session_id": state["id"], "status": state["status"], "ref": state["ref"],
+            "warnings": state["warnings"], "max_warnings": state["max_warnings"]}
+
+
+def notify_agent_ended(user_id: str, state: dict) -> None:
+    """A Coding Practice session watching an assessment just ended: tell the
+    agent now, so the attempt closes even if the browser never calls again.
+    Best-effort -- the agent also closes it on the learner's next call."""
+    if state.get("agent_name") != CODEFORGE_AGENT or not str(state.get("ref") or "").startswith("assessment:"):
+        return
+    try:
+        import asyncio
+
+        from app.auth import service as auth_service
+        from app.gateway import routes as gateway  # local import: the gateway imports this module
+
+        user = auth_service.get_by_id(user_id)
+        if user is None:
+            return
+        asyncio.run(gateway.invoke_json(CODEFORGE_AGENT, "proctoring_check", {"proctor_session_id": state["id"]}, user))
+    except Exception:
+        logger.warning("could not tell %s that proctored session %s ended", CODEFORGE_AGENT, state.get("id"), exc_info=True)
 
 
 def end_session(user_id: str, session_id: str) -> dict:
@@ -373,6 +428,7 @@ def check_snapshot(snapshot_id: str) -> None:
         ps = session.get(ProctorSession, snapshot.session_id)
         # Photos are only taken while the test runs, so a finding counts even
         # when the check finishes after the test ended.
+        was_active = ps is not None and ps.status == "active"
         if ps is not None:
             if faces == 0:
                 _add_event(session, ps, "no_face", note or "No face in the camera.")
@@ -381,8 +437,12 @@ def check_snapshot(snapshot_id: str) -> None:
             if phone:
                 _add_event(session, ps, "phone", note or "A phone or second screen was seen.")
         session.commit()
+        ended = _session_dict(ps) if was_active and ps.status == "terminated" else None
+        user_id = ps.user_id if ps is not None else None
     finally:
         session.close()
+    if ended and user_id:
+        notify_agent_ended(user_id, ended)
 
 
 _last_purge = 0.0

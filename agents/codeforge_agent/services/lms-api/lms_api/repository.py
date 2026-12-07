@@ -368,10 +368,31 @@ class MySqlRepository:
     def _close(self, cursor, assessment_id, status):
         cursor.execute("SELECT COALESCE(AVG(best_score),0) score FROM coding_assessment_items WHERE assessment_id=%s", (assessment_id,))
         score = round(float(cursor.fetchone()["score"]), 1)
+        # Ended by proctoring: never a pass, whatever was scored before.
+        passed = score >= self.ASSESSMENT_PASS and status != "terminated"
         cursor.execute(
             "UPDATE coding_assessments SET status=%s, finished_at=UTC_TIMESTAMP(), score=%s, passed=%s WHERE id=%s AND status='in_progress'",
-            (status, score, score >= self.ASSESSMENT_PASS, assessment_id),
+            (status, score, passed, assessment_id),
         )
+        return cursor.rowcount == 1
+
+    def terminate_assessment(self, student_id, assessment_id):
+        """Closes the student's running attempt as ended by proctoring.
+        True when it was running (False when it had already ended)."""
+        with connection() as conn, conn.cursor() as cursor:
+            cursor.execute("SELECT id FROM coding_assessments WHERE id=%s AND student_id=%s AND status='in_progress'",
+                           (assessment_id, student_id))
+            if not cursor.fetchone():
+                return False
+            closed = self._close(cursor, assessment_id, "terminated")
+            conn.commit()
+            return closed
+
+    def student_id_by_email(self, email):
+        with connection() as conn, conn.cursor() as cursor:
+            cursor.execute("SELECT id FROM students WHERE email=%s", (email,))
+            row = cursor.fetchone()
+        return row["id"] if row else None
 
     ASSESSMENT_PASS = 70
 
@@ -674,6 +695,72 @@ class MySqlRepository:
                 (student_id, problem_id, submission_id, category, explanation),
             )
             conn.commit()
+
+    # --- AI tutor conversation (tutor_policy) -----------------------------
+
+    def latest_submission(self, student_id, problem_id):
+        """The learner's most recent run or submit of this problem, or None."""
+        with connection() as conn, conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT id,status,source_code,mode,result_json FROM coding_submissions "
+                "WHERE student_id=%s AND problem_id=%s ORDER BY id DESC LIMIT 1",
+                (student_id, problem_id),
+            )
+            row = cursor.fetchone()
+        if row:
+            row["result_json"] = self._json_list(row["result_json"])
+        return row
+
+    def tutor_state(self, student_id, problem_id):
+        """Where the learner is on this problem's hint ladder: the highest
+        hint given, the run the last hint saw, and today's tutor replies."""
+        with connection() as conn, conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT COALESCE(MAX(hint_level),0) max_hint,"
+                "SUM(CASE WHEN created_at >= UTC_DATE() THEN 1 ELSE 0 END) replies_today "
+                "FROM tutor_messages WHERE student_id=%s AND problem_id=%s AND role='tutor'",
+                (student_id, problem_id),
+            )
+            totals = cursor.fetchone()
+            cursor.execute(
+                "SELECT seen_submission_id FROM tutor_messages WHERE student_id=%s AND problem_id=%s "
+                "AND role='tutor' AND kind='hint' ORDER BY id DESC LIMIT 1",
+                (student_id, problem_id),
+            )
+            last_hint = cursor.fetchone()
+        return {
+            "max_hint": int(totals["max_hint"] or 0),
+            "replies_today": int(totals["replies_today"] or 0),
+            "has_hint": last_hint is not None,
+            "last_hint_submission_id": last_hint["seen_submission_id"] if last_hint else None,
+        }
+
+    def save_tutor_exchange(self, student_id, problem_id, learner_level, kind, hint_level, student_text, reply, seen_submission_id):
+        """The learner's request and the tutor's reply, in one transaction."""
+        with connection() as conn, conn.cursor() as cursor:
+            for role, level, content, source in (
+                ("student", None, {"text": student_text}, None),
+                ("tutor", hint_level, reply, reply.get("source")),
+            ):
+                cursor.execute(
+                    "INSERT INTO tutor_messages (student_id,problem_id,role,kind,hint_level,learner_level,seen_submission_id,content,source,created_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,UTC_TIMESTAMP(6))",
+                    (student_id, problem_id, role, kind, level, learner_level, seen_submission_id, json.dumps(content), source),
+                )
+            conn.commit()
+
+    def tutor_history(self, student_id, problem_id, limit=60):
+        """This learner's conversation with the tutor about one problem, oldest first."""
+        with connection() as conn, conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT role,kind,hint_level,content,created_at FROM tutor_messages "
+                "WHERE student_id=%s AND problem_id=%s ORDER BY id DESC LIMIT %s",
+                (student_id, problem_id, int(limit)),
+            )
+            rows = cursor.fetchall()
+        return [{"role": row["role"], "kind": row["kind"], "hintLevel": row["hint_level"],
+                 "content": self._json_dict(row["content"]), "createdAt": self._iso(row["created_at"])}
+                for row in reversed(rows)]
 
     def progress_summary(self, student_id):
         with connection() as conn, conn.cursor() as cursor:

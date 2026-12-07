@@ -164,7 +164,7 @@ def test_the_catalog_has_tracks_paths_and_planned_courses(api):
     catalog = api.get("/courses/hub/catalog", headers=auth("buyer")).json()
     assert catalog["access"]["unlocked"] is True
     tracks = {t["id"]: t for t in catalog["tracks"]}
-    assert set(tracks) == {"technical", "data-ai", "aptitude", "interview", "communication", "projects"}
+    assert set(tracks) == {"technical", "data-ai", "aptitude", "interview", "communication", "projects", "companies"}
     python = next(c for c in tracks["technical"]["courses"] if c["slug"] == "python")
     assert python["status"] == "live" and python["lessons"] >= 13 and python["minutes"] > 0
     assert any(c["status"] == "soon" for c in tracks["technical"]["courses"])      # planned courses are listed too

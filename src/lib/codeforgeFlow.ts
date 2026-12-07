@@ -1,7 +1,9 @@
 import type { ChatOption, User } from "../types";
 import { easyMediumHard, goalLine, goalMatchScore, learnerGoal, learnerLevel, refreshLearnerLevels } from "./learnerContext";
+import type { LevelId } from "./learnerApi";
+import { codeforgeProctored } from "./proctoring";
 import {
-  askTutor,
+  tutorChat,
   ensureSession,
   listCourses,
   listLevelProblems,
@@ -19,9 +21,13 @@ import {
   type EvaluationResult,
   type ProblemSummary,
   type Technology,
+  type TutorChatResult,
   type TutorGuidance,
   type Topic,
 } from "./codeforgeApi";
+
+/** Sent when the proctoring screen ends a test after too many warnings. */
+export const CODEFORGE_PROCTOR_END_ACTION = "__proctoring_ended__";
 
 export type CodeForgeStep =
   | "awaiting_course"
@@ -69,6 +75,43 @@ export interface CodeForgeFlowState {
   lastGuidance?: TutorGuidance;
   /** A running Professional assessment: its id, end time and three problems. */
   assessment?: { id: number; deadline: string | null; technology: string; items: AssessmentItem[]; position: number };
+  /** The camera-proctored session watching this chat (Hard/Professional
+   * practice, every assessment), sent with each run so the agent knows. */
+  proctorSessionId?: string;
+  /** Which practice sitting this is: 3 warnings end a sitting, and the next
+   * one is a new test (a new proctored session) with a different problem. */
+  proctorSitting?: number;
+  /** An assessment opens its first problem only once the camera is on. */
+  awaitingCamera?: boolean;
+  /** Failed runs on the open problem: Beginner and Medium are offered a hint. */
+  failedRuns?: number;
+}
+
+/** The ref a proctored session for this chat is kept under, or null when
+ * nothing is proctored now: every assessment, and Hard/Professional practice
+ * once a problem has been opened in the chat. */
+export function codeforgeProctorRef(chatId: string, state: CodeForgeFlowState | undefined): string | null {
+  if (!state) return null;
+  if (state.assessment) return `assessment:${state.assessment.id}`;
+  if (!state.problemId || !codeforgeProctored(learnerLevel("codeforge_agent"))) return null;
+  return `practice:${chatId}:${state.proctorSitting ?? 1}`;
+}
+
+/** A turn's new state, keeping a camera session id that arrived from the
+ * proctoring screen while the turn ran (`before` is what the turn started
+ * from, `latest` what the chat holds now). A turn that moved to another test
+ * (new sitting, assessment started or ended) or set the id itself wins. */
+export function keepLiveProctoring(latest: CodeForgeFlowState | undefined, before: CodeForgeFlowState, next: CodeForgeFlowState): CodeForgeFlowState {
+  if (!latest || next.proctorSessionId !== before.proctorSessionId) return next;
+  const sameTest = (next.assessment?.id ?? null) === (latest.assessment?.id ?? null)
+    && (next.proctorSitting ?? 1) === (latest.proctorSitting ?? 1);
+  return sameTest ? { ...next, proctorSessionId: latest.proctorSessionId } : next;
+}
+
+/** Beginner/Medium practice with a problem open: copy/paste off, leaving the tab warned (no camera). */
+export function codeforgeGuardActive(state: CodeForgeFlowState | undefined): boolean {
+  return Boolean(state?.problemId && !state.assessment && (state.step === "awaiting_code" || state.step === "awaiting_mcq_answer")
+    && !codeforgeProctored(learnerLevel("codeforge_agent")));
 }
 
 function matchSlugOrName<T extends { slug: string; name: string }>(list: T[], value: string): T | undefined {
@@ -314,19 +357,77 @@ function formatResult(result: EvaluationResult): string {
   return lines.join("\n");
 }
 
-function formatGuidance(guidance: TutorGuidance): string {
-  const lines = [
-    `${guidance.source === "ai" ? "✦ AI Tutor" : "✦ Guided fallback"} — ${guidance.errorCategory}`,
-    "",
-    guidance.explanation,
-    "",
-    "Workflow:",
-    ...guidance.workflow.map((step, i) => `${i + 1}. ${step.replace(/^\s*\d+[.)]\s*/, "")}`),
-    "",
-    `Next: ${guidance.nextAction}`,
-  ];
-  return lines.join("\n");
+const HINT_OPTION: ChatOption = {
+  label: "💡 I'm stuck: give me a hint", value: "tutor_hint",
+  description: "The AI tutor guides you at your level; you write the code",
+};
+
+/** Beginner and Medium are offered a hint after this many failed runs in a row. */
+const OFFER_HINT_AFTER: Partial<Record<LevelId, number>> = { beginner: 2, medium: 3 };
+
+/** How the tutor helps at the learner's level, said when a problem opens. */
+function tutorLine(): string {
+  switch (learnerLevel("codeforge_agent")) {
+    case "beginner": return "Stuck? Ask for a hint or type a question: I'll guide you step by step.";
+    case "medium": return "Stuck? Ask for a hint or type a question: I'll guide you, and you write the code.";
+    case "hard": return "Hard level: the tutor only nudges you (no steps, no code). Ask for a hint or type a question if you're stuck.";
+    default: return "Professional level: the tutor only helps you understand the task. The solution is yours.";
+  }
 }
+
+/** The integrity rules of practice at the learner's level. */
+function practiceRulesLine(): string {
+  return codeforgeProctored(learnerLevel("codeforge_agent"))
+    ? "📷 This is a proctored test: turn on your camera in the Proctored panel. Copy and paste are off, and the 3rd warning ends the test; a new test then starts with a different problem."
+    : "Copy and paste are off, and stay on this tab while you solve it.";
+}
+
+/** What the learner may not get past at their level, once the hints run out. */
+function hintLimitNote(level: string): string {
+  if (level === "beginner" || level === "medium") return "That was the last hint. You have what you need: change the code, then run it again. You can still type a question.";
+  if (level === "hard") return "At Hard level this is as far as hints go: the fix is yours to find. You can still type a question.";
+  return "At Professional level the tutor only helps you understand the task: the solution is yours.";
+}
+
+function formatTutorReply({ reply, policy, atLimit }: TutorChatResult): CodeForgeFlowMessage {
+  const lines = [`💡 ${reply.source === "ai" ? "AI Tutor" : "Tutor"} · Hint ${reply.hintLevel}: ${reply.hintName}`, "", reply.message];
+  if (reply.steps.length) lines.push("", ...reply.steps.map((step, i) => `${i + 1}. ${step}`));
+  if (reply.focusLine) lines.push("", `📍 Look at line ${reply.focusLine} of your code.`);
+  if (reply.code) lines.push("", "```", reply.code, "```");
+  if (reply.checkQuestion) lines.push("", `🤔 ${reply.checkQuestion}`);
+  if (atLimit || policy.nextHint.level === null) lines.push("", hintLimitNote(policy.level));
+  else if (policy.nextHint.needsRun) lines.push("", "Try it in your code and run it: the next hint opens after your next run.");
+  const nextName = policy.nextHint.level ? policy.hintNames[String(policy.nextHint.level)] : undefined;
+  return {
+    text: lines.filter((line, i, all) => line || all[i - 1]).join("\n").trim(),
+    options: policy.nextHint.available && policy.repliesLeftToday > 0 && nextName
+      ? [{ label: `💡 Next hint: ${nextName}`, value: "tutor_hint" }]
+      : undefined,
+  };
+}
+
+/** The next hint, or an answer to the learner's own question, at their level. */
+async function askCodingTutor(state: CodeForgeFlowState, kind: "hint" | "question", question?: string): Promise<CodeForgeResult> {
+  if (!state.sessionToken || !state.problemId) return { state, messages: [{ text: "Open a coding problem first, then I can help with it." }] };
+  try {
+    const result = await tutorChat(state.sessionToken, state.problemId, kind, question?.slice(0, 1000));
+    return { state, messages: [formatTutorReply(result)] };
+  } catch (error) {
+    // The server's reasons are written for the learner (run first, today's limit, ...).
+    return { state, messages: [{ text: `💡 ${(error as Error).message}` }] };
+  }
+}
+
+/** A refusal because the test is camera-proctored: "camera" (not on) or "ended" (3 warnings). */
+function proctoringRefusal(error: unknown): "camera" | "ended" | null {
+  const message = (error as Error)?.message ?? "";
+  if (/too many proctoring warnings/i.test(message)) return "ended";
+  if (/proctored test|turn on your camera/i.test(message)) return "camera";
+  return null;
+}
+
+const CAMERA_NEEDED = "📷 This is a proctored test: turn on your camera in the Proctored panel, then try again.";
+const PROCTOR_ENDED = "🚫 3 proctoring warnings: this test has ended.";
 
 function endsAt(deadline: string | null): string {
   return deadline ? new Date(deadline).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
@@ -362,7 +463,7 @@ function assessmentOptions(state: CodeForgeFlowState): ChatOption[] {
 async function openAssessmentProblem(state: CodeForgeFlowState, position: number): Promise<CodeForgeResult> {
   const a = state.assessment!;
   try {
-    const { problem } = await getAssessmentProblem(state.sessionToken!, a.id, position);
+    const { problem } = await getAssessmentProblem(state.sessionToken!, a.id, position, state.proctorSessionId);
     if (problem.question_type === "mcq") {
       const answered = (a.items.find((item) => item.position === position)?.attempts ?? 0) > 0;
       const options = problem.options ?? {};
@@ -404,11 +505,17 @@ Pick one answer. Only your first answer counts.`,
       }],
     };
   } catch (error) {
-    return endAssessment(state, (error as Error).message);
+    const refusal = proctoringRefusal(error);
+    // The camera is not on yet: the attempt waits for it, it is not ended.
+    if (refusal === "camera") return { state: { ...state, awaitingCamera: true }, messages: [{ text: CAMERA_NEEDED, options: assessmentOptions(state) }] };
+    return endAssessment(state, refusal === "ended" ? PROCTOR_ENDED : (error as Error).message);
   }
 }
 
 function resultText(assessment: Assessment): string {
+  if (assessment.status === "terminated") {
+    return `🚫 The assessment was ended by proctoring, so it does not count as a pass (${assessment.score ?? 0}/100). Start a new attempt from the problem list when you are ready.`;
+  }
   const lines = assessment.items.map((item) => (item.question_type === "mcq"
     ? `Question ${item.position} (${ASSESSMENT_QUESTION_LABELS[item.kind]}): ${item.best_score ? "correct" : "wrong or not answered"}`
     : `Problem ${item.position} (${ASSESSMENT_KIND_LABELS[item.kind]}): ${item.best_score}/100`));
@@ -426,7 +533,7 @@ async function answerAssessmentQuestion(state: CodeForgeFlowState, text: string)
     return { state, messages: [{ text: "Pick one of the answers.", options: [...mcqOptions(options), ...assessmentOptions(state)] }] };
   }
   try {
-    const result = await submitMcqAnswer(state.sessionToken, state.problemId, selectedKey);
+    const result = await submitMcqAnswer(state.sessionToken, state.problemId, selectedKey, state.proctorSessionId);
     const items = a.items.map((item) => (item.position === a.position ? { ...item, attempts: 1, best_score: result.score } : item));
     const next: CodeForgeFlowState = { ...state, step: "awaiting_problem", assessment: { ...a, items } };
     const nextItem = items.find((item) => !item.attempts);
@@ -439,6 +546,9 @@ async function answerAssessmentQuestion(state: CodeForgeFlowState, text: string)
       }],
     };
   } catch (error) {
+    const refusal = proctoringRefusal(error);
+    if (refusal === "ended") return endAssessment(state, PROCTOR_ENDED);
+    if (refusal === "camera") return { state, messages: [{ text: CAMERA_NEEDED, options: [...mcqOptions(options), ...assessmentOptions(state)] }] };
     if (/assessment|ended/i.test((error as Error).message) && !/already answered/i.test((error as Error).message)) {
       return endAssessment(state, "⏱ Time is up.");
     }
@@ -451,8 +561,11 @@ async function endAssessment(state: CodeForgeFlowState, reason?: string): Promis
   const a = state.assessment;
   if (!a) return { state, messages: [] };
   try {
-    const { assessment } = await finishAssessment(state.sessionToken!, a.id);
-    const next: CodeForgeFlowState = { ...state, step: "awaiting_problem", assessment: undefined, problemId: undefined, starterCode: undefined };
+    const { assessment } = await finishAssessment(state.sessionToken!, a.id, state.proctorSessionId);
+    const next: CodeForgeFlowState = {
+      ...state, step: "awaiting_problem", assessment: undefined, problemId: undefined, starterCode: undefined,
+      proctorSessionId: undefined, awaitingCamera: undefined,
+    };
     return {
       state: next,
       messages: [{
@@ -462,7 +575,10 @@ async function endAssessment(state: CodeForgeFlowState, reason?: string): Promis
       }],
     };
   } catch (error) {
-    return { state: { ...state, assessment: undefined }, messages: [{ text: `Could not finish the assessment: ${(error as Error).message}` }] };
+    return {
+      state: { ...state, assessment: undefined, proctorSessionId: undefined, awaitingCamera: undefined },
+      messages: [{ text: `Could not finish the assessment: ${(error as Error).message}` }],
+    };
   }
 }
 
@@ -472,16 +588,52 @@ export async function enterAssessment(state: CodeForgeFlowState, assessment: Ass
     ...state, technologySlug: technology.slug, technologyName: technology.name, courseSlug: technology.courseSlug ?? state.courseSlug,
     courseRole: technology.courseSlug ? currentRole() : state.courseRole,
     assessment: { id: assessment.id, deadline: assessment.deadline_at, technology: assessment.technology, items: assessment.items, position: 1 },
+    // Every assessment is camera-proctored: the first problem opens once the
+    // proctoring session is live (startProctoredAssessment).
+    step: "awaiting_problem", problemId: undefined, problemSlug: undefined, starterCode: undefined, mcqOptions: undefined,
+    lastResult: undefined, lastGuidance: undefined, proctorSessionId: undefined, awaitingCamera: true, failedRuns: 0,
   };
-  const opened = await openAssessmentProblem(next, 1);
   return {
-    ...opened,
+    state: next,
     messages: [{
-      text: assessment.items.every((item) => item.question_type === "mcq")
+      text: `${assessment.items.every((item) => item.question_type === "mcq")
         ? `🎯 Professional assessment · ${technology.name}: ${assessment.items.length} questions, ends at ${endsAt(assessment.deadline_at)}. Each question can be answered once, and 70/100 passes.`
-        : `🎯 Professional assessment · ${technology.name}: ${assessment.items.length} problems, ends at ${endsAt(assessment.deadline_at)}. No AI tutor until you finish; your best submission for each problem counts, and 70/100 passes.`,
-    }, ...opened.messages],
+        : `🎯 Professional assessment · ${technology.name}: ${assessment.items.length} problems, ends at ${endsAt(assessment.deadline_at)}. No AI tutor until you finish; your best submission for each problem counts, and 70/100 passes.`}
+
+📷 This assessment is proctored: your camera stays on, copy and paste are off, and the 3rd warning ends it as not passed. Turn on proctoring below: the first ${assessment.items.every((item) => item.question_type === "mcq") ? "question" : "problem"} opens as soon as it starts.`,
+    }],
   };
+}
+
+/** The camera is on for an assessment waiting for it: open its problem. */
+export async function startProctoredAssessment(state: CodeForgeFlowState, proctorSessionId: string): Promise<CodeForgeResult> {
+  const watched: CodeForgeFlowState = { ...state, proctorSessionId, awaitingCamera: false };
+  if (!state.assessment) return { state: watched, messages: [] };
+  return openAssessmentProblem(watched, state.assessment.position || 1);
+}
+
+/** 3 proctoring warnings ended the test. An assessment closes as not passed;
+ * practice starts a new test: a new sitting (new camera session) on a
+ * different problem of the level. */
+async function proctoringEnded(state: CodeForgeFlowState): Promise<CodeForgeResult> {
+  if (state.assessment) return endAssessment(state, PROCTOR_ENDED);
+  const fresh: CodeForgeFlowState = {
+    ...state, proctorSitting: (state.proctorSitting ?? 1) + 1, proctorSessionId: undefined,
+    failedRuns: 0, lastResult: undefined, lastGuidance: undefined,
+  };
+  const intro: CodeForgeFlowMessage = { text: `${PROCTOR_ENDED} A new test starts now with a different problem: turn on your camera again to begin.` };
+  const other = nextProblem(fresh) ?? fresh.problems.find((p) => p.slug !== fresh.problemSlug);
+  try {
+    if (other) {
+      const opened = await handleCodeForgeText({ ...fresh, step: "awaiting_problem" }, other.slug);
+      return { ...opened, messages: [intro, ...opened.messages] };
+    }
+    if (fresh.courseSlug && fresh.technologySlug) {
+      const opened = await enterLevelProblems(fresh);
+      return { ...opened, messages: [intro, ...opened.messages] };
+    }
+  } catch { /* Offer the ways on below. */ }
+  return { state: { ...fresh, step: "awaiting_problem" }, messages: [{ ...intro, options: afterProblemOptions(fresh) }] };
 }
 
 export async function runCodeForgeCode(
@@ -490,16 +642,26 @@ export async function runCodeForgeCode(
 ): Promise<{ state: CodeForgeFlowState; messages: CodeForgeFlowMessage[] }> {
   if (!state.sessionToken || !state.problemId) return { state, messages: [] };
   try {
-    const result = await runProblem(state.sessionToken, state.problemId, code);
+    const result = await runProblem(state.sessionToken, state.problemId, code, state.proctorSessionId);
     const failed = result.status !== "Accepted";
     if (state.assessment) {
       return { state: { ...state, lastResult: result }, messages: [{ text: formatResult(result), options: assessmentOptions(state) }] };
     }
+    const failedRuns = failed ? (state.failedRuns ?? 0) + 1 : 0;
+    const offerAfter = OFFER_HINT_AFTER[learnerLevel("codeforge_agent")];
+    const offer = failed && offerAfter !== undefined && failedRuns >= offerAfter
+      ? `\n\nStill stuck after ${failedRuns} tries? That's okay: ask for a hint and I'll guide you.`
+      : "";
     return {
-      state: { ...state, lastResult: result, lastGuidance: undefined },
-      messages: [{ text: formatResult(result), options: failed ? [{ label: "Explain this error", value: "explain_error" }] : undefined }],
+      state: { ...state, lastResult: result, lastGuidance: undefined, failedRuns },
+      messages: [{
+        text: formatResult(result) + offer,
+        options: failed ? [HINT_OPTION, { label: "Explain this error", value: "explain_error" }] : undefined,
+      }],
     };
   } catch (error) {
+    const refusal = proctoringRefusal(error);
+    if (refusal) return { state, messages: [{ text: refusal === "camera" ? CAMERA_NEEDED : PROCTOR_ENDED }] };
     return { state, messages: [{ text: `Could not run your code: ${(error as Error).message}` }] };
   }
 }
@@ -510,7 +672,7 @@ export async function submitCodeForgeCode(
 ): Promise<{ state: CodeForgeFlowState; messages: CodeForgeFlowMessage[] }> {
   if (!state.sessionToken || !state.problemId) return { state, messages: [] };
   try {
-    const result = await submitProblem(state.sessionToken, state.problemId, code);
+    const result = await submitProblem(state.sessionToken, state.problemId, code, state.proctorSessionId);
     if (state.assessment) {
       const a = state.assessment;
       const items = a.items.map((item) => (item.position === a.position ? { ...item, best_score: Math.max(item.best_score, result.score) } : item));
@@ -521,13 +683,19 @@ export async function submitCodeForgeCode(
     const problems = accepted ? withSolved(state) : state.problems;
     const nextOptions: ChatOption[] = accepted
       ? afterProblemOptions({ ...state, problems })
-      : [{ label: "Explain this error", value: "explain_error" }, ...afterProblemOptions(state)];
+      : [HINT_OPTION, { label: "Explain this error", value: "explain_error" }, ...afterProblemOptions(state)];
     const levelUp = accepted ? await levelUpMessage(problems) : null;
     return {
-      state: { ...state, problems, step: accepted ? "awaiting_problem" : "awaiting_code", lastResult: result, lastGuidance: undefined },
+      state: {
+        ...state, problems, step: accepted ? "awaiting_problem" : "awaiting_code", lastResult: result, lastGuidance: undefined,
+        failedRuns: accepted ? 0 : (state.failedRuns ?? 0) + 1,
+      },
       messages: [{ text: formatResult(result), options: levelUp ? undefined : nextOptions }, ...(levelUp ? [levelUp] : [])],
     };
   } catch (error) {
+    const refusal = proctoringRefusal(error);
+    if (refusal === "ended" && state.assessment) return endAssessment(state, PROCTOR_ENDED);
+    if (refusal) return { state, messages: [{ text: refusal === "camera" ? CAMERA_NEEDED : PROCTOR_ENDED }] };
     // The attempt's time ran out: show the result instead of an error.
     if (state.assessment && /assessment|ended/i.test((error as Error).message)) return endAssessment(state, "⏱ Time is up.");
     return { state, messages: [{ text: `Could not submit your code: ${(error as Error).message}` }] };
@@ -541,8 +709,16 @@ export async function handleCodeForgeText(
   const trimmed = text.trim();
   const command = trimmed.toLowerCase();
 
+  if (command === CODEFORGE_PROCTOR_END_ACTION) return proctoringEnded(state);
+
   // Inside a Professional assessment only its own commands apply.
   if (state.assessment) {
+    if (state.awaitingCamera && command !== "finish_assessment") {
+      return { state, messages: [{ text: "📷 Turn on proctoring in the panel below: the assessment starts as soon as your camera is on." }] };
+    }
+    if (command === "tutor_hint") {
+      return { state, messages: [{ text: "The AI tutor is off during the assessment. It is back as soon as you finish.", options: assessmentOptions(state) }] };
+    }
     const switchTo = /^assessment_problem_(\d+)$/.exec(command);
     if (switchTo) return openAssessmentProblem(state, Number(switchTo[1]));
     if (command === "finish_assessment") return endAssessment(state);
@@ -560,6 +736,11 @@ export async function handleCodeForgeText(
   if (command === "back_to_technologies") return enterTechnologies(state);
   if ((command === "choose_another_problem" || command === "back_to_topics" || command === "next_topic") && state.technologySlug) {
     return enterLevelProblems(state);
+  }
+  // The level-aware tutor, for the coding problem that is open.
+  if (command === "tutor_hint" && state.problemId) {
+    if (state.step === "awaiting_mcq_answer") return { state, messages: [{ text: "The AI tutor helps with coding problems. Pick the answer you think is right.", options: mcqOptions(state.mcqOptions ?? {}) }] };
+    return askCodingTutor(state, "hint");
   }
   // A problem picked from "Next problem" while a chat is at another step.
   if (state.step !== "awaiting_problem" && state.problems.some((p) => p.slug === command)) {
@@ -629,7 +810,7 @@ export async function handleCodeForgeText(
               lastGuidance: undefined,
             },
             messages: [{
-              text: `${detail.name} (${detail.difficulty})\n\n${detail.description}`,
+              text: `${detail.name} (${detail.difficulty})\n\n${detail.description}\n\n${practiceRulesLine()}`,
               options: mcqOptions(options),
             }],
           };
@@ -649,9 +830,11 @@ export async function handleCodeForgeText(
             starterCode: detail.starter_code,
             lastResult: undefined,
             lastGuidance: undefined,
+            failedRuns: 0,
           },
           messages: [{
-            text: `${detail.name} (${detail.difficulty})\n\n${detail.description}\n\nInput: ${detail.input_format}\nOutput: ${detail.output_format}\nConstraints: ${detail.constraints}\n\n${exampleText}\n\nWrite your ${detail.language} solution below, then Run or Submit.`,
+            text: `${detail.name} (${detail.difficulty})\n\n${detail.description}\n\nInput: ${detail.input_format}\nOutput: ${detail.output_format}\nConstraints: ${detail.constraints}\n\n${exampleText}\n\nWrite your ${detail.language} solution below, then Run or Submit.\n\n${practiceRulesLine()}\n${tutorLine()}`,
+            options: [HINT_OPTION],
           }],
         };
       } catch (error) {
@@ -660,21 +843,15 @@ export async function handleCodeForgeText(
     }
 
     case "awaiting_code": {
+      // The tutor explains at the learner's level: Hard and Professional get
+      // a question back, not the fix (the server cuts the reply to the level).
       if (command === "explain_error") {
-        if (!state.sessionToken || !state.problemId || !state.lastResult) {
-          return { state, messages: [{ text: "Run or submit your code first, then I can explain any error." }] };
-        }
-        try {
-          const { guidance } = await askTutor(state.sessionToken, state.problemId, state.lastResult.submissionId, 2);
-          return { state: { ...state, lastGuidance: guidance }, messages: [{ text: formatGuidance(guidance) }] };
-        } catch (error) {
-          return { state, messages: [{ text: `Could not reach the tutor: ${(error as Error).message}` }] };
-        }
+        if (!state.lastResult) return { state, messages: [{ text: "Run or submit your code first, then I can explain any error.", options: [HINT_OPTION] }] };
+        return askCodingTutor(state, "question", "Explain the error in my last run: what does it mean, and where should I look?");
       }
-      return {
-        state,
-        messages: [{ text: 'Use the Run or Submit buttons to try your code, or click "Explain this error" after a failed attempt.' }],
-      };
+      if (!trimmed) return { state, messages: [{ text: "Use Run or Submit to try your code, or ask me a question.", options: [HINT_OPTION] }] };
+      // Anything typed while coding is a question for the tutor.
+      return askCodingTutor(state, "question", trimmed);
     }
 
     case "awaiting_mcq_answer": {
@@ -687,7 +864,7 @@ export async function handleCodeForgeText(
         return { state, messages: [{ text: "Pick an option from the list.", options: mcqOptions(options) }] };
       }
       try {
-        const result = await submitMcqAnswer(state.sessionToken, state.problemId, selectedKey);
+        const result = await submitMcqAnswer(state.sessionToken, state.problemId, selectedKey, state.proctorSessionId);
         const feedback = [
           result.isCorrect ? "Correct!" : "Not quite.",
           !result.isCorrect ? `Correct answer: ${result.correctKey}. ${options[result.correctKey] ?? ""}` : "",
@@ -703,6 +880,8 @@ export async function handleCodeForgeText(
           ],
         };
       } catch (error) {
+        const refusal = proctoringRefusal(error);
+        if (refusal) return { state, messages: [{ text: refusal === "camera" ? CAMERA_NEEDED : PROCTOR_ENDED, options: mcqOptions(options) }] };
         return { state, messages: [{ text: `Could not submit your answer: ${(error as Error).message}`, options: mcqOptions(options) }] };
       }
     }
