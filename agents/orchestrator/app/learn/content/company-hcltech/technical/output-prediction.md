@@ -219,6 +219,6 @@ print(f(5))
 For loops, write a table with one row per iteration: the loop variable, each changing variable and any output. It takes 30 seconds and prevents most mistakes.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=tracing
 Strengthen your code-reading skills by solving problems in Coding Practice.
 :::

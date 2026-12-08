@@ -109,6 +109,6 @@ What is the mirror image of the lower-case letter **b** in a vertical mirror?
 If you cannot see the rule in 30 seconds, eliminate options that break **any** pattern you can see (count, shading or direction), then choose from what is left.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=abstract
 Practise pattern and reasoning questions in the Aptitude Trainer.
 :::

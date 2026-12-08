@@ -67,7 +67,7 @@ Practise every section with its own 15-minute timer from Week 3 onwards. Getting
 Start Week 1 in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise coding problems in Coding Practice.
 :::
 

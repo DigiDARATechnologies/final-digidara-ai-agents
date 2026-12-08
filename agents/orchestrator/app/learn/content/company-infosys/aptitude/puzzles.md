@@ -87,6 +87,6 @@ A farmer must take a wolf, a goat and a cabbage across a river. The boat holds t
 When a puzzle feels long, name the unknowns (x, y) and write one line per fact. Most Infosys puzzles have two unknowns and two facts.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=puzzles
 Practise puzzle-style questions in the Aptitude Trainer.
 :::

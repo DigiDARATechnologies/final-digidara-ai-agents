@@ -189,6 +189,6 @@ Dynamic programming: best[x] = 1 + the best of best[x − coin]. Greedy fails fo
 IBM interviewers often ask you to explain your test solutions or solve a similar problem live. Know the brute-force idea, the faster idea and the complexity of both for every problem above.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=arrays
 Practise medium problems in Coding Practice.
 :::

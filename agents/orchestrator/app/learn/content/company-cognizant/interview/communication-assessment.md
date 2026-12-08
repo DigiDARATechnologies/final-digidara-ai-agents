@@ -47,6 +47,6 @@ Word groups: "the report" / "before Friday" / "must submit" / "every team member
 Do not stay silent while thinking. If you lose a sentence in the repeat task, say as much of it as you remember; a partial answer scores more than silence.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=read-aloud
 Practise reading aloud, retelling and open questions with the Communication Coach.
 :::

@@ -173,6 +173,6 @@ A power of two has exactly one 1-bit, so `n & (n - 1)` is 0. The `n > 0` check h
 After the sample passes, test edge cases yourself: 0, one element, duplicates and negative numbers. Hidden test cases usually include them.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise easy problems in Coding Practice.
 :::

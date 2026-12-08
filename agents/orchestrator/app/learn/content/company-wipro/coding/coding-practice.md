@@ -159,6 +159,6 @@ print("".join(out))
 Before coding, write two lines: the idea and its complexity. If you can only think of an O(n²) idea, code it anyway: it passes the smaller test cases and earns partial marks.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=arrays
 Practise medium problems in Coding Practice.
 :::

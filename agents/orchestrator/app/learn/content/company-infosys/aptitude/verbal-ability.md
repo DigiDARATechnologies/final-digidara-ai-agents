@@ -194,10 +194,10 @@ Sneha
 Structure every email the same way: subject, greeting, the purpose in the first line, details, what happens next, polite closing and your name. Keep sentences short and check grammar before submitting.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=verbal
 Practise Verbal Ability in the Aptitude Trainer.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Improve your written English with the Communication Coach.
 :::

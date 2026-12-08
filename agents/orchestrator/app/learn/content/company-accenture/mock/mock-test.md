@@ -210,6 +210,6 @@ Two pointers move inwards, skipping consonants, and swap each pair of vowels. Up
 Take more timed tests in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise more coding problems in Coding Practice.
 :::

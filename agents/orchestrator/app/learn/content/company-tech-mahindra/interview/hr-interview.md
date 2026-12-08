@@ -65,6 +65,6 @@ Never speak negatively about your college, teachers or another company. HR looks
 Practise a Tech Mahindra HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Build confidence in spoken English with the Communication Coach.
 :::

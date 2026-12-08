@@ -34,6 +34,7 @@ import {
   type CodeForgeFlowState,
 } from "./lib/codeforgeFlow";
 import { handleAptitudeText, createInitialAptitudeState, openAptitudeChat, type AptitudeFlowState } from "./lib/aptitudeFlow";
+import type { PracticeContext } from "./lib/companyPractice";
 import {
   handleCommunicationText,
   openCommunicationChat,
@@ -1181,7 +1182,9 @@ export default function App() {
     }
   }
 
-  function openAgentChat(agentId: string) {
+  /** `practice` comes only from a Company Prep lesson's "Practise this" box: Aptitude,
+   * Communication and CodeForge then open on that lesson's topics. */
+  function openAgentChat(agentId: string, practice?: PracticeContext) {
     const agent = findAgent(agentId);
     if (!agent || !user) return;
     const chat: Chat = {
@@ -1206,7 +1209,7 @@ export default function App() {
     } else if (agent.kind === "codeforge") {
       setDashboardOpen(false);
       setTyping(true);
-      openCodeForgeChat(user).then(({ state: initialState, messages }) => {
+      openCodeForgeChat(user, practice?.kind === "coding" ? practice : undefined).then(({ state: initialState, messages }) => {
         setCodeforgeStates((prev) => ({ ...prev, [chat.id]: initialState }));
         setChats((prev) => {
           const next = prev.map((c) =>
@@ -1222,7 +1225,7 @@ export default function App() {
     } else if (agent.kind === "aptitude") {
       setDashboardOpen(false);
       setTyping(true);
-      openAptitudeChat(user).then(({ state: initialState, messages }) => {
+      openAptitudeChat(user, practice?.kind === "aptitude" ? practice : undefined).then(({ state: initialState, messages }) => {
         setAptitudeStates((prev) => ({ ...prev, [chat.id]: initialState }));
         setChats((prev) => {
           const next = prev.map((c) =>
@@ -1238,7 +1241,7 @@ export default function App() {
     } else if (agent.kind === "communication") {
       setDashboardOpen(false);
       setTyping(true);
-      openCommunicationChat(user).then(({ state: initialState, messages }) => {
+      openCommunicationChat(user, practice?.kind === "communication" ? practice : undefined).then(({ state: initialState, messages }) => {
         setCommunicationStates((prev) => ({ ...prev, [chat.id]: initialState }));
         setChats((prev) => {
           const next = prev.map((c) =>
@@ -1929,9 +1932,10 @@ export default function App() {
   /** The Aptitude panel's buttons are explicit commands, not typed text: they
    * skip the Conductor (which otherwise answered "hint" itself, behind the
    * live question) and show a readable label instead of the raw command. */
-  function chooseAptitude(value: string) {
+  function chooseAptitude(value: string, optionLabel?: string) {
     const nav = value.match(/^__aptitude_nav:(\d+)$/);
-    const label = nav ? `Question ${nav[1]}`
+    const label = optionLabel ? optionLabel
+      : nav ? `Question ${nav[1]}`
       : value === "hint" ? "Get a hint"
       : value === "skip question" ? "Skip question"
       : value === "exit test" ? "Exit test"

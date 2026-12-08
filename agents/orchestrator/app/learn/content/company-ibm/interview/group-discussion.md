@@ -72,6 +72,6 @@ Shouting over others, repeating the same point, quoting made-up statistics and s
 Practise with friends: pick a topic, set a 10-minute timer and take turns being the one who starts and the one who summarises.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=gd
 Practise structured speaking with the Communication Coach.
 :::

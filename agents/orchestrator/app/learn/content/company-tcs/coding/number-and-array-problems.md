@@ -165,6 +165,6 @@ print(*dup if dup else [-1])
 Test with 0, 1, negative numbers and very large values. For arrays, also try one element and all elements equal.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=arrays
 Solve more number and array problems in Coding Practice.
 :::

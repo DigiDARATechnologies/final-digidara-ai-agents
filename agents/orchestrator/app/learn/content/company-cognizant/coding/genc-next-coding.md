@@ -178,6 +178,6 @@ Each value is the previous one × (n − k + 1) / k, so you do not need to build
 GenC Next interviewers often ask how you solved the coding problems. Know the brute-force idea, the faster idea and the complexity of both for every problem above.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise medium problems in Coding Practice.
 :::

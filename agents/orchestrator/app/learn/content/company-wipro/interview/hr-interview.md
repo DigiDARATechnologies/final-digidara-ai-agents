@@ -71,6 +71,6 @@ Relocation, shifts and the service agreement are common in the Wipro HR round. A
 Practise a Wipro HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Build confidence in spoken English with the Communication Coach.
 :::

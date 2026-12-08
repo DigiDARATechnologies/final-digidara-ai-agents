@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fetchCatalog, LearnApiError, type CourseSummary } from "../../lib/learnApi";
+import type { OpenAgent } from "./LessonBody";
 import LearningHub, { COMPANY_TRACK } from "./LearningHub";
 import "../LearningDashboard.css";
 import "./Learn.css";
@@ -81,7 +82,7 @@ function CompanyCard({ company, course, onOpen }: { company: Company; course?: C
     : <div className="cp-card is-soon" style={style} aria-label={`${company.name}: coming soon`}>{body}</div>;
 }
 
-export default function CompanyPrep({ onBack, onOpenAgent, onBuyCoins }: { onBack?: () => void; onOpenAgent?: (agentId: string) => void; onBuyCoins?: () => void }) {
+export default function CompanyPrep({ onBack, onOpenAgent, onBuyCoins }: { onBack?: () => void; onOpenAgent?: OpenAgent; onBuyCoins?: () => void }) {
   const [courses, setCourses] = useState<Record<string, CourseSummary> | null>(null);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState("");

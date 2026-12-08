@@ -126,6 +126,6 @@ Conclusions: I. Some roses are red. II. All flowers are roses.
 | 15 – 19 | Good. Revise the topics you missed, then take mock test 2. |
 | Below 15 | Go back to the Numerical, Reasoning and Verbal lessons, then retake this test after a week. |
 
-:::practice aptitude
+:::practice aptitude sets=numerical,reasoning,verbal
 Take more timed tests in the Aptitude Trainer.
 :::

@@ -176,6 +176,11 @@ def create_test():
             raise APIError("Choose C, Java, Python or SQL",400,"invalid_technical_language")
         requested_language=language_by_key[requested_language.casefold()]
     student_timezone=valid_timezone(body.get("timezone"))
+    # Company Prep: a lesson's topics for Category Practice. Optional; without
+    # them nothing changes, and topics this category does not have are ignored.
+    raw_topics=body.get("topics")
+    lesson_topics=([str(topic).strip()[:120] for topic in raw_topics if str(topic).strip()][:20]
+                   if mode=="category_practice" and isinstance(raw_topics,list) else [])
     test_id=str(uuid.uuid4())
     selected_topics=None
     mixed_counts=None
@@ -185,11 +190,11 @@ def create_test():
         if level not in CATEGORY_LEVELS:raise APIError("Choose Beginner, Intermediate or Advanced",400,"invalid_level")
         selected_topics=select_topics_for_attempt(
             g.student.id,category,level,CATEGORY_PRACTICE_QUESTION_COUNT,
-            topic_pool=(role_topics_for_level(target_role,target_skills,level)
-                        if category=="Technical Aptitude" and target_role else None),
+            topic_pool=(lesson_topics or (role_topics_for_level(target_role,target_skills,level)
+                        if category=="Technical Aptitude" and target_role else None)),
         )
         technical_language=requested_language if category=="Technical Aptitude" else None
-        slots=build_category_slots(category,level,selected_topics,technical_language=technical_language,rigor=rigor,technical_role=target_role,technical_skills=target_skills)
+        slots=build_category_slots(category,level,selected_topics,technical_language=technical_language,rigor=rigor,technical_role=target_role,technical_skills=target_skills,keep_topics=bool(lesson_topics))
     else:
         if category and category not in CATEGORIES:raise APIError("Choose a valid aptitude category",400,"invalid_category")
         if category or level:raise APIError("Category and level are only accepted for category practice",400,"invalid_mixed_configuration")
