@@ -176,6 +176,6 @@ Compare twice the running sum with the total, which avoids fractions when the to
 AASE interviews often ask you to improve your solution or explain its complexity. Know the brute-force idea and the optimal idea for every problem above.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=arrays
 Practise medium problems in Coding Practice.
 :::

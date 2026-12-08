@@ -71,6 +71,6 @@ The Infosys HR round often feels relaxed, but it still decides your offer. Speak
 Practise an Infosys HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Improve your spoken English and confidence with the Communication Coach.
 :::

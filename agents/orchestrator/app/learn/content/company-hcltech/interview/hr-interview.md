@@ -71,6 +71,6 @@ Do not say you plan to leave soon for higher studies or another job. HR wants pe
 Practise an HCLTech HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Build confidence in spoken English with the Communication Coach.
 :::

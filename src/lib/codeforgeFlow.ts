@@ -2,6 +2,7 @@ import type { ChatOption, User } from "../types";
 import { easyMediumHard, goalLine, goalMatchScore, learnerGoal, learnerLevel, refreshLearnerLevels } from "./learnerContext";
 import type { LevelId } from "./learnerApi";
 import { codeforgeProctored } from "./proctoring";
+import { codingPresetFor, PRACTICE_MENU, PRACTICE_START, practiceWelcome, type CodingPreset, type PracticeContext } from "./companyPractice";
 import {
   tutorChat,
   ensureSession,
@@ -85,6 +86,8 @@ export interface CodeForgeFlowState {
   awaitingCamera?: boolean;
   /** Failed runs on the open problem: Beginner and Medium are offered a hint. */
   failedRuns?: number;
+  /** Company Prep: the box this chat was opened from, until the learner starts or leaves it. */
+  practice?: PracticeContext;
 }
 
 /** The ref a proctored session for this chat is kept under, or null when
@@ -312,13 +315,71 @@ async function enterCourses(state: CodeForgeFlowState): Promise<{ state: CodeFor
   };
 }
 
+/** Company Prep: the level's problems on the box's topics, as buttons in the chat; the
+ * rest of the level stays in the problem list. Without a match, the usual level view. */
+function focusOnTopics(opened: CodeForgeResult, preset: CodingPreset, practice: PracticeContext): CodeForgeResult {
+  const wanted = new Set(preset.topics.map((topic) => topic.toLowerCase()));
+  const matches = opened.state.problems.filter((p) => wanted.has((p.topic_name ?? "").toLowerCase()));
+  if (!matches.length) return opened;
+  const { level, difficulty } = levelNames();
+  const unsolved = matches.filter((p) => p.progress !== "Solved");
+  const solved = matches.length - unsolved.length;
+  const shown = (unsolved.length ? unsolved : matches).slice(0, 6);
+  const state: CodeForgeFlowState = { ...opened.state, problems: [...matches, ...opened.state.problems.filter((p) => !matches.includes(p))] };
+  const levelUp = opened.messages.length > 1 ? [opened.messages[0]] : [];
+  const text = `**${preset.label}** for ${practice.companyName} · ${state.technologyName}, ${level} level: ${matches.length} ${difficulty} ${matches.length === 1 ? "problem" : "problems"} on ${preset.topics.join(", ")}, ${solved} solved. Pick one to start:`;
+  return {
+    state,
+    messages: [...levelUp, { text, options: [
+      ...problemOptions(shown),
+      { label: `📋 All ${state.technologyName} problems`, value: "__problemset__", description: `Every ${difficulty} problem at your level` },
+    ] }],
+  };
+}
+
+/** Company Prep: open the box's technology in a course that has it (the recommended one first). */
+async function startCompanyPractice(state: CodeForgeFlowState, practice: PracticeContext): Promise<CodeForgeResult> {
+  const preset = codingPresetFor(practice);
+  try {
+    const { ordered, recommended } = rankCourses(state.courses);
+    const candidates = recommended ? [recommended, ...ordered.filter((c) => c.slug !== recommended.slug)] : ordered;
+    for (const course of candidates) {
+      const { technologies } = await listTechnologies(state.sessionToken!, course.slug);
+      const technology = technologies.find((t) => t.slug === preset.technology);
+      if (!technology) continue;
+      const opened = await enterLevelProblems({
+        ...state, courseSlug: course.slug, courseName: course.name, courseRole: currentRole(), technologies,
+        technologySlug: technology.slug, technologyName: technology.name,
+      });
+      return focusOnTopics(opened, preset, practice);
+    }
+    return enterCourses(state);
+  } catch (error) {
+    return {
+      state: { ...state, practice },
+      messages: [{ text: `Could not load problems: ${(error as Error).message}`, options: [
+        { label: "Try again", value: PRACTICE_START },
+        { label: "Choose something else", value: PRACTICE_MENU },
+      ] }],
+    };
+  }
+}
+
+/** `practice` is set only when a Company Prep lesson opens the chat; without it this is the usual opening. */
 export async function openCodeForgeChat(
   user: User,
+  practice?: PracticeContext,
 ): Promise<{ state: CodeForgeFlowState; messages: CodeForgeFlowMessage[] }> {
   const base: CodeForgeFlowState = { step: "awaiting_course", courses: [], technologies: [], topics: [], problems: [] };
   try {
     const { sessionToken, student } = await ensureSession(user.name, user.email);
     const { courses } = await listCourses(sessionToken);
+    if (practice) {
+      return {
+        state: { ...base, sessionToken, studentName: student.display_name, courses, practice },
+        messages: [practiceWelcome(practice, student.display_name.split(" ")[0])],
+      };
+    }
     return {
       state: { ...base, sessionToken, studentName: student.display_name, courses },
       messages: [{
@@ -710,6 +771,14 @@ export async function handleCodeForgeText(
   const command = trimmed.toLowerCase();
 
   if (command === CODEFORGE_PROCTOR_END_ACTION) return proctoringEnded(state);
+
+  // Company Prep start: handled once, then the chat is an ordinary CodeForge chat.
+  if (state.practice) {
+    const practice = state.practice;
+    state = { ...state, practice: undefined };
+    if (command === PRACTICE_START) return startCompanyPractice(state, practice);
+    if (command === PRACTICE_MENU) return enterCourses(state);
+  }
 
   // Inside a Professional assessment only its own commands apply.
   if (state.assessment) {

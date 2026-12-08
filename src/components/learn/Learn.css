@@ -207,6 +207,8 @@
 .lh-callout.kind-interview { --k: var(--c); } .lh-callout.kind-practice { --k: var(--c); }
 .lh-callout.kind-formula .lh-callout-body { font-size: 17px; font-weight: 600; }
 .lh-callout-action { margin-top: 6px; padding: 8px 18px; border: 0; border-radius: 999px; background: var(--k); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.lh-callout-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.lh-callout-hint { margin-top: 6px; color: var(--muted, #64748b); font-size: 0.85em; }
 
 .lh-lesson-foot { margin-top: 40px; padding-top: 24px; border-top: 1px solid #e5e7eb; display: grid; gap: 20px; }
 .lh-prevnext { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }

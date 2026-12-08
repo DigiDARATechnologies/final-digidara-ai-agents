@@ -166,6 +166,6 @@ Add the new element and remove the one leaving the window, deleting it from the 
 A common follow-up is "Can you do it without extra space?" or "What if the array is very large?" Know the brute-force idea and the optimal one for each problem above.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=arrays
 Practise medium problems in Coding Practice.
 :::

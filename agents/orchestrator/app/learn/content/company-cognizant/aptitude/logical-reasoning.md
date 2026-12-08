@@ -113,6 +113,6 @@ For arrangement puzzles, write the fixed facts first (here "D is the tallest"), 
 
 **Answer: Yes.** Every rose is inside "flowers", and no flower overlaps "stones".
 
-:::practice aptitude
+:::practice aptitude sets=logical
 Practise reasoning questions in the Aptitude Trainer.
 :::

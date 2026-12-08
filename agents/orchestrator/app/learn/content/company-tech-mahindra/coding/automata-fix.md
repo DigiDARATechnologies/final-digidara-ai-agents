@@ -300,6 +300,6 @@ Save the original value before a loop changes it.
 In Automata Fix, if the code fails only for some inputs, test an edge case in your head: n = 0, n = 1, all negative numbers, or an empty string. The bug often shows up there.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=debugging
 Practise reading and writing code in Coding Practice.
 :::

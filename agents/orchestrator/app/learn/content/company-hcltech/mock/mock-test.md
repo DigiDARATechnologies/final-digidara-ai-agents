@@ -156,6 +156,6 @@ The second solution uses the formula for the sum of 1 to n: the missing number i
 Take more timed tests in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise more coding problems in Coding Practice.
 :::

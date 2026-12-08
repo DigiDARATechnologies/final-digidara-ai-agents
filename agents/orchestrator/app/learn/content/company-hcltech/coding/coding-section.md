@@ -186,6 +186,6 @@ Reading left to right, double the value and add the bit. The same idea converts 
 Before submitting, test one edge case of your own: a single element, a zero, or all equal values. Hidden test cases almost always include one.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise easy problems in Coding Practice.
 :::

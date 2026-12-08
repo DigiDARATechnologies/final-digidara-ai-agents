@@ -70,6 +70,6 @@ Passage: "Anil's team had a demo for an important client. Ten minutes before it 
 - If you make a small mistake, keep going; stopping and restarting lowers fluency scores
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=read-aloud
 Practise reading aloud, speaking and listening with the Communication Coach.
 :::

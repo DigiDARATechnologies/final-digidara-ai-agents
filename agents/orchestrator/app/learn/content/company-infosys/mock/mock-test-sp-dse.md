@@ -83,6 +83,6 @@ print(g[r - 1][c - 1])
 
 Dynamic programming in place: each cell adds the better of the cell above and the cell to the left. O(r × c) time, no extra memory.
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise more SP/DSE-level problems in Coding Practice.
 :::

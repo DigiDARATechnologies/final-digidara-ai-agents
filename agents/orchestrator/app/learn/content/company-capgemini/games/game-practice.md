@@ -122,6 +122,6 @@ In a grid game you are scored on the requested cell. Find the shortest chain of 
 
 **Answer: Oracle.** The others are programming languages; Oracle is a company and a database.
 
-:::practice aptitude
+:::practice aptitude sets=games
 Build pattern and logic skills in the Aptitude Trainer.
 :::

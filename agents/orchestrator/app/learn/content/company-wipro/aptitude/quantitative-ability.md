@@ -244,6 +244,6 @@ A shop's sales (in ₹ lakh) were 20 in 2023, 30 in 2024 and 25 in 2025. Find th
 In data interpretation, read the units and the question first, then look at only the numbers you need. Approximate when the options are far apart.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=quant
 Practise these topics with timed questions in the Aptitude Trainer.
 :::

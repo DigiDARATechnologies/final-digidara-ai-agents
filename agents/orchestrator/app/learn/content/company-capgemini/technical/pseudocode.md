@@ -385,6 +385,6 @@ Print fun(98765)
 For recursion, first find what the function **does** (powers, GCD, digit count) using a tiny input such as fun(2). Then you can often answer the real input without tracing every call.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=pseudocode
 Practise more output questions in the Aptitude Trainer.
 :::

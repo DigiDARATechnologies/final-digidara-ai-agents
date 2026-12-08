@@ -225,6 +225,6 @@ print(len(triplets))
 | subarray sum equals k | prefix sums + hash map |
 | pairs or triplets in sorted data | two pointers |
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise graph and advanced problems in Coding Practice.
 :::

@@ -164,6 +164,6 @@ A stack handles the "repeatedly" part in one pass: when a letter matches the top
 Take more timed tests in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise more coding problems in Coding Practice.
 :::

@@ -65,7 +65,7 @@ Since answers cannot be changed later, practise reading every question fully onc
 Start Week 1 in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise coding and debugging in Coding Practice.
 :::
 

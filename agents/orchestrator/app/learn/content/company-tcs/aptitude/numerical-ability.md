@@ -279,6 +279,6 @@ The circumference of a circle is 44 cm. Find its area. (π = 22/7)
 When the options are far apart, round the numbers and estimate. You can often pick the answer without finishing the calculation.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=numerical
 Practise Quantitative Aptitude in the Aptitude Trainer.
 :::

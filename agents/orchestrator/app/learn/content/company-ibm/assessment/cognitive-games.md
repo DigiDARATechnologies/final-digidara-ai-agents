@@ -67,6 +67,6 @@ Do not click randomly to "see what happens". Wrong answers usually reduce your s
 The next lesson, **Cognitive practice**, has practice questions for each skill, plus number series and short maths questions from IBM's older test format.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=games
 Practise mental arithmetic and logic in the Aptitude Trainer.
 :::

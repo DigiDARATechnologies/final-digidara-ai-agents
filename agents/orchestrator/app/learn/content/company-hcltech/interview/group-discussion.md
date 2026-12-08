@@ -67,6 +67,6 @@ More topics to practise: online exams versus offline exams, electric vehicles in
 Practise with friends: one person times 10 minutes, everyone speaks, and one person gives feedback on who made the clearest points and why.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=gd
 Practise speaking clearly and confidently with the Communication Coach.
 :::

@@ -168,6 +168,6 @@ The alphabet set must be a subset of the sentence's letters. Lower-casing first 
 Take more timed tests in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise more coding problems in Coding Practice.
 :::

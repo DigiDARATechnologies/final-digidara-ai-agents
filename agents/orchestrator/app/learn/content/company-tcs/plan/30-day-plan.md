@@ -63,7 +63,7 @@ Keep an error notebook: every question you get wrong, with the right method in o
 Start Week 1: practise Quantitative Aptitude in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Week 2 – 3: solve array and string problems in Coding Practice.
 :::
 

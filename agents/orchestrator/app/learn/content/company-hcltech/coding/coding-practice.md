@@ -181,6 +181,6 @@ Shrink four boundaries after each side. The two `if` checks stop single rows or 
 In the technical interview, explain your idea before writing code, then walk through it with the sample input. If you can, mention a slower approach first and why yours is better.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=arrays
 Practise medium problems in Coding Practice.
 :::

@@ -120,6 +120,6 @@ IBM's assessment includes an **English language test** of multiple-choice questi
 Words like "all", "every", "always" and "never" in an option are often the trap in comprehension questions. Check whether the passage really says that much.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Improve your grammar and reading with the Communication Coach.
 :::

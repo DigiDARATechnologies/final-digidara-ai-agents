@@ -101,6 +101,6 @@ LTM interviewers often ask "Why?" after your answer. Prepare the reason behind e
 Practise an LTM technical round in the Mock Interview Agent.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=oop
 Practise interview coding questions in Coding Practice.
 :::

@@ -62,6 +62,6 @@ Never answer HR questions with one word. Capgemini interviewers are also checkin
 Practise a Capgemini HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Build confidence in spoken answers with the Communication Coach.
 :::

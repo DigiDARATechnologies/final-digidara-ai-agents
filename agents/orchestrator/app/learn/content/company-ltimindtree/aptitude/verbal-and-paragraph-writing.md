@@ -108,6 +108,6 @@ If a longer essay is asked for, turn each step into its own paragraph.
 - Keep 2 minutes at the end to read it once
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Practise grammar, writing and speaking with the Communication Coach.
 :::

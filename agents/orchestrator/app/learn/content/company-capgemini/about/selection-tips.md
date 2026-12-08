@@ -41,6 +41,6 @@ Common reasons candidates report for rejection: missing the English cut-off, wea
 Capgemini's process has several elimination points. A balanced preparation across all stages works better than being excellent in one and weak in another.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Build coding speed in Coding Practice.
 :::

@@ -66,11 +66,11 @@ The communication assessment is reported to be the first round, so it can end yo
 Start Week 1 in the Aptitude Trainer.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=speaking
 Do your daily speaking practice with the Communication Coach.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Week 3: practise coding problems in Coding Practice.
 :::
 

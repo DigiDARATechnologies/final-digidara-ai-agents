@@ -200,6 +200,6 @@ The volume of a cube is 343 cm³. What is its total surface area?
 - C(n, 2) = n(n − 1)/2 handshakes or lines
 :::
 
-:::practice aptitude
+:::practice aptitude sets=math
 Practise Quantitative Aptitude in the Aptitude Trainer.
 :::

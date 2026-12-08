@@ -124,6 +124,6 @@ Two cities are 300 km apart. Two cars start at the same time towards each other 
 - Same direction: relative speed = difference; opposite: sum
 :::
 
-:::practice aptitude
+:::practice aptitude sets=advanced-quant
 Practise Advanced-level aptitude in the Aptitude Trainer.
 :::

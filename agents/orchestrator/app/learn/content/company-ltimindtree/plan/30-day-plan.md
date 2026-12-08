@@ -65,7 +65,7 @@ Because the LTM pattern varies between drives, keep practising all sections ever
 Start Week 1 in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise coding problems in Coding Practice.
 :::
 

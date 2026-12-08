@@ -67,11 +67,11 @@ The English test is reported to have the highest cut-off (about 65%). Do not lea
 Start your daily logic practice in the Aptitude Trainer.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=speaking
 Practise English daily with the Communication Coach.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Senior Analyst track: practise coding problems in Coding Practice.
 :::
 

@@ -184,6 +184,6 @@ Removing duplicates with `set` first is what makes `1 1` not count as the two sm
 Read the full problem twice, note the input format, then test your code with the sample **and** one edge case you make up (n = 1, all equal values, an empty result) before submitting.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise easy array and string problems in Coding Practice.
 :::

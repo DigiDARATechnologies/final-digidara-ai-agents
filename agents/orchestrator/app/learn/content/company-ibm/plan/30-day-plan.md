@@ -58,7 +58,7 @@ Consider earning one free badge on **IBM SkillsBuild** during the month (for exa
 - In coding, submit a working solution first, then improve it
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Start Week 1 in Coding Practice.
 :::
 
@@ -66,7 +66,7 @@ Start Week 1 in Coding Practice.
 Daily cognitive practice in the Aptitude Trainer.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=speaking
 Practise English and group discussion skills with the Communication Coach.
 :::
 
