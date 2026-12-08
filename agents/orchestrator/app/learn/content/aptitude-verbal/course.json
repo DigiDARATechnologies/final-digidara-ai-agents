@@ -14,7 +14,8 @@
     "Spot and fix common sentence errors",
     "Build exam vocabulary with synonyms, roots, idioms and phrasal verbs",
     "Read passages quickly and answer accurately",
-    "Order jumbled sentences and fill blanks logically"
+    "Order jumbled sentences and fill blanks logically",
+    "Analyse arguments, tone and inferences in advanced passages"
   ],
   "chapters": [
     {
@@ -57,6 +58,22 @@
         "punctuation-and-spelling",
         "critical-reasoning-and-inference",
         "essential-vocabulary-wordlist"
+      ]
+    },
+    {
+      "id": "advanced-verbal",
+      "title": "Advanced verbal ability",
+      "summary": "Context vocabulary, analogies, sentence improvement, conditionals, tone, arguments, inference and advanced ordering.",
+      "lessons": [
+        "vocabulary-in-context-and-word-analogy",
+        "phrase-replacement-and-sentence-improvement",
+        "conditionals-and-modifiers",
+        "title-theme-and-passage-summary",
+        "author-tone-and-rhetorical-purpose",
+        "argument-analysis",
+        "inference-based-and-advanced-reading",
+        "sentence-elimination-and-para-completion",
+        "vocabulary-nuance"
       ]
     }
   ]
