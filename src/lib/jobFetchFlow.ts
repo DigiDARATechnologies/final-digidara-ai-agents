@@ -188,9 +188,9 @@ function jobDetailMessage(job: JobFeedItem, feed: JobFeedItem[]): JobFetchFlowMe
 }
 
 async function loadFeed(state: JobFetchFlowState, query: Record<string, unknown> = {}, append = false) {
+  // Only the filters the learner asked for narrow the feed; the saved city and
+  // work mode no longer restrict it (the server still ranks by them).
   const filters: Record<string, unknown> = { ...query };
-  if (!("location" in filters) && state.preferredLocations.length) filters.location = state.preferredLocations.join("|");
-  if (!("work_mode" in filters) && state.preferredWorkMode) filters.work_mode = state.preferredWorkMode;
   filters.limit = Number(filters.limit ?? (append ? 5 : 20));
   filters.offset = Number(filters.offset ?? (append ? (state.feedOffset ?? state.feed.length) : 0));
   const result = await getJobFeed(filters as any);

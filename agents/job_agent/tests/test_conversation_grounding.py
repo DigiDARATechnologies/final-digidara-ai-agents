@@ -104,8 +104,9 @@ def test_preferred_location_reference_uses_saved_location_and_never_calls_llm_on
     exact_search = retrieve.call_args_list[0].kwargs  # later calls look for labelled alternatives
     assert exact_search["location_filter"] == ["Tiruchirappalli"]
     assert exact_search["strict_location"] is True
-    assert exact_search["title_filter"] == ["AI Engineer"]
-    assert exact_search["strict_titles"] is True
+    # The saved role no longer narrows a search the learner did not ask a role for.
+    assert exact_search["title_filter"] is None
+    assert exact_search["strict_titles"] is False
     post.assert_not_called()
 
 
@@ -134,13 +135,14 @@ def test_preferred_location_question_is_answered_without_provider_dependency():
     post.assert_not_called()
 
 
-def test_saved_roles_limit_jobs_when_the_message_did_not_ask_for_a_role():
+def test_saved_roles_never_limit_jobs_when_the_message_did_not_ask_for_a_role():
     from job_agent.chat_service import _matches_target_role, _role_scope
 
     profile = {"preferred_titles": ["Data Analyst"]}
     scope = _role_scope([], profile)
+    assert scope == []
     assert _matches_target_role("Data Analyst", scope)
-    assert not _matches_target_role("Python Developer", scope)
+    assert _matches_target_role("Python Developer", scope)
     assert _role_scope(["Backend Developer"], profile) == ["Backend Developer"]
     assert _role_scope([], {}) == []
 
