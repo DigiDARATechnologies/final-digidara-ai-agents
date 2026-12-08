@@ -58,11 +58,10 @@ from .scraper import _validate_public_url, ScraperError
 from .service import _clean_job, queue_source_run_once
 from .skills import normalize_skill_name, parse_resume_for_profile
 from .tn_location import ALL_TN_DISTRICTS, canonicalize_location, location_matches_preferences
-from .chat_service import MAX_EXPERIENCE_YEARS, _has_location_preference, _matches_target_role, _next_onboarding_prompt, chat_with_job_agent, extract_work_mode_from_text, keep_degree_eligible, learner_degree, onboarding_actions
+from .chat_service import MAX_EXPERIENCE_YEARS, _has_location_preference, _next_onboarding_prompt, chat_with_job_agent, extract_work_mode_from_text, keep_degree_eligible, learner_degree, onboarding_actions
 from .trust import evaluate_job_trust
 from .usage import (
     check_and_record_chat_usage,
-    check_and_record_feed_usage,
     get_token_settings,
     update_token_settings,
 )
@@ -701,10 +700,8 @@ def my_feed():
         skills_list = parse_list(profile.get("skills"))
         preferred_titles_text = " ".join(preferred_titles_list) if preferred_titles_list else " ".join(skills_list[:3])
         jobs = cursor.fetchall()
-        # Default/profile feeds honor the explicit target role. Related roles
-        # are an opt-in conversational search, never a silent replacement.
-        if preferred_titles_list and not query and not category:
-            jobs = [job for job in jobs if _matches_target_role(job.get("title") or "", preferred_titles_list)]
+        # No saved-role restriction: the saved target role only ranks jobs
+        # (score_job below). Only filters sent with the request narrow the feed.
         if requested_locations and location.lower() != "all":
             jobs = [
                 job for job in jobs
@@ -742,71 +739,21 @@ def my_feed():
         jobs.sort(key=_feed_sort_key, reverse=True)
 
 
-        # Dynamic SaaS Feed Quota & Token Gating
-        user_balance = getattr(g, "job_token_balance", None)
+        # Every learner sees every matching job, whatever their plan: the feed
+        # has no daily job limit and never charges tokens. plan_tier is still
+        # returned so existing clients keep their response shape.
         total = len(jobs)
         page = jobs[offset:offset + page_limit]
-        requested_count = len(page)
-
-        if requested_count == 0:
-            return jsonify({
-                "jobs": [], "total": total, "returned": 0, "plan_tier": plan_tier,
-                "limit": page_limit, "offset": offset, "has_more": False,
-            })
-
-        if plan_tier != "free":
-            # Paid plan tier bypasses daily feed limits
-            limit = page_limit
-            capped = page
-            resp = jsonify({
-                "jobs": [_serialize(job) for job in capped],
-                "total": len(jobs),
-                "returned": len(capped),
-                "plan_tier": plan_tier,
-                "limit": limit,
-                "offset": offset,
-                "has_more": offset + len(capped) < total,
-            })
-            resp.headers["X-Tokens-Used"] = "0"
-            return resp
-
-        usage_res = check_and_record_feed_usage(
-            cursor,
-            g.job_user_id,
-            requested_count=requested_count,
-            user_token_balance=user_balance,
-        )
-
-        if usage_res.get("insufficient_tokens"):
-            return jsonify({
-                "error": "insufficient_tokens",
-                "message": f"You have reached your daily free limit of {usage_res['free_daily_limit']} jobs. Please top up your points to unlock more opportunities.",
-                "required_tokens": usage_res["required_tokens"],
-                "current_balance": usage_res.get("current_balance", 0),
-                "free_daily_limit": usage_res["free_daily_limit"],
-                "prompt_topup": True,
-            }), 402
-
-        db.commit()
-
-        limit = usage_res["jobs_served"] if usage_res["jobs_served"] > 0 else requested_count
-        capped = page[:limit]
         resp = jsonify({
-            "jobs": [_serialize(job) for job in capped],
+            "jobs": [_serialize(job) for job in page],
             "total": total,
-            "returned": len(capped),
+            "returned": len(page),
             "plan_tier": plan_tier,
-            "limit": limit,
+            "limit": page_limit,
             "offset": offset,
-            "has_more": offset + len(capped) < total,
-            "daily_usage": {
-                "free_quota_remaining": usage_res["free_quota_remaining"],
-                "total_viewed_today": usage_res["total_viewed_today"],
-                "free_daily_limit": usage_res["free_daily_limit"],
-                "tokens_charged": usage_res["tokens_charged"],
-            },
+            "has_more": offset + len(page) < total,
         })
-        resp.headers["X-Tokens-Used"] = str(usage_res["tokens_charged"])
+        resp.headers["X-Tokens-Used"] = "0"
         return resp
     finally:
         _close(cursor, db)

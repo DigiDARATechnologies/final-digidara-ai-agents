@@ -62,32 +62,106 @@ class ProductionEnhancementsTests(unittest.TestCase):
             ]
             mock_db.return_value = db
 
-            with patch("job_agent.routes.check_and_record_feed_usage") as mock_usage:
-                mock_usage.return_value = {
-                    "insufficient_tokens": False,
-                    "jobs_served": 1,
-                    "free_quota_remaining": 19,
-                    "total_viewed_today": 1,
-                    "free_daily_limit": 20,
-                    "tokens_charged": 0,
+            # Query with location=Coimbatore
+            resp = self.client.get(
+                "/api/jobs/me/feed?location=Coimbatore",
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200)
+            data = resp.get_json()
+            self.assertIn("jobs", data)
+            self.assertEqual(len(data["jobs"]), 1)
+            self.assertEqual(data["jobs"][0]["location_district"], "Coimbatore")
+
+            # Location aliases are enforced by the shared post-query matcher.
+            executed_jobs_query = cursor.execute.call_args_list[1][0][0]
+            self.assertNotIn("j.location like", executed_jobs_query.lower())
+            self.assertEqual(data["offset"], 0)
+            self.assertFalse(data["has_more"])
+
+    def test_saved_role_and_city_do_not_hide_feed_jobs(self):
+        with patch("job_agent.routes.get_db") as mock_db:
+            db = MagicMock()
+            cursor = MagicMock()
+            db.cursor.return_value = cursor
+            cursor.fetchone.return_value = {
+                "user_id": "test_learner_123", "skills": '["SQL"]',
+                "preferred_titles": '["Data Analyst"]', "preferred_locations": '["Coimbatore"]',
+                "preferred_work_mode": "office", "experience_years": 0.0, "plan_tier": "free",
+            }
+            cursor.fetchall.return_value = [
+                {"id": 1, "title": "Python Developer", "company": "A", "location": "Chennai",
+                 "work_mode": "", "skills": '["Python"]', "apply_url": "https://example.com/1",
+                 "status": "active", "published_at": "2026-09-24 10:00:00"},
+                {"id": 2, "title": "Data Analyst", "company": "B", "location": "Coimbatore",
+                 "work_mode": "onsite", "skills": '["SQL"]', "apply_url": "https://example.com/2",
+                 "status": "active", "published_at": "2026-09-24 10:00:00"},
+            ]
+            mock_db.return_value = db
+            everything = self.client.get("/api/jobs/me/feed", headers=self.headers).get_json()
+            asked_city = self.client.get("/api/jobs/me/feed?location=Chennai", headers=self.headers).get_json()
+        # Nothing asked: every job, the saved role ranked first.
+        self.assertEqual([job["id"] for job in everything["jobs"]], [2, 1])
+        # A city the learner asks for still filters.
+        self.assertEqual([job["id"] for job in asked_city["jobs"]], [1])
+
+    def _feed_with_many_jobs(self, plan_tier, job_count, query_string):
+        with patch("job_agent.routes.get_db") as mock_db:
+            db = MagicMock()
+            cursor = MagicMock()
+            db.cursor.return_value = cursor
+            cursor.fetchone.return_value = {
+                "user_id": "test_learner_123",
+                "skills": '["Python"]',
+                "preferred_titles": '[]',
+                "preferred_locations": '[]',
+                "experience_years": 0.0,
+                "plan_tier": plan_tier,
+            }
+            cursor.fetchall.return_value = [
+                {
+                    "id": job_id,
+                    "title": f"Python Developer {job_id}",
+                    "company": "Tech Solutions",
+                    "location": "Chennai, Tamil Nadu",
+                    "work_mode": "onsite",
+                    "skills": '["Python"]',
+                    "apply_url": "https://example.com/apply",
+                    "status": "active",
+                    "published_at": "2026-09-24 10:00:00",
                 }
+                for job_id in range(1, job_count + 1)
+            ]
+            mock_db.return_value = db
+            with patch("job_agent.usage.check_and_record_feed_usage") as mock_usage:
+                resp = self.client.get(f"/api/jobs/me/feed?{query_string}", headers=self.headers)
+                mock_usage.assert_not_called()
+            return resp
 
-                # Query with location=Coimbatore
-                resp = self.client.get(
-                    "/api/jobs/me/feed?location=Coimbatore",
-                    headers=self.headers,
-                )
-                self.assertEqual(resp.status_code, 200)
-                data = resp.get_json()
-                self.assertIn("jobs", data)
-                self.assertEqual(len(data["jobs"]), 1)
-                self.assertEqual(data["jobs"][0]["location_district"], "Coimbatore")
+    def test_free_plan_feed_shows_every_job_without_daily_limit_or_tokens(self):
+        # Well past the old free daily limit of 20 jobs: no 402, no top-up
+        # prompt, no tokens charged, every page served.
+        first = self._feed_with_many_jobs("free", 60, "limit=50&offset=0")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.headers.get("X-Tokens-Used"), "0")
+        data = first.get_json()
+        self.assertEqual(data["total"], 60)
+        self.assertEqual(data["returned"], 50)
+        self.assertTrue(data["has_more"])
+        self.assertNotIn("daily_usage", data)
+        self.assertNotIn("error", data)
 
-                # Location aliases are enforced by the shared post-query matcher.
-                executed_jobs_query = cursor.execute.call_args_list[1][0][0]
-                self.assertNotIn("j.location like", executed_jobs_query.lower())
-                self.assertEqual(data["offset"], 0)
-                self.assertFalse(data["has_more"])
+        second = self._feed_with_many_jobs("free", 60, "limit=50&offset=50")
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.get_json()["returned"], 10)
+        self.assertFalse(second.get_json()["has_more"])
+
+    def test_free_and_pro_feed_return_the_same_jobs(self):
+        free = self._feed_with_many_jobs("free", 30, "limit=50").get_json()
+        pro = self._feed_with_many_jobs("pro", 30, "limit=50").get_json()
+        self.assertEqual([job["id"] for job in free["jobs"]], [job["id"] for job in pro["jobs"]])
+        self.assertEqual(free["total"], pro["total"])
+        self.assertEqual(free["plan_tier"], "free")
 
     def test_application_status_update_lifecycle(self):
         with patch("job_agent.routes.get_db") as mock_db:
