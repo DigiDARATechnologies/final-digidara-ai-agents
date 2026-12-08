@@ -5,7 +5,7 @@
   "level": "Beginner",
   "icon": "DI",
   "color": "#0b7285",
-  "order": 4,
+  "order": 5,
   "kind": "tutorial",
   "summary": "Read tables, bar graphs, line graphs, pie charts and caselets, and answer percentage, growth, average and ratio questions quickly.",
   "outcomes": [
@@ -32,7 +32,8 @@
       "summary": "Caselets, mixed data and calculation shortcuts.",
       "lessons": [
         "caselets-and-mixed-graphs",
-        "calculation-shortcuts-for-di"
+        "calculation-shortcuts-for-di",
+        "multi-chart-data-interpretation"
       ]
     }
   ]
