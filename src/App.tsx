@@ -118,7 +118,7 @@ import { checkResumeBuilderHealth } from "./lib/resumeBuilderApi";
 import { createInitialResumeBuilderState, handleResumeBuilderText, importResumeBuilderFile, isResumeChangeRequest, openResumeBuilderChat, type ResumeBuilderFlowState } from "./lib/resumeBuilderFlow";
 import { checkCertificateAgentHealth } from "./lib/certificateAgentApi";
 import { createInitialCertificateState, handleCertificateText, openCertificateChat, type CertificateFlowState } from "./lib/certificateAgentFlow";
-import { checkJobFetchHealth, clearJobConversations, deleteJobConversation } from "./lib/jobFetchApi";
+import { checkJobFetchHealth, clearJobConversations, deleteJobConversation, jobFetchApplyClick } from "./lib/jobFetchApi";
 import { createInitialMockInterviewState, handleMockInterviewResume, handleMockInterviewText, MOCK_INTERVIEW_CLOSING_PROMPT, MOCK_INTERVIEW_OPENING_PROMPT, openMockInterviewChat, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
 import { startMockInterview } from "./lib/mockInterviewApi";
 import { handleJobFetchText, openJobFetchChat, safeJobApplyUrl, submitJobFetchResume, type JobFetchFlowState } from "./lib/jobFetchFlow";
@@ -1944,6 +1944,18 @@ export default function App() {
     sendMessage(value, undefined, false, label);
   }
 
+  /** In a Job Agent chat, record that the student opened a job's apply link
+   *  (from a message or the "Apply now" button), for the admin statistics.
+   *  Fire and forget: the link opens whether or not this is recorded. */
+  function trackJobApplyClick(url: string) {
+    if (!currentChat || findAgent(currentChat.agentId)?.kind !== "job-fetch") return;
+    const safeUrl = safeJobApplyUrl(url);
+    const job = jobFetchStates[currentChat.id]?.feed.find(
+      (item) => item.apply_url === url || (safeUrl !== null && safeJobApplyUrl(item.apply_url) === safeUrl),
+    );
+    void jobFetchApplyClick(job ? { jobId: job.id, applyUrl: url } : { applyUrl: url }).catch(() => undefined);
+  }
+
   function handleChooseOption(value: string, label?: string) {
     if (value === "open_resume_dashboard") {
       setDashboardOpen(true);
@@ -1956,6 +1968,7 @@ export default function App() {
         return;
       }
       window.open(applyUrl, "_blank", "noopener,noreferrer");
+      trackJobApplyClick(applyUrl);
       return;
     }
     if (value === "action:open_billing") {
@@ -2652,6 +2665,7 @@ export default function App() {
                 onBack={handleChatBack}
                 onSend={sendMessage}
                 onChooseOption={handleChooseOption}
+                onOpenLink={isJobFetchChat ? trackJobApplyClick : undefined}
                 onEditMessage={isMockInterviewChat ? undefined : editMessage}
                 canEditMessage={canEditMessage}
                 attachEnabled={isCapstoneChat || isResumeBuilderChat || isJobFetchChat || isMockInterviewChat && mockInterviewState?.step === "awaiting_resume"}

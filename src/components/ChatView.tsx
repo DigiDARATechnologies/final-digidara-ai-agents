@@ -36,6 +36,9 @@ interface ChatViewProps {
   onSend: (text: string, editIndex?: number, internal?: boolean, displayText?: string) => void;
   /** `value` is the internal action; `label` is what the learner sees. */
   onChooseOption: (value: string, label?: string) => void;
+  /** Called with the URL when a web link inside a message is opened (the
+   *  link still opens as usual); the Job Agent records apply-link clicks. */
+  onOpenLink?: (url: string) => void;
   /** Replaces the user message at `index` with `newText` and discards
    * everything after it, resuming the flow from that point ... see
    * App.tsx's sendMessage(text, editIndex) for how the resume actually
@@ -153,6 +156,7 @@ export default function ChatView({
   onBack,
   onSend,
   onChooseOption,
+  onOpenLink,
   onEditMessage,
   canEditMessage,
   attachEnabled,
@@ -799,7 +803,10 @@ export default function ChatView({
                 ) : (
                   <>
                     {hasContextPanel && contextPanel}
-                    {!hideContextMessage && <div className="bubble">{renderMessageText(m.text)}</div>}
+                    {!hideContextMessage && <div className="bubble" onClick={onOpenLink ? (event) => {
+                      const href = (event.target as HTMLElement).closest?.("a[href]")?.getAttribute("href");
+                      if (href && /^https?:\/\//i.test(href)) onOpenLink(href);
+                    } : undefined}>{renderMessageText(m.text)}</div>}
                     {/* When the rich context panel (e.g. Aptitude's mode/category/
                         level/language picker) is already showing this message's
                         choices as its own buttons, skip the plain chat-options

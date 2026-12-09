@@ -75,6 +75,29 @@ def learner_degree(profile: Dict[str, Any]) -> str:
     return (forwarded or profile.get("education") or "").strip().lower()
 
 
+def learner_target_role() -> str:
+    """The learner's SkillDARA target role, forwarded by the invoke bridge from
+    the gateway-signed envelope ("" outside a gateway call)."""
+    from flask import has_request_context, request
+
+    return (request.headers.get("X-Digidara-Learner-Target-Role", "") if has_request_context() else "").strip()
+
+
+def learner_readiness() -> Optional[Dict[str, Any]]:
+    """The learner's latest job readiness score (overall, band, each area's
+    score, strengths and gaps), forwarded like the degree; None when unknown."""
+    from flask import has_request_context, request
+
+    raw = request.headers.get("X-Digidara-Learner-Readiness", "") if has_request_context() else ""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def keep_degree_eligible(jobs: List[Dict[str, Any]], degree: str) -> List[Dict[str, Any]]:
     """Only the jobs this degree qualifies for, each saying so in its reasons."""
     eligible = []
@@ -612,6 +635,29 @@ def _detect_focused_job(
     return None
 
 
+def _role_locked(profile: Dict[str, Any]) -> bool:
+    """Once onboarding is finished, the saved target role is never changed from
+    chat: asking for other roles' jobs searches them without touching it.
+    While the profile is still being set up, roles can be given and added."""
+    completed = int(profile.get("profile_completed") or 0) == 1 or profile.get("onboarding_step") == "completed"
+    return bool(profile.get("preferred_titles")) and completed
+
+
+def _role_locked_reply(profile: Dict[str, Any], asked_titles: List[str]) -> Dict[str, Any]:
+    """The answer to a request to change a saved target role: it stays, and
+    jobs for the other role are one tap away."""
+    asked = [title for title in asked_titles if title not in (profile.get("preferred_titles") or [])]
+    example = f", such as **{', '.join(asked)}**" if asked else ""
+    return {
+        "reply": f"Your target role stays **{', '.join(profile['preferred_titles'])}**: it isn't changed from this "
+                 f"chat. I can still show you jobs for any role{example}. Just ask!",
+        "show_jobs": False, "matched_jobs": [],
+        "suggested_actions": [{"label": f"Show {title} jobs", "value": f"Show {title} jobs"} for title in asked[:2]],
+        "updated_profile": _build_profile_response_dict(profile, []),
+        "profile_status": _profile_completion_status(profile),
+    }
+
+
 def _apply_profile_updates(db, cursor, user_id: str, current_profile: Dict[str, Any], updates: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
     """Merges and saves detected profile updates into MySQL."""
     changed_fields = []
@@ -662,7 +708,8 @@ def _apply_profile_updates(db, cursor, user_id: str, current_profile: Dict[str, 
             changed_fields.append("preferred locations")
 
     titles_to_set = updates.get("titles_to_set") or updates.get("preferred_titles")
-    if titles_to_set and isinstance(titles_to_set, list):
+    # A saved target role is kept: a chat message or the model never changes it.
+    if titles_to_set and isinstance(titles_to_set, list) and not _role_locked(current_profile):
         clean_titles = [str(t).strip() for t in titles_to_set if str(t).strip()]
         if clean_titles and clean_titles != current_profile["preferred_titles"]:
             current_profile["preferred_titles"] = clean_titles[:20]
@@ -852,7 +899,9 @@ Core Instructions:
      a) The user queries for jobs/openings/best matches (e.g. "show jobs", "best matches", "top matches", "Python jobs"), OR
      b) The user just provided their skills or locations and their profile has active matching jobs.
    - If the user is asking questions about a specific job (salary, experience, description, trust) or initial blank onboarding: Set `"show_jobs": false`.
-6. JSON Output Schema (ONLY valid JSON):
+6. TARGET ROLE: Never change, replace or add to the candidate's saved target role, and never say you did.
+   When they ask about another role, answer about that role; the saved role stays as it is.
+7. JSON Output Schema (ONLY valid JSON):
 {{
   "reply": "Clear, informative response with markdown links if applicable.",
   "show_jobs": false,
@@ -860,7 +909,6 @@ Core Instructions:
     "full_name": "Name",
     "skills_to_add": ["skill1"],
     "locations_to_set": ["Chennai"],
-    "titles_to_set": ["Software Engineer"],
     "experience_years": 0.0
   }},
   "suggested_actions": []
@@ -1176,7 +1224,7 @@ def _rule_based_fallback(
     profile_updates = _detect_message_profile_updates(message)
     detected_skills = profile_updates.get("skills_to_add", [])
     detected_locations = profile_updates.get("locations_to_set", [])
-    detected_titles = profile_updates.get("titles_to_set", [])
+    detected_titles = [] if _role_locked(profile) else profile_updates.get("titles_to_set", [])
     detected_exp = profile_updates.get("experience_years")
 
     # 3. Application celebration
@@ -1876,6 +1924,8 @@ def _handle_profile_correction(db, cursor, user_id: str, profile: Dict[str, Any]
     field = _requested_profile_correction(message) or pending_field
     if not field:
         return None
+    if field == "preferred_titles" and _role_locked(profile):
+        return _role_locked_reply(profile, extract_target_titles_from_text(message))
     # Preserve the established name-update confirmation and persistence path.
     if field == "full_name" and not pending_field and _detect_explicit_name_update(message):
         return None
@@ -2974,7 +3024,7 @@ def _resolve_search_context(message: str, profile: Dict[str, Any], history=None)
     action = ("related" if text == "search_related_roles" or re.search(r"\b(?:related|similar)\s+roles?\b", text) else
               "other_locations" if text == "search_other_locations" or re.search(r"\b(?:other|different)\s+locations?\b", text) else
               "remote" if text == "search_remote_jobs" else None)
-    direct = bool(re.search(r"\b(?:jobs?|openings?|opportunities|positions?|matches)\b", text) or action or
+    direct = bool(re.search(r"\b(?:jobs?|openings?|opportunities|positions?|matches|vacanc(?:y|ies)|hiring)\b", text) or action or
                   (re.search(r"\broles?\b", text) and re.search(r"\b(?:send|show|find|list|search|get|looking|want|need)\b", text)))
     followup = bool(re.search(r"\b(?:same|those|these|there|instead|what about|how about|only|also|refresh|more|next)\b", text))
     locations = extract_locations_from_text(message)
@@ -2986,6 +3036,13 @@ def _resolve_search_context(message: str, profile: Dict[str, Any], history=None)
             if re.search(rf"\b{re.escape(label)}\b", text):
                 titles, family = list(family_titles), label.title()
                 break
+    # "Java Developer role in Bengaluru" / "Business Analyst roles" name a
+    # role to search even without "show"/"find". Sent down the recommendation
+    # path instead, they reported "no jobs" for roles the portal had. A stated
+    # preference ("I prefer data analyst roles") stays a profile statement.
+    if (not direct and re.search(r"\broles?\b", text) and (titles or locations)
+            and not re.search(r"\b(?:prefer|preferred|interested|target|my)\b", text)):
+        direct = True
     if not titles and direct:
         # A literal role supplied by the user is a filter, not a model guess.
         # This also supports portal titles outside the curated alias catalogue.
@@ -3132,6 +3189,238 @@ def _search_from_context(cursor, user_id: str, profile: Dict[str, Any], context:
     }
 
 
+# --- LLM understanding and role suggestions -------------------------------
+
+# Words that make a message worth reading for a job search or a role question.
+_JOB_REQUEST_WORDS = re.compile(
+    r"\b(?:jobs?|roles?|openings?|vacanc(?:y|ies)|hiring|positions?|careers?|internships?|"
+    r"opportunit(?:y|ies)|placements?|velai|suit\w*|fits?|recommend\w*|suggest\w*|readiness|performance)\b", re.I)
+# While the profile is still being set up, a plain answer such as "Data
+# Analyst role" must reach onboarding, so only clear job requests qualify.
+_JOB_REQUEST_WORDS_ONBOARDING = re.compile(
+    r"\b(?:jobs?|openings?|vacanc(?:y|ies)|hiring|opportunit(?:y|ies)|velai|suit\w*|recommend\w*|"
+    r"suggest\w*|readiness|performance)\b", re.I)
+_PROFILE_EDIT_WORDS = re.compile(r"\b(?:update|save|set|change|remove|add|delete|replace|switch)\b", re.I)
+_JOB_DETAIL_WORDS = re.compile(r"\b(?:salary|description|genuine|authentic|apply|applied|responsibilit\w*)\b", re.I)
+_PAGING_MESSAGE = re.compile(
+    r"^(?:search_related_roles|search_other_locations|search_remote_jobs|"
+    r"(?:please\s+)?(?:show\s+(?:me\s+)?)?(?:more|next|refresh)(?:\s+(?:jobs?|matches|results|openings))?)[.!?]*$", re.I)
+_FOLLOWUP_WORDS = re.compile(r"\b(?:what about|how about|instead|same|those|these|there|only|also)\b", re.I)
+# "Which job suits my role?", "suggest a role for me", "based on my readiness".
+ROLE_SUGGESTION_QUESTION = re.compile(
+    r"\b(?:which|what)\b.{0,40}\b(?:jobs?|roles?|careers?|positions?|fields?)\b.{0,40}"
+    r"\b(?:suit\w*|fit\w*|best|right|match\w*|good)\b"
+    r"|\b(?:suit\w*|fit\w*|best|right)\b.{0,20}\b(?:jobs?|roles?|careers?)\b.{0,20}\bfor\s+me\b"
+    r"|\b(?:suggest|recommend|choose|pick)\w*\b.{0,25}\b(?:roles?|careers?)\b"
+    r"|\bbased\s+on\s+my\s+(?:readiness|performance|scores?|skills|profile)\b", re.I)
+
+_ROLE_NOISE_WORDS = {"senior", "sr", "junior", "jr", "lead", "trainee", "fresher", "freshers", "i", "ii", "iii",
+                     "entry", "level", "urgent", "hiring", "immediate", "joiner", "joiners"}
+
+
+def _previous_search_context(history) -> Dict[str, Any]:
+    """The filters of the last search the server answered, if any."""
+    for turn in reversed(list(history or [])[-12:]):
+        if turn.get("role") == "assistant" and isinstance(turn.get("search_context"), dict):
+            return turn["search_context"]
+    return {}
+
+
+def _llm_locations(values: List[str]) -> Tuple[List[str], Optional[str]]:
+    """Places the model read, in the portal's own spelling ("Bangalore" ->
+    Bengaluru, "Trichy" -> Tiruchirappalli); "remote" becomes a work mode."""
+    locations: List[str] = []
+    mode = None
+    for value in values:
+        if re.fullmatch(r"\s*(?:remote|work from home|wfh)\s*", value, re.I):
+            mode = "remote"
+            continue
+        known = extract_locations_from_text(value)
+        for place in known or [canonicalize_location(value).title()]:
+            if place and place not in locations:
+                locations.append(place)
+    return locations, mode
+
+
+def _understood_request(cursor, user_id: str, profile: Dict[str, Any], message: str,
+                        history) -> Optional[Dict[str, Any]]:
+    """Answer a job search or a "which role suits me" question the LLM read.
+
+    The model only turns the message into filters (roles, places, work mode)
+    or picks roles; the jobs always come from the portal. None leaves the
+    message to the rule-based workflow, which also runs whenever the model is
+    unavailable."""
+    text = " ".join((message or "").split())
+    if not text or _PAGING_MESSAGE.match(text) or _JOB_DETAIL_WORDS.search(text) or _PROFILE_EDIT_WORDS.search(text):
+        return None
+    completed = _profile_completion_status(profile)["completed"]
+    previous = _previous_search_context(history)
+    worth_reading = (_JOB_REQUEST_WORDS if completed else _JOB_REQUEST_WORDS_ONBOARDING).search(text) or (
+        previous and (_FOLLOWUP_WORDS.search(text) or extract_locations_from_text(text)))
+    if not worth_reading:
+        return None
+    from .understanding import llm_enabled, understand_job_request
+
+    understood = understand_job_request(text, profile, history, previous, learner_target_role()) if llm_enabled() else None
+    if understood is None:
+        # No model (or it failed): still answer a clear role-suitability question.
+        if ROLE_SUGGESTION_QUESTION.search(text) and not extract_locations_from_text(text):
+            return _role_suggestion_reply(cursor, user_id, profile)
+        return None
+    if understood["intent"] == "role_suggestion":
+        return _role_suggestion_reply(cursor, user_id, profile)
+    if understood["intent"] != "job_search":
+        return None
+    locations, place_mode = _llm_locations(understood["locations"])
+    mode = understood["work_mode"] or place_mode
+    mode = "office" if mode == "onsite" else mode
+    titles = understood["roles"]
+    if mode == "remote" and not locations:
+        locations = ["Remote"]
+    if not (titles or locations or mode):
+        return None  # "show me jobs": the personalised matches answer it.
+    logger.info("LLM_SEARCH user_id=%s roles=%s locations=%s work_mode=%s", user_id, titles, locations, mode)
+    return _search_from_context(cursor, user_id, profile, {
+        "titles": titles, "locations": locations, "work_mode": mode,
+        "role_label": understood["role_label"] or ", ".join(titles[:3]),
+        "role_family": False, "excluded_locations": [], "action": None, "seen_job_ids": [],
+    })
+
+
+def _portal_role_titles(cursor, limit: int = 120) -> List[str]:
+    """Distinct titles of active portal jobs, most common first: the only
+    roles a suggestion may name."""
+    cursor.execute(
+        """SELECT title, COUNT(*) AS openings FROM jobs
+           WHERE status='active' AND (expires_at IS NULL OR expires_at >= NOW())
+           GROUP BY title ORDER BY openings DESC LIMIT %s""",
+        (limit,),
+    )
+    titles = []
+    for row in cursor.fetchall() or []:
+        title = " ".join(str((row or {}).get("title") or "").split())
+        if title and title not in titles:
+            titles.append(title)
+    return titles
+
+
+def _general_role(title: str) -> str:
+    """"Senior Python Developer - Chennai (Remote)" -> "Python Developer"."""
+    head = re.split(r"\s+[-|–—/]\s+|\s*[(\[]", str(title or ""), maxsplit=1)[0]
+    words = [word for word in head.split() if word.casefold().strip(".,:") not in _ROLE_NOISE_WORDS]
+    return " ".join(words).strip(" .,:-").title()
+
+
+def _fallback_role_picks(cursor, user_id: str, profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Without the model: the roles of the learner's best-scoring portal jobs."""
+    jobs, _ = _get_top_matched_jobs(cursor, profile, user_id=user_id, limit=60, browse_requested_roles=True)
+    picks: List[Dict[str, str]] = []
+    for job in jobs:
+        role = _general_role(job.get("title") or "")
+        if not role or role.casefold() in {pick["role"].casefold() for pick in picks}:
+            continue
+        reasons = [r for r in job.get("match_reasons") or [] if isinstance(r, str) and not r.startswith(("🎓", "🚀"))]
+        picks.append({"role": role, "reason": ("; ".join(reasons[:2]) or "it fits your skills and experience") + "."})
+        if len(picks) == 3:
+            break
+    if not picks:
+        return None
+    return {"roles": picks, "best_role": picks[0]["role"],
+            "best_reason": "It is your strongest match by skills and experience among the jobs in the portal now."}
+
+
+def _readiness_summary(readiness: Optional[Dict[str, Any]]) -> str:
+    """"your job readiness score 62/100 (Almost ready): Coding 70 · ..." from
+    the forwarded numbers; "" when there is no score yet."""
+    if not readiness or not isinstance(readiness.get("overall"), (int, float)):
+        return ""
+    assessed, untried = [], []
+    for area in readiness.get("areas") or []:
+        if not isinstance(area, dict) or not area.get("area"):
+            continue
+        if area.get("status") == "assessed" and isinstance(area.get("score"), (int, float)):
+            assessed.append(f"{area['area']} {area['score']:g}")
+        else:
+            untried.append(str(area["area"]))
+    text = f"your job readiness score of **{readiness['overall']:g}/100**"
+    if readiness.get("band"):
+        text += f" (**{readiness['band']}**)"
+    if assessed:
+        text += ": " + " · ".join(assessed)
+    if untried:
+        text += f" (not tried yet: {', '.join(untried)})"
+    return text
+
+
+def _role_suggestion_reply(cursor, user_id: str, profile: Dict[str, Any]) -> Dict[str, Any]:
+    """Which roles suit the learner, why, one recommended pick and its jobs.
+
+    The model weighs the job readiness score, skills and experience, and may
+    only name roles that active portal jobs have; the jobs and their apply
+    links come from the portal. A suggestion never changes the saved role."""
+    from .understanding import llm_enabled, suggest_roles
+
+    readiness = learner_readiness()
+    titles = _portal_role_titles(cursor)
+    picks = suggest_roles(profile, readiness, learner_target_role(), titles,
+                          learner_degree(profile)) if llm_enabled() and titles else None
+    if picks:
+        # Only roles that real portal jobs have; never an invented one.
+        valid = [pick for pick in picks["roles"]
+                 if any(_matches_target_role(title, [pick["role"]]) for title in titles)]
+        best = next((pick for pick in valid if pick["role"].casefold() == picks["best_role"].casefold()), None)
+        picks = {"roles": valid, "best_role": (best or (valid[0] if valid else {})).get("role", ""),
+                 "best_reason": picks["best_reason"] if best else ""} if valid else None
+    if not picks:
+        picks = _fallback_role_picks(cursor, user_id, profile)
+
+    summary = _readiness_summary(readiness)
+    skills = ", ".join(list(profile.get("skills") or [])[:5])
+    skills_text = f"your skills ({skills})" if skills else "your profile"
+    basis = (f"Based on {summary}, and {skills_text}" if summary else
+             "Your job readiness score isn't available yet (it fills in as you use Coding Practice, Mock "
+             f"Interview, Aptitude and the other SkillDARA agents), so this is based on {skills_text} and experience")
+    empty_context = {"titles": [], "locations": [], "work_mode": None, "role_label": "", "role_family": False,
+                     "excluded_locations": [], "action": None, "seen_job_ids": []}
+    if not picks:
+        return {"reply": f"{basis}. I couldn't find active portal jobs to suggest a role from right now. "
+                         "New jobs are added every day.",
+                "show_jobs": True, "matched_jobs": [], "suggested_actions": [], "search_context": empty_context,
+                "updated_profile": _build_profile_response_dict(profile, [])}
+
+    # The recommended role first; if it has no job this learner can apply to
+    # (degree, already applied), the next suggested role with jobs.
+    ordered = sorted(picks["roles"], key=lambda pick: pick["role"].casefold() != picks["best_role"].casefold())
+    chosen, jobs = ordered[0], []
+    for pick in ordered:
+        jobs, _ = _get_top_matched_jobs(cursor, profile, user_id=user_id, limit=6, title_filter=[pick["role"]],
+                                        strict_titles=True, browse_requested_roles=True)
+        if jobs:
+            chosen = pick
+            break
+    lines = [f"{basis}, these roles suit you best right now:", ""]
+    lines += [f"{index}. **{pick['role']}**: {pick['reason']}" for index, pick in enumerate(picks["roles"], 1)]
+    best_reason = picks["best_reason"] if chosen["role"] == picks["best_role"] else chosen["reason"]
+    lines += ["", f"✅ **My pick for you: {chosen['role']}**" + (f". {best_reason}" if best_reason else "")]
+    header = "\n".join(lines)
+    if jobs:
+        reply = header + "\n\n" + format_job_listings_markdown(
+            jobs[:4], intro=f"Here are the active portal jobs for **{chosen['role']}**. Use the link to apply")
+    else:
+        reply = header + "\n\nThere are no active portal jobs for these roles that you can apply to right now. New jobs are added every day."
+    others = [pick["role"] for pick in picks["roles"] if pick["role"] != chosen["role"]]
+    logger.info("ROLE_SUGGESTION user_id=%s readiness=%s roles=%s pick=%s jobs=%s", user_id,
+                (readiness or {}).get("overall"), [pick["role"] for pick in picks["roles"]], chosen["role"], len(jobs))
+    return {
+        "reply": reply, "show_jobs": True, "matched_jobs": jobs[:4],
+        "search_context": {**empty_context, "titles": [chosen["role"]], "role_label": chosen["role"],
+                           "seen_job_ids": [job["id"] for job in jobs[:4]]},
+        "suggested_actions": ([{"label": f"More {chosen['role']} jobs", "value": "Show me more jobs"}] if jobs else []) +
+                             [{"label": f"Show {role} jobs", "value": f"Show {role} jobs"} for role in others[:2]],
+        "updated_profile": _build_profile_response_dict(profile, []),
+    }
+
+
 def chat_with_job_agent(
     user_id: str,
     message: str,
@@ -3160,6 +3449,13 @@ def _chat_with_job_agent(
         correction = _handle_profile_correction(db, cursor, user_id, profile, message, history)
         if correction:
             return correction
+
+        # The LLM reads what is asked (any wording: "data analytics and data
+        # science roles", "which job suits my performance?") into filters or
+        # a role suggestion; the jobs still come only from the portal.
+        understood = _understood_request(cursor, user_id, profile, message, history)
+        if understood:
+            return understood
 
         clarification = _profile_clarification(profile, message)
         if clarification:
@@ -3228,6 +3524,11 @@ def _chat_with_job_agent(
                     "suggested_actions": [],
                     "matched_jobs": [],
                 }
+        if msg_updates.get("titles_to_set") and _role_locked(profile):
+            asked_titles = msg_updates.pop("titles_to_set")
+            if re.search(r"\b(?:change|update|set|switch|replace|modify|save)\b.{0,40}\b(?:roles?|titles?)\b|"
+                         r"\bmy\s+(?:target\s+)?role\s+(?:is|to|as)\b", message, re.I):
+                return _role_locked_reply(profile, asked_titles)
         if msg_updates.get("experience_status") == "needs_years":
             return {
                 "reply": "How many years of experience do you have? You can also say **fresher**.",
@@ -3329,6 +3630,11 @@ def _chat_with_job_agent(
                 work_mode_filter=requested_mode if is_explicit_location_query else None,
                 title_filter=_role_scope(requested_titles, profile) or None,
                 strict_titles=bool(_role_scope(requested_titles, profile)),
+                # A named role or place is a catalogue search: list every job
+                # that fits it. The profile-score blend would hide exact
+                # matches that score low for this learner (a React Developer
+                # job for a Data Analyst), then offer them as "alternatives".
+                browse_requested_roles=bool(search_requested and (requested_titles or is_explicit_location_query)),
             )
         is_company_hq_query = "company" in message.lower() and any(
             word in message.lower() for word in ["base", "based", "headquarter", "hq"]

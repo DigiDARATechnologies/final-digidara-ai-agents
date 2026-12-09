@@ -34,6 +34,7 @@ ACTION_ROUTE_MAP = {
     "get_saved_jobs": ("GET", "/api/jobs/me/saved"),
     "get_hidden_jobs": ("GET", "/api/jobs/me/hidden"),
     "job_action": ("PUT", "/api/jobs/me/jobs/{job_id}/action"),
+    "apply_click": ("POST", "/api/jobs/me/apply-click"),
     "get_applications": ("GET", "/api/jobs/me/applications"),
     "update_application_status": ("PUT", "/api/jobs/me/applications/{job_id}/status"),
     "export_user_data": ("GET", "/api/jobs/me/data"),
@@ -51,6 +52,8 @@ ACTION_ROUTE_MAP = {
     "admin_list_users": ("GET", "/api/jobs/admin/users"),
 
     "admin_update_plan": ("PUT", "/api/jobs/admin/users/{user_id}/plan"),
+    "admin_application_stats": ("GET", "/api/jobs/admin/applications/stats"),
+    "admin_user_applications": ("GET", "/api/jobs/admin/users/{user_id}/applications"),
     "admin_list_sources": ("GET", "/api/jobs/admin/sources"),
     "admin_get_automation": ("GET", "/api/jobs/admin/automation"),
     "admin_update_automation": ("PUT", "/api/jobs/admin/automation"),
@@ -88,7 +91,7 @@ ACTION_ROUTE_MAP = {
 # Path/query parameter names ACTION_ROUTE_MAP templates pull out of the
 # payload rather than passing through as the JSON body.
 _PATH_PARAMS = {"job_id", "source_id", "user_id", "conversation_id", "memory_id"}
-_QUERY_KEYS = {"q", "work_mode", "category", "location", "saved", "status", "published_at", "limit", "offset"}
+_QUERY_KEYS = {"q", "work_mode", "category", "location", "saved", "status", "published_at", "limit", "offset", "days"}
 
 
 def _identity_headers() -> dict[str, str]:
@@ -147,6 +150,17 @@ def invoke():
     degree = " ".join(str((learner or {}).get("degree") or "").split())[:200] if isinstance(learner, dict) else ""
     if degree:
         identity_headers["X-Digidara-Learner-Degree"] = degree
+    if isinstance(learner, dict):
+        # The SkillDARA target role and job readiness score, so the chat can
+        # suggest roles from how the learner is really doing.
+        target_role = " ".join(str(learner.get("target_role") or "").encode("ascii", "ignore").decode().split())[:120]
+        if target_role:
+            identity_headers["X-Digidara-Learner-Target-Role"] = target_role
+        readiness = learner.get("readiness")
+        if isinstance(readiness, dict):
+            encoded = json.dumps(readiness, ensure_ascii=True, separators=(",", ":"), default=str)
+            if len(encoded) <= 8000:
+                identity_headers["X-Digidara-Learner-Readiness"] = encoded
 
     if action == "upload_resume":
         file = request.files.get("file")

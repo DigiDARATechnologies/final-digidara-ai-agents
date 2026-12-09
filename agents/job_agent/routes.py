@@ -842,6 +842,50 @@ def my_job_action(job_id):
         _close(cursor, db)
 
 
+@job_bp.post("/api/jobs/me/apply-click")
+@user_required
+def my_apply_click():
+    """Record that the student opened a job's apply link.
+
+    Chat replies carry plain links, so the browser may only know the URL:
+    the job is found by id when given, else by its apply link. A click is
+    not an application and never changes application_status."""
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        job = None
+        try:
+            job_id = int(data.get("job_id") or 0)
+        except (TypeError, ValueError):
+            job_id = 0
+        if job_id:
+            cursor.execute("SELECT id FROM jobs WHERE id=%s", (job_id,))
+            job = cursor.fetchone()
+        apply_url = str(data.get("apply_url") or "").strip()[:2000]
+        if not job and apply_url.startswith(("http://", "https://")):
+            cursor.execute(
+                "SELECT id FROM jobs WHERE apply_url=%s ORDER BY status='active' DESC, id DESC LIMIT 1",
+                (apply_url,),
+            )
+            job = cursor.fetchone()
+        if not job:
+            return jsonify({"error": "Job not found"}), 404
+        # The action row hangs off the profile row; a click can come first.
+        cursor.execute("INSERT IGNORE INTO user_job_profiles (user_id) VALUES (%s)", (g.job_user_id,))
+        cursor.execute(
+            """INSERT INTO user_job_actions (user_id, job_id, apply_clicks, first_apply_click_at, last_apply_click_at)
+               VALUES (%s, %s, 1, NOW(), NOW())
+               ON DUPLICATE KEY UPDATE apply_clicks=apply_clicks+1,
+                   first_apply_click_at=COALESCE(first_apply_click_at, NOW()), last_apply_click_at=NOW()""",
+            (g.job_user_id, job["id"]),
+        )
+        db.commit()
+        return jsonify({"message": "Apply click recorded", "job_id": job["id"]})
+    finally:
+        _close(cursor, db)
+
+
 @job_bp.get("/api/jobs/me/applications")
 @user_required
 def my_applications():
@@ -1004,6 +1048,119 @@ def admin_update_plan(user_id):
             return jsonify({"error": "User profile not found"}), 404
         db.commit()
         return jsonify({"message": "Plan updated", "plan_tier": plan_tier})
+    finally:
+        _close(cursor, db)
+
+
+def _stats_days(default: int = 30) -> int:
+    try:
+        return min(365, max(1, int(request.args.get("days", default))))
+    except (TypeError, ValueError):
+        return default
+
+
+@job_bp.get("/api/jobs/admin/applications/stats")
+@admin_required
+def admin_application_stats():
+    """Who applied to which jobs, and who opened apply links, in the last
+    `days` days (default 30).
+
+    An application is a user_job_actions row with an application_status: it
+    is written when a student taps Apply / Mark as applied on a job, or sets
+    a status (applied, screening, interview, offer, rejected, withdrawn); its
+    date is applied_at, the first time it was marked. An apply click is a
+    student opening the job's apply link (apply_clicks / last_apply_click_at);
+    "clicked_not_marked" are jobs opened but never marked as applied."""
+    days = _stats_days()
+    since = "DATE_SUB(NOW(), INTERVAL %s DAY)"
+    applied = f"(a.application_status IS NOT NULL AND a.applied_at >= {since})"
+    clicked = f"(a.last_apply_click_at >= {since})"
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        def rows(sql, params=(days,)):
+            cursor.execute(sql, params)
+            return [_serialize(row) for row in cursor.fetchall()]
+
+        cursor.execute(
+            f"""SELECT COALESCE(SUM({applied}), 0) AS applications,
+                       COUNT(DISTINCT CASE WHEN {applied} THEN a.user_id END) AS students_applied,
+                       COUNT(DISTINCT CASE WHEN {applied} THEN a.job_id END) AS jobs_applied_to,
+                       COALESCE(SUM(CASE WHEN {clicked} THEN a.apply_clicks ELSE 0 END), 0) AS apply_clicks,
+                       COUNT(DISTINCT CASE WHEN {clicked} THEN a.user_id END) AS students_clicked,
+                       COALESCE(SUM({clicked} AND a.application_status IS NULL), 0) AS clicked_not_marked
+                FROM user_job_actions a WHERE {applied} OR {clicked}""",
+            (days,) * 8,
+        )
+        summary = {key: int(value or 0) for key, value in (cursor.fetchone() or {}).items()}
+        cursor.execute(
+            """SELECT COUNT(*) AS students, COALESCE(SUM(profile_completed = 1), 0) AS profiles_completed
+               FROM user_job_profiles"""
+        )
+        summary.update({key: int(value or 0) for key, value in (cursor.fetchone() or {}).items()})
+        students = summary.get("students", 0)
+        summary["percent_of_students_applied"] = (
+            round(100 * summary.get("students_applied", 0) / students, 1) if students else 0.0)
+        summary["days"] = days
+
+        # A job's company, role category, source and place are the job's own.
+        joined = f"FROM user_job_actions a JOIN jobs j ON j.id=a.job_id WHERE {applied}"
+        return jsonify({
+            "summary": summary,
+            "by_status": rows(f"""SELECT a.application_status AS status, COUNT(*) AS applications
+                                  FROM user_job_actions a WHERE {applied}
+                                  GROUP BY a.application_status ORDER BY applications DESC"""),
+            "daily": rows(f"""SELECT DATE(a.applied_at) AS day, COUNT(*) AS applications,
+                                     COUNT(DISTINCT a.user_id) AS students
+                              FROM user_job_actions a WHERE {applied}
+                              GROUP BY DATE(a.applied_at) ORDER BY day"""),
+            "top_jobs": rows(f"""SELECT j.id, j.title, j.company, j.location, COUNT(*) AS applications
+                                 {joined} GROUP BY j.id, j.title, j.company, j.location
+                                 ORDER BY applications DESC LIMIT 10"""),
+            "by_company": rows(f"""SELECT j.company, COUNT(*) AS applications, COUNT(DISTINCT a.user_id) AS students
+                                   {joined} GROUP BY j.company ORDER BY applications DESC LIMIT 15"""),
+            "by_category": rows(f"""SELECT COALESCE(NULLIF(j.category, ''), 'Uncategorised') AS category,
+                                           COUNT(*) AS applications
+                                    {joined} GROUP BY category ORDER BY applications DESC LIMIT 15"""),
+            "by_location": rows(f"""SELECT COALESCE(NULLIF(j.location_district, ''), NULLIF(j.location, ''), 'Unspecified')
+                                           AS location, COUNT(*) AS applications
+                                    {joined} GROUP BY location ORDER BY applications DESC LIMIT 15"""),
+            "by_source": rows(f"""SELECT COALESCE(s.source_type, 'manual') AS source, COUNT(*) AS applications
+                                  FROM user_job_actions a JOIN jobs j ON j.id=a.job_id
+                                  LEFT JOIN job_sources s ON s.id=j.source_id
+                                  WHERE {applied} GROUP BY source ORDER BY applications DESC"""),
+            "students": rows(f"""SELECT a.user_id, p.full_name,
+                                        COALESCE(SUM({applied}), 0) AS applications,
+                                        COALESCE(SUM({applied} AND a.application_status IN ('interview', 'offer')), 0)
+                                            AS interviews_or_offers,
+                                        COALESCE(SUM(CASE WHEN {clicked} THEN a.apply_clicks ELSE 0 END), 0) AS apply_clicks,
+                                        GREATEST(COALESCE(MAX(a.applied_at), '1970-01-01'),
+                                                 COALESCE(MAX(a.last_apply_click_at), '1970-01-01')) AS last_activity_at
+                                 FROM user_job_actions a LEFT JOIN user_job_profiles p ON p.user_id=a.user_id
+                                 WHERE {applied} OR {clicked} GROUP BY a.user_id, p.full_name
+                                 ORDER BY applications DESC, apply_clicks DESC, last_activity_at DESC LIMIT 200""",
+                             (days,) * 5),
+        })
+    finally:
+        _close(cursor, db)
+
+
+@job_bp.get("/api/jobs/admin/users/<user_id>/applications")
+@admin_required
+def admin_user_applications(user_id):
+    """Every job one student applied to or opened, newest first."""
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """SELECT j.id, j.title, j.company, j.location, j.category, j.apply_url,
+                      a.application_status, a.applied_at, a.apply_clicks, a.last_apply_click_at, a.updated_at
+               FROM user_job_actions a JOIN jobs j ON j.id=a.job_id
+               WHERE a.user_id=%s AND (a.application_status IS NOT NULL OR a.apply_clicks > 0)
+               ORDER BY COALESCE(a.applied_at, a.last_apply_click_at) DESC LIMIT 500""",
+            (user_id,),
+        )
+        return jsonify({"user_id": user_id, "applications": [_serialize(row) for row in cursor.fetchall()]})
     finally:
         _close(cursor, db)
 

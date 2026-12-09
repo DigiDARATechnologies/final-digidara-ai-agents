@@ -4,6 +4,7 @@ import {
   getJobFetchApplications,
   getSavedJobFetchJobs,
   jobFetchAction,
+  jobFetchApplyClick,
   type AppliedJobItem,
   type HiddenJobItem,
   type SavedJobItem,
@@ -121,7 +122,7 @@ export default function JobFetchDashboard({ state, onClose }: JobFetchDashboardP
               const safeApplyUrl = safeJobApplyUrl(job.apply_url);
               return (
                 <div key={job.id} className="saved-job-row">
-                  <dt>{safeApplyUrl ? <a href={safeApplyUrl} target="_blank" rel="noreferrer">{job.title}</a> : job.title}</dt>
+                  <dt>{safeApplyUrl ? <a href={safeApplyUrl} target="_blank" rel="noreferrer" onClick={() => { void jobFetchApplyClick({ jobId: job.id }).catch(() => undefined); }}>{job.title}</a> : job.title}</dt>
                   <dd>{job.company}{job.application_status === "applied" ? " · Applied" : ""}</dd>
                 </div>
               );
@@ -143,7 +144,7 @@ export default function JobFetchDashboard({ state, onClose }: JobFetchDashboardP
               const safeApplyUrl = safeJobApplyUrl(job.apply_url);
               return (
                 <div key={job.id}>
-                  <dt>{safeApplyUrl ? <a href={safeApplyUrl} target="_blank" rel="noreferrer">{job.title}</a> : job.title}</dt>
+                  <dt>{safeApplyUrl ? <a href={safeApplyUrl} target="_blank" rel="noreferrer" onClick={() => { void jobFetchApplyClick({ jobId: job.id }).catch(() => undefined); }}>{job.title}</a> : job.title}</dt>
                   <dd>
                     {job.company}
                     {job.application_status ? ` · ${job.application_status[0].toUpperCase()}${job.application_status.slice(1)}` : ""}

@@ -1530,3 +1530,20 @@ def test_staff_edit_and_delete_students_on_their_list(app_client, users, databas
     assert app_client.delete(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth(ravi)).status_code == 404
     assert app_client.delete(f"/organizations/{org_id}/roster/{asha['id']}", headers=auth(priya)).status_code == 204
     assert [e["email"] for e in app_client.get(f"/organizations/{org_id}/roster", headers=auth("admin")).json()] == ["bala@college.edu"]
+
+
+def test_only_the_job_agent_gets_the_learners_readiness(app_client, database):
+    assert learner_service.learner_context("learner", "job_agent")["readiness"] is None
+    area = _area("codeforge_agent", "beginner", 50, {"beginner": 50, "medium": 0, "hard": 0, "professional": 0})
+    area.update({"label": "Coding", "strengths": ["loops"], "gaps": ["recursion", "graphs", "dp", "extra"]})
+    session = database()
+    session.add(ReadinessSnapshot(user_id="learner", overall=0, band="not_ready", role_key="",
+                                  areas={"areas": [area], "next_steps": ["Practise recursion."]}))
+    session.commit()
+    session.close()
+    brief = learner_service.learner_context("learner", "job_agent")["readiness"]
+    assert brief["overall"] == round(12.5 / 7, 1) and brief["band"]
+    assert brief["areas"] == [{"area": "Coding", "status": "assessed", "score": 12.5, "level": "beginner",
+                               "strengths": ["loops"], "gaps": ["recursion", "graphs", "dp"]}]
+    assert brief["assessed_areas"] == 1 and brief["total_areas"] == 7
+    assert "readiness" not in learner_service.learner_context("learner", "aptitude_agent")

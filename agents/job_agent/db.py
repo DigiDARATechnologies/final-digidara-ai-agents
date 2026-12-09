@@ -355,6 +355,14 @@ def init_job_tables():
         # apply URL each time, so content_hash alone cannot catch it.
         # Nullable and NOT unique on purpose: legacy rows simply have no key,
         # and one source may legitimately list two same-titled openings.
+        # A click on a job's apply link (chat, job details, dashboard). It is
+        # not an application: the student may leave the employer's page, so
+        # it never sets application_status; stats report the two separately.
+        _add_column(cursor, "ALTER TABLE user_job_actions ADD COLUMN apply_clicks INT NOT NULL DEFAULT 0")
+        _add_column(cursor, "ALTER TABLE user_job_actions ADD COLUMN first_apply_click_at TIMESTAMP NULL")
+        _add_column(cursor, "ALTER TABLE user_job_actions ADD COLUMN last_apply_click_at TIMESTAMP NULL")
+        _add_column(cursor, "ALTER TABLE user_job_actions ADD INDEX idx_apply_click (last_apply_click_at)")
+
         _add_column(cursor, "ALTER TABLE jobs ADD COLUMN dedupe_key CHAR(64) NULL")
         _add_column(cursor, "ALTER TABLE jobs ADD INDEX idx_jobs_dedupe_key (dedupe_key)")
 

@@ -233,3 +233,28 @@ def test_a_city_alone_searches_every_role_there():
     assert context["titles"] == []
     assert context["locations"] == ["Madurai"]
     assert context["work_mode"] is None
+
+
+@pytest.mark.parametrize("message,role,city", [
+    ("java developer role in bengaluru", "Java Developer", "Bengaluru"),
+    ("Business Analyst roles", "Business Analyst", None),
+    ("python developer vacancy in chennai", "Python Developer", "Chennai"),
+    ("hiring for react developer", "React Developer", None),
+])
+def test_role_and_vacancy_phrasings_are_searches_not_profile_edits(message, role, city):
+    # chat() asserts nothing is saved and no model is called.
+    rows = [job(5, title=role, city=city or "Remote")]
+    result = chat(message, profile(), rows)
+    assert [item["id"] for item in result["matched_jobs"]] == [5]
+    assert role in result["search_context"]["titles"]
+    assert result["search_context"]["locations"] == ([city] if city else [])
+
+
+def test_any_vacancies_in_a_city_does_not_overwrite_the_saved_city():
+    result = chat("any vacancies in chennai", profile(), [job(4, title="Data Analyst", city="Chennai")])
+    assert result["search_context"]["locations"] == ["Chennai"]
+    assert result["updated_profile"]["preferred_locations"] == ["Bengaluru"]
+
+
+def test_a_stated_role_preference_is_not_treated_as_a_search():
+    assert _resolve_search_context("I prefer data analyst roles", profile()) is None

@@ -24,6 +24,7 @@ import {
 import { fetchUsers, type AdminUserRow } from "../../lib/adminApi";
 import { formatDate } from "./adminFormat";
 import AddJobForm from "./AddJobForm";
+import ApplicationsStatsPanel from "./ApplicationsStatsPanel";
 
 
 const PLATFORM_LABELS: Record<string, string> = {
@@ -31,7 +32,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   hirist: "Hirist", instahyre: "Instahyre", internshala: "Internshala",
 };
 
-type Tab = "jobs" | "sources" | "users";
+type Tab = "jobs" | "sources" | "users" | "applications";
 
 const PROVIDER_LABELS: Record<string, string> = { adzuna: "Adzuna", jsearch: "RapidAPI JSearch", prlabs: "PR Labs (LinkedIn / Indeed)" };
 
@@ -168,10 +169,13 @@ export default function JobsAdminPanel() {
               setAutomation(auto.automation);
               setFreePlan(auto.free_plan ?? null);
             })
-          : Promise.all([adminListUsers(), platformUsersById()]).then(([r, people]) => {
-              setUsers(r.users);
-              setPeople(people);
-            });
+          : nextTab === "applications"
+            // The panel loads its own numbers; this only names the students.
+            ? platformUsersById().then(setPeople)
+            : Promise.all([adminListUsers(), platformUsersById()]).then(([r, people]) => {
+                setUsers(r.users);
+                setPeople(people);
+              });
     request.catch((err) => setError((err as Error).message)).finally(() => setLoading(false));
   }
 
@@ -363,6 +367,7 @@ export default function JobsAdminPanel() {
           )}
         </button>
         <button className={`admin-tab${tab === "users" ? " active" : ""}`} onClick={() => setTab("users")}>Users &amp; plans</button>
+        <button className={`admin-tab${tab === "applications" ? " active" : ""}`} onClick={() => setTab("applications")}>Applications</button>
       </div>
 
       {error && <div className="admin-error">{error}</div>}
@@ -733,6 +738,8 @@ export default function JobsAdminPanel() {
           </div>
         </div>
       )}
+
+      {!loading && tab === "applications" && <ApplicationsStatsPanel people={people} />}
 
       {!loading && tab === "users" && (
         <div className="admin-section">

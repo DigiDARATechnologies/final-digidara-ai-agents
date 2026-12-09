@@ -1,11 +1,14 @@
 """Learner profile and per-agent levels, and the context every agent receives."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 
 from app import db
 from app.learner import levels as level_rules
 from app.models import AgentLevel, LearnerProfile, ReadinessSnapshot, RoleTrack
+
+logger = logging.getLogger("orchestrator.learner")
 
 MAX_SKILLS = 30
 MAX_SKILL_LENGTH = 60
@@ -217,7 +220,7 @@ def learner_context(user_id: str, agent_name: str) -> dict:
     data = _profile_dict(profile)
     from app.memory import service as memory_service  # local import: memory imports nothing from here
 
-    return {
+    context = {
         "target_role": data["target_role"],
         "degree": data["degree"],
         "skills": data["skills"],
@@ -230,6 +233,45 @@ def learner_context(user_id: str, agent_name: str) -> dict:
         # conversations (mem0), so every agent can use it. A quick read with
         # a short limit: an agent call never waits on memory.
         "conversation_memory": _conversation_memory(user_id, agent_name),
+    }
+    if agent_name == "job_agent":
+        # The Job Agent suggests roles from how the learner is really doing.
+        context["readiness"] = readiness_brief(user_id)
+    return context
+
+
+def readiness_brief(user_id: str) -> dict | None:
+    """The learner's latest job readiness, small enough to send with a call:
+    the overall score and band, and each area's score, strengths and gaps.
+    A stored snapshot only (no agent is asked); None when there is none."""
+    from app.readiness import service as readiness_service  # local import: readiness imports this module
+
+    try:
+        snapshot = readiness_service.latest(user_id)
+        result = readiness_service.scored(snapshot) if snapshot is not None else None
+    except Exception:  # noqa: BLE001 - an agent call never fails for want of a score
+        logger.warning("readiness unavailable for the learner context", exc_info=True)
+        return None
+    if not result:
+        return None
+    return {
+        "overall": result["overall"],
+        "band": result["band_label"],
+        "assessed_areas": result["coverage"]["assessed"],
+        "total_areas": result["coverage"]["total"],
+        "areas": [
+            {
+                "area": area.get("label"),
+                "status": area.get("status"),
+                "score": area.get("score"),
+                "level": area.get("level"),
+                "strengths": list(area.get("strengths") or [])[:3],
+                "gaps": list(area.get("gaps") or [])[:3],
+            }
+            for area in result["areas"]
+        ],
+        "next_steps": list(result.get("next_steps") or [])[:3],
+        "computed_at": result["computed_at"],
     }
 
 

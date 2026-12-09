@@ -270,6 +270,11 @@ export function jobFetchAction(jobId: number, action: "save" | "unsave" | "hide"
   return invoke<{ message: string; action: string }>("job_action", { job_id: jobId, action });
 }
 
+/** Records that the student opened a job's apply link (not an application). */
+export function jobFetchApplyClick(target: { jobId?: number; applyUrl?: string }) {
+  return invoke<{ message: string; job_id: number }>("apply_click", { job_id: target.jobId, apply_url: target.applyUrl });
+}
+
 export function updateJobApplicationStatus(
   jobId: number,
   status: "applied" | "screening" | "interview" | "offer" | "rejected" | "withdrawn" | string,
@@ -294,6 +299,36 @@ export function getHiddenJobFetchJobs() {
 
 // --- Admin (gated server-side on the gateway's verified
 // X-Digidara-Is-Admin header — see agents/job_agent/auth.py) ---
+
+export interface ApplicationStats {
+  summary: {
+    applications: number; students_applied: number; jobs_applied_to: number;
+    apply_clicks: number; students_clicked: number; clicked_not_marked: number;
+    students: number; profiles_completed: number; percent_of_students_applied: number; days: number;
+  };
+  by_status: Array<{ status: string; applications: number }>;
+  daily: Array<{ day: string; applications: number; students: number }>;
+  top_jobs: Array<{ id: number; title: string; company: string; location: string | null; applications: number }>;
+  by_company: Array<{ company: string; applications: number; students: number }>;
+  by_category: Array<{ category: string; applications: number }>;
+  by_location: Array<{ location: string; applications: number }>;
+  by_source: Array<{ source: string; applications: number }>;
+  students: Array<{ user_id: string; full_name: string | null; applications: number; interviews_or_offers: number;
+    apply_clicks: number; last_activity_at: string | null }>;
+}
+
+export interface StudentApplication {
+  id: number; title: string; company: string; location: string | null; category: string | null; apply_url: string;
+  application_status: string | null; applied_at: string | null; apply_clicks: number; last_apply_click_at: string | null;
+}
+
+export function adminApplicationStats(days: number) {
+  return invoke<ApplicationStats>("admin_application_stats", { days });
+}
+
+export function adminUserApplications(userId: string) {
+  return invoke<{ user_id: string; applications: StudentApplication[] }>("admin_user_applications", { user_id: userId });
+}
 
 export function adminListUsers() {
   return invoke<{ users: Array<Record<string, any>> }>("admin_list_users");
