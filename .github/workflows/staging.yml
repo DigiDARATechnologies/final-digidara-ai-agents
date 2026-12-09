@@ -128,12 +128,12 @@ jobs:
           touch agents/codeforge_agent/judge0/judge0.conf
       - run: docker compose config --quiet
 
-  # Turned off 2026-11-30: the staging server was lost. The checks above still
-  # run on every push to phase2. To deploy to a new staging server, set the
-  # STAGING_DEPLOY_* secrets for it and delete the `if: false` line below.
+  # Staging server since 2026-12-09: srv2189422 (189.72.178.1), shared with
+  # other live sites, code at /opt/digidara-agents. Secrets: STAGING_DEPLOY_HOST,
+  # STAGING_DEPLOY_USER, STAGING_DEPLOY_SSH_KEY. Production is never touched
+  # here: it deploys from ci.yml after phase2 is approved and merged into main.
   deploy-staging:
     name: Deploy to staging
-    if: false
     needs: [frontend, python, orchestrator, agents, compose]
     runs-on: ubuntu-latest
     environment:
