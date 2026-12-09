@@ -100,11 +100,13 @@ def test_retention_is_a_week_and_never_deletes_a_saved_or_applied_job():
 
 
 @patch("job_agent.automation._record_outcome")
+@patch("job_agent.automation.queue_greenhouse_collection", return_value={"ready": True, "queued_count": 0})
+@patch("job_agent.automation.queue_prlabs_collection", return_value={"ready": False})
 @patch("job_agent.automation.queue_jsearch_collection", return_value={"ready": True, "queued_count": 6})
 @patch("job_agent.automation.queue_adzuna_collection", return_value={"ready": True, "queued_count": 40})
 @patch("job_agent.automation.prune_expired_jobs", return_value={"success": True})
 @patch("job_agent.automation._claim_today", return_value=True)
-def test_the_daily_automation_prunes_after_a_week(_claim, prune, _adzuna, _jsearch, _record):
+def test_the_daily_automation_prunes_after_a_week(_claim, prune, _adzuna, _jsearch, _prlabs, _greenhouse, _record):
     automation.queue_due_automation(datetime(2026, 10, 1, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata")))
     prune.assert_called_once_with(max_age_days=7)
 

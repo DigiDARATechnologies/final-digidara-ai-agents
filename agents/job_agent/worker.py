@@ -103,10 +103,10 @@ def main():
         try:
             scheduled = queue_due_automation()
             if scheduled["due"]:
-                logger.info("Queued scheduled Greenhouse collection: %s source(s)", scheduled["queued_count"])
+                logger.info("Queued scheduled daily job collection: %s source(s)", scheduled["queued_count"])
         except Exception:
             # An automation failure must never stop manual/admin queued runs.
-            logger.exception("Scheduled Greenhouse collection could not be queued")
+            logger.exception("Scheduled daily job collection could not be queued")
         if not run_once():
             time.sleep(WORKER_POLL_SECONDS)
 

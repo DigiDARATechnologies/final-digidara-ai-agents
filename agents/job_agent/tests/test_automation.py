@@ -12,22 +12,57 @@ from job_agent.app import create_app
 
 class AutomationScheduleTests(unittest.TestCase):
     @patch("job_agent.automation._record_outcome")
+    @patch("job_agent.automation.queue_greenhouse_collection")
     @patch("job_agent.automation.queue_prlabs_collection")
     @patch("job_agent.automation.queue_jsearch_collection")
     @patch("job_agent.automation.queue_adzuna_collection")
     @patch("job_agent.automation.prune_expired_jobs")
     @patch("job_agent.automation._claim_today", return_value=True)
-    def test_due_schedule_queues_providers_once(self, claim, mock_prune, mock_adzuna, mock_jsearch, mock_prlabs, record):
+    def test_due_schedule_queues_providers_once(
+        self, claim, mock_prune, mock_adzuna, mock_jsearch, mock_prlabs, mock_greenhouse, record
+    ):
         mock_prune.return_value = {"success": True, "expired_count": 0, "deleted_count": 0}
         mock_adzuna.return_value = {"ready": True, "queued_count": 2}
         mock_jsearch.return_value = {"ready": True, "queued_count": 3}
         mock_prlabs.return_value = {"ready": True, "queued_count": 4}
+        mock_greenhouse.return_value = {"ready": True, "queued_count": 17}
         result = automation.queue_due_automation(datetime(2026, 9, 9, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata")))
         self.assertTrue(result["due"])
         mock_adzuna.assert_called_once_with(admin_id=None)
         mock_jsearch.assert_called_once_with(admin_id=None)
         mock_prlabs.assert_called_once_with(admin_id=None)
+        mock_greenhouse.assert_called_once_with(admin_id=None)
+        record.assert_called_once_with(queued_count=26)
+        self.assertEqual(result["greenhouse"]["queued_count"], 17)
+
+    @patch("job_agent.automation._record_outcome")
+    @patch("job_agent.automation.queue_greenhouse_collection", side_effect=RuntimeError("db hiccup"))
+    @patch("job_agent.automation.queue_prlabs_collection", return_value={"ready": True, "queued_count": 4})
+    @patch("job_agent.automation.queue_jsearch_collection", return_value={"ready": True, "queued_count": 3})
+    @patch("job_agent.automation.queue_adzuna_collection", return_value={"ready": True, "queued_count": 2})
+    @patch("job_agent.automation.prune_expired_jobs", return_value={"success": True})
+    @patch("job_agent.automation._claim_today", return_value=True)
+    def test_greenhouse_failure_does_not_cancel_other_providers(self, *_mocks):
+        record = _mocks[-1]
+        result = automation.queue_due_automation(datetime(2026, 9, 9, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata")))
+        self.assertTrue(result["due"])
+        self.assertFalse(result["greenhouse"]["ready"])
+        self.assertIn("db hiccup", result["greenhouse"]["reason"])
+        # The other three providers' runs are still counted, and no error is recorded.
         record.assert_called_once_with(queued_count=9)
+
+    @patch("job_agent.automation._record_outcome")
+    @patch("job_agent.automation.queue_greenhouse_collection")
+    @patch("job_agent.automation.queue_prlabs_collection")
+    @patch("job_agent.automation.queue_jsearch_collection")
+    @patch("job_agent.automation.queue_adzuna_collection")
+    @patch("job_agent.automation.prune_expired_jobs")
+    @patch("job_agent.automation._claim_today", return_value=False)
+    def test_already_run_today_queues_nothing(self, claim, prune, adzuna, jsearch, prlabs, greenhouse, record):
+        result = automation.queue_due_automation(datetime(2026, 9, 9, 10, 0, tzinfo=ZoneInfo("Asia/Kolkata")))
+        self.assertFalse(result["due"])
+        for mock in (prune, adzuna, jsearch, prlabs, greenhouse, record):
+            mock.assert_not_called()
 
     @patch("job_agent.automation._claim_today")
     def test_before_schedule_does_not_claim_or_queue(self, claim):

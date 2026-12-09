@@ -350,6 +350,14 @@ def init_job_tables():
         # source no longer had them (see service.process_run's reconciliation).
         _add_column(cursor, "ALTER TABLE job_ingestion_runs ADD COLUMN expired_count INT NOT NULL DEFAULT 0")
 
+        # Cross-provider duplicate detection (see service._dedupe_key): the
+        # same posting arriving via JSearch, PR Labs and Apify has a different
+        # apply URL each time, so content_hash alone cannot catch it.
+        # Nullable and NOT unique on purpose: legacy rows simply have no key,
+        # and one source may legitimately list two same-titled openings.
+        _add_column(cursor, "ALTER TABLE jobs ADD COLUMN dedupe_key CHAR(64) NULL")
+        _add_column(cursor, "ALTER TABLE jobs ADD INDEX idx_jobs_dedupe_key (dedupe_key)")
+
         default_enabled = os.getenv("JOBS_AUTOMATION_DEFAULT_ENABLED", "false").strip().lower() in {
             "1", "true", "yes", "on"
         }

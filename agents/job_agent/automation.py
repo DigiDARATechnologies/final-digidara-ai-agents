@@ -1,8 +1,9 @@
-"""Durable daily Greenhouse scheduling for the ingestion worker.
+"""Durable daily job-collection scheduling for the ingestion worker.
 
 This module only queues work through the established queue pipeline. It never
-scrapes inside the scheduler or an HTTP request, and it intentionally excludes
-Apify because those providers remain administrator-triggered only.
+scrapes inside the scheduler or an HTTP request. Daily: Adzuna, JSearch,
+PR Labs and Greenhouse. Apify is intentionally excluded because those
+providers remain administrator-triggered only.
 """
 import logging
 from datetime import datetime
@@ -10,7 +11,12 @@ from zoneinfo import ZoneInfo
 
 from .config import JOBS_AUTOMATION_TIME, JOBS_AUTOMATION_TIMEZONE, JOBS_RETENTION_DAYS
 from .db import get_db
-from .providers.sync import queue_adzuna_collection, queue_jsearch_collection, queue_prlabs_collection
+from .providers.sync import (
+    queue_adzuna_collection,
+    queue_greenhouse_collection,
+    queue_jsearch_collection,
+    queue_prlabs_collection,
+)
 from .service import prune_expired_jobs
 
 logger = logging.getLogger(__name__)
@@ -109,8 +115,8 @@ def queue_due_automation(now=None):
 
     Runs daily at configured local time:
     1. Prunes and purges jobs older than 30 days.
-    2. Queues daily fresher job collection across Adzuna & RapidAPI JSearch.
-    3. Queues Greenhouse verified corporate boards.
+    2. Queues daily fresher job collection across Adzuna, RapidAPI JSearch & PR Labs.
+    3. Queues Greenhouse verified corporate boards (failure isolated from step 2).
     """
     timezone = ZoneInfo(JOBS_AUTOMATION_TIMEZONE)
     local_now = now.astimezone(timezone) if now else datetime.now(timezone)
@@ -137,6 +143,18 @@ def queue_due_automation(now=None):
         if prlabs_res.get("ready"):
             total_queued += prlabs_res.get("queued_count", 0)
 
+        # 3. Greenhouse verified company boards (public API, no key, no
+        # free-plan quota). Same queue the admin "Run" button uses, so a
+        # board already queued/running is reused, not duplicated. Isolated:
+        # a Greenhouse sync problem must never cancel today's other providers.
+        try:
+            greenhouse_res = queue_greenhouse_collection(admin_id=None)
+            if greenhouse_res.get("ready"):
+                total_queued += greenhouse_res.get("queued_count", 0)
+        except Exception as exc:  # noqa: BLE001 - reported in the result, others already queued
+            logger.exception("Scheduled Greenhouse collection could not be queued")
+            greenhouse_res = {"ready": False, "reason": str(exc)}
+
         _record_outcome(queued_count=total_queued)
         return {
             "due": True,
@@ -145,6 +163,7 @@ def queue_due_automation(now=None):
             "adzuna": adzuna_res,
             "jsearch": jsearch_res,
             "prlabs": prlabs_res,
+            "greenhouse": greenhouse_res,
         }
     except Exception as exc:
         _record_outcome(error=str(exc))

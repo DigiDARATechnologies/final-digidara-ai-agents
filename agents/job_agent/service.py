@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 
@@ -28,6 +29,43 @@ def _content_hash(job):
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
+_COMPANY_SUFFIXES = {
+    "pvt", "private", "ltd", "limited", "inc", "incorporated", "llc", "llp",
+    "corp", "corporation", "co", "company", "plc", "india", "the",
+}
+
+
+def _norm_words(value):
+    """Lowercase words, punctuation dropped (keeps + and # for C++ / C#)."""
+    return re.findall(r"[a-z0-9+#]+", str(value or "").lower().replace("&", " and "))
+
+
+def _dedupe_key(job):
+    """Provider-independent identity of a posting: title + company + place.
+
+    Unlike content_hash, the apply URL is NOT part of it, because the same
+    LinkedIn posting reached through JSearch, PR Labs and Apify carries a
+    different URL each time. Place prefers the classified Tamil Nadu district
+    (so "Trichy" == "Tiruchirappalli"), else the first part of the location
+    text ("Chennai, Tamil Nadu, India" -> "chennai")."""
+    title = " ".join(_norm_words(job.get("title")))
+    company_words = _norm_words(job.get("company"))
+    while company_words and company_words[-1] in _COMPANY_SUFFIXES:
+        company_words.pop()
+    while company_words and company_words[0] == "the":
+        company_words.pop(0)
+    company = " ".join(company_words)
+    if not title or not company:
+        return None
+    place = (job.get("location_district") or "").lower()
+    if not place:
+        first_part = re.split(r"[,|/;()\-]", str(job.get("location") or ""), maxsplit=1)[0]
+        place = " ".join(_norm_words(first_part))
+    if not place and job.get("location_type") == "REMOTE":
+        place = "remote"
+    return hashlib.sha256(f"{title}|{company}|{place}".encode("utf-8")).hexdigest()
+
+
 def _clean_job(job):
     required = ("external_id", "title", "company", "apply_url")
     if not all(str(job.get(field) or "").strip() for field in required):
@@ -51,6 +89,7 @@ def _clean_job(job):
     job["location_district"] = district
     job["location_region"] = region
     job["location_type"] = location_type
+    job["dedupe_key"] = _dedupe_key(job)
 
     if not str(job.get("salary_text") or "").strip():
         job["salary_text"] = extract_salary_text(job.get("title") or "", job.get("description") or "")
@@ -195,12 +234,35 @@ def process_run(run_id):
         db.commit()
 
         scraped_jobs = scrape_source(source)
-        inserted = updated = rejected = 0
+        inserted = updated = rejected = duplicates = 0
         for raw_job in scraped_jobs:
             job = _clean_job(raw_job)
             if not job:
                 rejected += 1
                 continue
+
+            # Cross-provider duplicate: skip only when THIS source has no copy
+            # of its own yet and another source already holds the posting
+            # (live, or rejected by an admin, whose decision must stand).
+            # A source that already owns a row always refreshes it through the
+            # unchanged insert/update path below, so its reconciliation never
+            # expires a job it still lists. An expired copy does not count:
+            # the job is stored again here, under this source.
+            if job.get("dedupe_key"):
+                cursor.execute(
+                    "SELECT id FROM jobs WHERE content_hash=%s OR (source_id=%s AND external_id=%s) LIMIT 1",
+                    (job["content_hash"], source["id"], job["external_id"]),
+                )
+                if cursor.fetchone() is None:
+                    cursor.execute(
+                        """SELECT id FROM jobs WHERE dedupe_key=%s AND source_id <> %s
+                           AND status IN ('active', 'rejected') LIMIT 1""",
+                        (job["dedupe_key"], source["id"]),
+                    )
+                    if cursor.fetchone() is not None:
+                        duplicates += 1
+                        continue
+
             expires_at = job.get("expires_at")
             if not expires_at:
                 pub = job.get("published_at")
@@ -215,7 +277,7 @@ def process_run(run_id):
                 job.get("location_district"), job.get("location_region"), job.get("location_type"),
                 job.get("experience_min"), job.get("experience_max"), job.get("salary_text"),
                 job.get("description"), job["skills"], job["apply_url"], job.get("source_url"),
-                job.get("published_at"), expires_at, job["content_hash"],
+                job.get("published_at"), expires_at, job["content_hash"], job.get("dedupe_key"),
             )
             try:
                 cursor.execute(
@@ -224,8 +286,8 @@ def process_run(run_id):
                         employment_type, department, category, location_district, location_region,
                         location_type, experience_min, experience_max, salary_text,
                         description, skills, apply_url, source_url, published_at,
-                        expires_at, content_hash, status
-                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'active')""",
+                        expires_at, content_hash, dedupe_key, status
+                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'active')""",
                     values,
                 )
                 inserted += 1
@@ -234,7 +296,7 @@ def process_run(run_id):
                     """UPDATE jobs SET title=%s, company=%s, location=%s, work_mode=%s,
                        employment_type=%s, department=%s, category=%s, location_district=%s,
                        location_region=%s, location_type=%s, salary_text=%s, description=%s, skills=%s,
-                       apply_url=%s, source_url=%s, published_at=%s, expires_at=%s,
+                       apply_url=%s, source_url=%s, published_at=%s, expires_at=%s, dedupe_key=%s,
                        status=IF(status='rejected', 'rejected', 'active'),
                        last_seen_at=NOW() WHERE content_hash=%s OR (source_id=%s AND external_id=%s)""",
                     (
@@ -242,7 +304,7 @@ def process_run(run_id):
                         job.get("employment_type"), job.get("department"), job.get("category"),
                         job.get("location_district"), job.get("location_region"), job.get("location_type"),
                         job.get("salary_text"), job.get("description"), job["skills"], job["apply_url"],
-                        job.get("source_url"), job.get("published_at"), expires_at,
+                        job.get("source_url"), job.get("published_at"), expires_at, job.get("dedupe_key"),
                         job["content_hash"], source["id"], job["external_id"],
                     ),
                 )
@@ -312,7 +374,13 @@ def process_run(run_id):
             (success_status, raw_count, source["id"]),
         )
         db.commit()
-        return {"fetched": len(scraped_jobs), "inserted": inserted, "updated": updated, "rejected": rejected, "expired": expired}
+        if duplicates:
+            logger.info(
+                "[Jobs] Run %s (%s): %d job(s) skipped as already stored by another source",
+                run_id, source.get("name"), duplicates,
+            )
+        return {"fetched": len(scraped_jobs), "inserted": inserted, "updated": updated, "rejected": rejected,
+                "expired": expired, "duplicates": duplicates}
     except Exception as exc:
         db.rollback()
         logger.exception("[Jobs] Ingestion run %s failed", run_id)

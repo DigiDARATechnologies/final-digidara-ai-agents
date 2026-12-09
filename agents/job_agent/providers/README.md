@@ -309,9 +309,24 @@ source are suppressed, and the admin Sources tab polls the run table for
 progress and errors. The explicit one-off `--run-greenhouse` CLI remains a
 synchronous worker-side maintenance command.
 
-Schedule `--run-greenhouse` with the same process manager / cron that
-would run any other periodic job (this milestone does not add its own
-scheduler; it reuses the existing worker entrypoint style).
+When daily automation is enabled (admin Sources tab), the worker queues
+every eligible Greenhouse board once a day alongside Adzuna, JSearch and
+PR Labs (`automation.queue_due_automation`), through the same
+`queue_greenhouse_collection()` the admin button uses. A Greenhouse queueing
+failure is logged and reported without cancelling the other providers.
+No separate cron for `--run-greenhouse` is needed.
+
+### Cross-provider duplicates
+
+The same posting often arrives from several providers (JSearch, PR Labs and
+Apify all index LinkedIn/Indeed) with a different apply URL each time, so
+`content_hash` alone stores it two or three times. Every cleaned job also
+gets a `dedupe_key` (normalized title + company + district/city, no URL —
+see `service._dedupe_key`). `process_run()` skips a job only when this
+source has no copy of its own **and** another source already holds a live
+or admin-rejected copy; skipped jobs are returned as `duplicates`. A source
+that owns a copy always refreshes it, and an expired copy never blocks a
+re-insert. Rows stored before this change have no key until their next refresh.
 
 ### Tests
 
