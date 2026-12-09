@@ -13,6 +13,8 @@ from lms_api.evaluation import EvaluationService  # noqa: E402
 
 EXPERT = {**PROBLEM, "id": 9, "difficulty": "Hard", "track": "professional"}
 HTML_EXPERT = {**PROBLEM, "id": 11, "difficulty": "Hard", "track": "professional", "question_type": "mcq"}
+HARD_PRACTICE = {**PROBLEM, "id": 3, "difficulty": "Hard", "track": "practice"}
+MEDIUM_PRACTICE = {**PROBLEM, "id": 4, "difficulty": "Medium", "track": "practice"}
 CODE = "a, b = map(int, input().split())\nprint(a + b)"
 
 
@@ -25,7 +27,8 @@ class AssessmentRepository(FakeRepository):
 
     def problem_for_evaluation(self, student_id, problem_id):
         del student_id
-        return {1: {**PROBLEM, "track": "practice"}, 9: EXPERT, 11: HTML_EXPERT}.get(problem_id)
+        return {1: {**PROBLEM, "track": "practice"}, 3: HARD_PRACTICE, 4: MEDIUM_PRACTICE,
+                9: EXPERT, 11: HTML_EXPERT}.get(problem_id)
 
     def start_assessment(self, student_id, technology_slug, minutes):
         self.running = {"id": 5, "status": "in_progress", "minutes": minutes, "technology": technology_slug,
@@ -163,12 +166,27 @@ class ProctoringTests(ProfessionalAssessmentTests):
 
     def test_hard_and_professional_practice_need_a_proctored_sitting(self):
         for level in ("hard", "professional"):
-            blocked = self.invoke("run_problem", {"problem_id": 1, "sourceCode": CODE}, level=level, difficulty="easy",
+            blocked = self.invoke("run_problem", {"problem_id": 3, "sourceCode": CODE}, level=level, difficulty="hard",
                                   proctoring=None)
             self.assertEqual(blocked.json["error"]["code"], "proctoring_required", level)
-            watched = self.invoke("run_problem", {"problem_id": 1, "sourceCode": CODE}, level=level, difficulty="easy",
+            watched = self.invoke("run_problem", {"problem_id": 3, "sourceCode": CODE}, level=level, difficulty="hard",
                                   proctoring={**self.WATCHED, "ref": "practice:chat-1:1"})
             self.assertEqual(watched.status_code, 201, level)
+
+    def test_hard_and_professional_back_on_easy_or_medium_practice_need_no_camera(self):
+        for level in ("hard", "professional"):
+            for problem_id in (1, 4):  # Easy, Medium
+                response = self.invoke("run_problem", {"problem_id": problem_id, "sourceCode": CODE}, level=level,
+                                       difficulty="hard", proctoring=None)
+                self.assertEqual(response.status_code, 201, (level, problem_id))
+                mcq = self.invoke("submit_mcq_answer", {"problem_id": problem_id, "selectedKey": "C"}, level=level,
+                                  difficulty="hard", proctoring=None)
+                self.assertNotEqual(mcq.json.get("error", {}).get("code"), "proctoring_required", (level, problem_id))
+
+    def test_an_assessment_still_needs_the_camera_whatever_was_practised(self):
+        self.invoke("start_assessment", {"technology_slug": "python"})
+        response = self.invoke("submit_problem", {"problem_id": 9, "sourceCode": CODE}, proctoring=None)
+        self.assertEqual(response.json["error"]["code"], "proctoring_required")
 
     def test_beginner_and_medium_practice_need_no_camera(self):
         for level in ("beginner", "medium"):

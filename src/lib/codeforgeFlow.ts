@@ -89,6 +89,9 @@ export interface CodeForgeFlowState {
   proctorSitting?: number;
   /** An assessment opens its first problem only once the camera is on. */
   awaitingCamera?: boolean;
+  /** The open practice problem's difficulty (Easy/Medium/Hard): practice
+   * follows its level when that is below the learner's (practiceLevel). */
+  problemDifficulty?: string;
   /** Failed runs on the open problem: Beginner and Medium are offered a hint. */
   failedRuns?: number;
   /** Company Prep: the box this chat was opened from, until the learner starts or leaves it. */
@@ -97,13 +100,31 @@ export interface CodeForgeFlowState {
   tabWarnings?: { problemId: number; count: number };
 }
 
+const DIFFICULTY_LEVEL: Record<string, LevelId> = { easy: "beginner", medium: "medium", hard: "hard" };
+const PRACTICE_RANK: Partial<Record<LevelId, number>> = { beginner: 0, medium: 1, hard: 2 };
+/** The hardest practice each level does as its own (Professional is assessments, so Hard). */
+const OWN_PRACTICE_RANK: Record<LevelId, number> = { beginner: 0, medium: 1, hard: 2, professional: 2 };
+
+/** The level whose rules apply to the open practice problem. A learner going
+ * back to problems below their own practice practises them at that problem's
+ * level: a Hard or Professional learner on Easy problems gets Beginner rules
+ * (every hint, copy/paste off and tab warnings, no camera), on Medium problems
+ * Medium rules. Their own practice is unchanged (Professional on Hard stays
+ * Professional). The server applies the same rule (tutor_policy.practice_level). */
+export function practiceLevel(state?: Pick<CodeForgeFlowState, "problemDifficulty">): LevelId {
+  const own = learnerLevel("codeforge_agent");
+  const problem = DIFFICULTY_LEVEL[String(state?.problemDifficulty ?? "").toLowerCase()];
+  if (!problem || OWN_PRACTICE_RANK[own] === undefined) return own;
+  return (PRACTICE_RANK[problem] ?? 0) < OWN_PRACTICE_RANK[own] ? problem : own;
+}
+
 /** The ref a proctored session for this chat is kept under, or null when
  * nothing is proctored now: every assessment, and Hard/Professional practice
  * once a problem has been opened in the chat. */
 export function codeforgeProctorRef(chatId: string, state: CodeForgeFlowState | undefined): string | null {
   if (!state) return null;
   if (state.assessment) return `assessment:${state.assessment.id}`;
-  if (!state.problemId || !codeforgeProctored(learnerLevel("codeforge_agent"))) return null;
+  if (!state.problemId || !codeforgeProctored(practiceLevel(state))) return null;
   return `practice:${chatId}:${state.proctorSitting ?? 1}`;
 }
 
@@ -121,19 +142,19 @@ export function keepLiveProctoring(latest: CodeForgeFlowState | undefined, befor
 /** Beginner/Medium practice with a problem open: copy/paste off, leaving the tab warned (no camera). */
 export function codeforgeGuardActive(state: CodeForgeFlowState | undefined): boolean {
   return Boolean(state?.problemId && !state.assessment && (state.step === "awaiting_code" || state.step === "awaiting_mcq_answer")
-    && !codeforgeProctored(learnerLevel("codeforge_agent")));
+    && !codeforgeProctored(practiceLevel(state)));
 }
 
-/** Tab-switch warnings the learner's level allows on an open problem, or null when the camera watches instead. */
-export function codeforgeTabWarningsAllowed(): number | null {
-  const level = learnerLevel("codeforge_agent");
+/** Tab-switch warnings the practice level allows on an open problem, or null when the camera watches instead. */
+export function codeforgeTabWarningsAllowed(state?: Pick<CodeForgeFlowState, "problemDifficulty">): number | null {
+  const level = practiceLevel(state);
   if (codeforgeProctored(level)) return null;
   return TAB_WARNINGS_ALLOWED[level] ?? TAB_WARNINGS_ALLOWED.medium;
 }
 
 /** The learner left the tab again: the count on the open problem, and whether it is now past the limit. */
 export function countTabSwitch(state: CodeForgeFlowState): { state: CodeForgeFlowState; count: number; allowed: number; overLimit: boolean } {
-  const allowed = codeforgeTabWarningsAllowed() ?? TAB_WARNINGS_ALLOWED.medium;
+  const allowed = codeforgeTabWarningsAllowed(state) ?? TAB_WARNINGS_ALLOWED.medium;
   const problemId = state.problemId ?? 0;
   const count = (state.tabWarnings?.problemId === problemId ? state.tabWarnings.count : 0) + 1;
   return { state: { ...state, tabWarnings: { problemId, count } }, count, allowed, overLimit: count > allowed };
@@ -150,7 +171,7 @@ function tabLimitReached(state: CodeForgeFlowState): CodeForgeResult {
   if (!state.problemId || state.assessment || (state.step !== "awaiting_code" && state.step !== "awaiting_mcq_answer")) {
     return { state, messages: [] };
   }
-  const allowed = codeforgeTabWarningsAllowed() ?? TAB_WARNINGS_ALLOWED.medium;
+  const allowed = codeforgeTabWarningsAllowed(state) ?? TAB_WARNINGS_ALLOWED.medium;
   const closed: CodeForgeFlowState = {
     ...state, step: "awaiting_problem", tabWarnings: undefined, lastResult: undefined, lastGuidance: undefined, failedRuns: 0,
   };
@@ -473,9 +494,9 @@ const HINT_OPTION: ChatOption = {
 /** Beginner and Medium are offered a hint after this many failed runs in a row. */
 const OFFER_HINT_AFTER: Partial<Record<LevelId, number>> = { beginner: 2, medium: 3 };
 
-/** How the tutor helps at the learner's level, said when a problem opens. */
-function tutorLine(): string {
-  switch (learnerLevel("codeforge_agent")) {
+/** How the tutor helps at the practice level, said when a problem opens. */
+function tutorLine(level: LevelId): string {
+  switch (level) {
     case "beginner": return "Stuck? Ask for a hint or type a question: I'll guide you step by step.";
     case "medium": return "Stuck? Ask for a hint or type a question: I'll guide you, and you write the code.";
     case "hard": return "Hard level: the tutor only nudges you (no steps, no code). Ask for a hint or type a question if you're stuck.";
@@ -483,11 +504,15 @@ function tutorLine(): string {
   }
 }
 
-/** The integrity rules of practice at the learner's level. */
-function practiceRulesLine(): string {
-  return codeforgeProctored(learnerLevel("codeforge_agent"))
+/** The integrity rules of practice at this problem's practice level. */
+function practiceRulesLine(state: Pick<CodeForgeFlowState, "problemDifficulty">): string {
+  const level = practiceLevel(state);
+  const lower = level !== learnerLevel("codeforge_agent")
+    ? `Practising at ${LEVEL_LABELS[level]} level: ${LEVEL_LABELS[level]} rules and hints apply. `
+    : "";
+  return lower + (codeforgeProctored(level)
     ? "📷 This is a proctored test: turn on your camera in the Proctored panel. Copy and paste are off, and the 3rd warning ends the test; a new test then starts with a different problem."
-    : `Copy and paste are off. Stay on this tab: after ${codeforgeTabWarningsAllowed() ?? TAB_WARNINGS_ALLOWED.medium} warnings, leaving once more closes the problem.`;
+    : `Copy and paste are off. Stay on this tab: after ${codeforgeTabWarningsAllowed(state) ?? TAB_WARNINGS_ALLOWED.medium} warnings, leaving once more closes the problem.`);
 }
 
 /** What the learner may not get past at their level, once the hints run out. */
@@ -578,7 +603,7 @@ async function openAssessmentProblem(state: CodeForgeFlowState, position: number
       const next: CodeForgeFlowState = {
         ...state, step: answered ? "awaiting_problem" : "awaiting_mcq_answer", problemId: problem.id, problemSlug: problem.slug,
         problemName: problem.name, mcqOptions: options, starterCode: undefined, lastResult: undefined, lastGuidance: undefined,
-        assessment: { ...a, position },
+        problemDifficulty: undefined, assessment: { ...a, position },
       };
       const head = `Question ${position} of ${a.items.length} · ${ASSESSMENT_QUESTION_LABELS[problem.kind]} · ends at ${endsAt(a.deadline)}`;
       return {
@@ -602,7 +627,7 @@ Pick one answer. Only your first answer counts.`,
     const next: CodeForgeFlowState = {
       ...state, step: "awaiting_code", problemId: problem.id, problemSlug: problem.slug, problemName: problem.name,
       starterCode: problem.starter_code, lastResult: undefined, lastGuidance: undefined,
-      assessment: { ...a, position },
+      problemDifficulty: undefined, assessment: { ...a, position },
     };
     const examples = (problem.examples ?? []).map((ex, i) => `Example ${i + 1}:\n  Input: ${ex.input || "(none)"}\n  Output: ${ex.output}`).join("\n");
     return {
@@ -756,7 +781,7 @@ export async function runCodeForgeCode(
       return { state: { ...state, lastResult: result }, messages: [{ text: formatResult(result), options: assessmentOptions(state) }] };
     }
     const failedRuns = failed ? (state.failedRuns ?? 0) + 1 : 0;
-    const offerAfter = OFFER_HINT_AFTER[learnerLevel("codeforge_agent")];
+    const offerAfter = OFFER_HINT_AFTER[practiceLevel(state)];
     const offer = failed && offerAfter !== undefined && failedRuns >= offerAfter
       ? `\n\nStill stuck after ${failedRuns} tries? That's okay: ask for a hint and I'll guide you.`
       : "";
@@ -922,12 +947,13 @@ export async function handleCodeForgeText(
               problemSlug: detail.slug,
               problemId: detail.id,
               problemName: detail.name,
+              problemDifficulty: detail.difficulty,
               mcqOptions: options,
               lastResult: undefined,
               lastGuidance: undefined,
             },
             messages: [{
-              text: `${detail.name} (${detail.difficulty})\n\n${detail.description}\n\n${practiceRulesLine()}`,
+              text: `${detail.name} (${detail.difficulty})\n\n${detail.description}\n\n${practiceRulesLine({ problemDifficulty: detail.difficulty })}`,
               options: mcqOptions(options),
             }],
           };
@@ -944,13 +970,14 @@ export async function handleCodeForgeText(
             problemSlug: detail.slug,
             problemId: detail.id,
             problemName: detail.name,
+            problemDifficulty: detail.difficulty,
             starterCode: detail.starter_code,
             lastResult: undefined,
             lastGuidance: undefined,
             failedRuns: 0,
           },
           messages: [{
-            text: `${detail.name} (${detail.difficulty})\n\n${detail.description}\n\nInput: ${detail.input_format}\nOutput: ${detail.output_format}\nConstraints: ${detail.constraints}\n\n${exampleText}\n\nWrite your ${detail.language} solution below, then Run or Submit.\n\n${practiceRulesLine()}\n${tutorLine()}`,
+            text: `${detail.name} (${detail.difficulty})\n\n${detail.description}\n\nInput: ${detail.input_format}\nOutput: ${detail.output_format}\nConstraints: ${detail.constraints}\n\n${exampleText}\n\nWrite your ${detail.language} solution below, then Run or Submit.\n\n${practiceRulesLine({ problemDifficulty: detail.difficulty })}\n${tutorLine(practiceLevel({ problemDifficulty: detail.difficulty }))}`,
             options: [HINT_OPTION],
           }],
         };

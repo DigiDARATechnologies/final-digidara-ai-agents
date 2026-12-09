@@ -134,15 +134,18 @@ def _settle_proctoring(body, student_id):
         repo().terminate_assessment(student_id, int(ref[len("assessment:"):]))
 
 
-def _require_proctoring(body, assessment_id=None):
+def _require_proctoring(body, assessment_id=None, difficulty=None):
     """Hard/Professional practice and every assessment need an active
-    proctored session watching them: the practice sitting, or this attempt."""
+    proctored session watching them: the practice sitting, or this attempt.
+    Practice follows the problem's level when it is below the learner's
+    (tutor_policy.practice_level): a Hard or Professional learner going back
+    to Easy or Medium problems practises them without the camera."""
     if not current_app.config.get("CODING_PROCTORING_ENABLED", True):
         return
     if assessment_id is None:
         learner = body.get("learner")
         level = str(learner.get("level") or "").lower() if isinstance(learner, dict) else ""
-        if level not in PROCTORED_LEVELS:
+        if tutor_policy.practice_level(level, difficulty) not in PROCTORED_LEVELS:
             return
         expected = None
     else:
@@ -330,7 +333,7 @@ def invoke():
         item = _assessment_gate(student, problem)
         if item is None:
             _require_level(body, problem.get("difficulty"), student["id"], problem.get("technology_id"))
-        _require_proctoring(body, item["assessment_id"] if item else None)
+        _require_proctoring(body, item["assessment_id"] if item else None, problem.get("difficulty"))
         mode = "run" if action == "run_problem" else "submit"
         outcome = current_app.extensions["evaluation"].evaluate(
             student["id"], problem_id, payload.get("sourceCode"), mode
@@ -345,7 +348,7 @@ def invoke():
         item = _assessment_gate(student, problem)
         if item is None:
             _require_level(body, problem.get("difficulty"), student["id"], problem.get("technology_id"))
-        _require_proctoring(body, item["assessment_id"] if item else None)
+        _require_proctoring(body, item["assessment_id"] if item else None, problem.get("difficulty"))
         selected_key = payload.get("selectedKey")
         if not isinstance(selected_key, str) or not selected_key:
             raise ApiError("selectedKey is required.", 400, "invalid_parameter")
@@ -383,7 +386,7 @@ def invoke():
         guidance = current_app.extensions["tutor"].explain(problem_row, submission, hint_level)
         # The older one-shot explanation keeps to the same level rules as
         # tutor_chat: no step-by-step workflow and no code at Hard/Professional.
-        policy = tutor_policy.policy_for(tutor_policy.learner_level(body))
+        policy = _practice_policy(body, problem_row)
         guidance = {**guidance, "workflow": guidance.get("workflow", []) if policy.steps else [],
                     "explanation": tutor_policy.prose(policy, guidance.get("explanation"), 1200),
                     "nextAction": tutor_policy.prose(policy, guidance.get("nextAction"), 300)}
@@ -395,7 +398,7 @@ def invoke():
     if action in ("tutor_chat", "tutor_history"):
         problem_id = _int(payload.get("problem_id"), "problem_id")
         problem = _tutor_problem(body, student, problem_id)
-        policy = tutor_policy.policy_for(tutor_policy.learner_level(body))
+        policy = _practice_policy(body, problem)
         state = repo().tutor_state(student["id"], problem_id)
         latest = repo().latest_submission(student["id"], problem_id)
         ran_since = _ran_since_last_hint(state, latest)
@@ -450,6 +453,17 @@ def _tutor_problem(body, student, problem_id):
         raise ApiError("The AI tutor is off during a Professional assessment.", 403, "assessment_no_tutor")
     _require_level(body, problem.get("difficulty"), student["id"], problem.get("technology_id"))
     return problem
+
+
+def _practice_policy(body, problem):
+    """The tutor rules for this practice problem: the learner's level, or the
+    problem's level when it is below the learner's own practice
+    (tutor_policy.practice_level). Without a signed level the tutor stays on
+    its strict default whatever the problem."""
+    level = tutor_policy.signed_level(body)
+    if level is None:
+        return tutor_policy.policy_for(tutor_policy.DEFAULT_LEVEL)
+    return tutor_policy.policy_for(tutor_policy.practice_level(level, problem.get("difficulty")))
 
 
 def _ran_since_last_hint(state, latest):

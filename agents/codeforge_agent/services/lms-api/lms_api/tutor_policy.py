@@ -98,6 +98,37 @@ def learner_level(body) -> str:
     return value if value in LEVELS else DEFAULT_LEVEL
 
 
+# A practice problem's difficulty as the level whose rules it is practised under.
+DIFFICULTY_LEVEL = {"easy": "beginner", "medium": "medium", "hard": "hard"}
+_PRACTICE_RANK = {"beginner": 0, "medium": 1, "hard": 2}
+# The hardest practice each level does as its own: Professional has no
+# practice problems of its own (it is assessments), so Hard is its own practice.
+_OWN_PRACTICE_RANK = {"beginner": 0, "medium": 1, "hard": 2, "professional": 2}
+
+
+def practice_level(level: str, difficulty) -> str:
+    """The level whose rules apply to one practice problem.
+
+    A learner going back to problems BELOW their own practice practises them
+    at that problem's level: a Professional or Hard learner on Easy problems
+    gets Beginner rules (every hint, no camera), on Medium problems Medium
+    rules. Their own practice is unchanged -- a Professional learner on Hard
+    problems keeps Professional rules -- and a problem never gets more help
+    than the learner's level allows. An unknown level or difficulty keeps the
+    learner's level."""
+    problem_level = DIFFICULTY_LEVEL.get(str(difficulty or "").strip().lower())
+    if problem_level is None or level not in _OWN_PRACTICE_RANK:
+        return level
+    return problem_level if _PRACTICE_RANK[problem_level] < _OWN_PRACTICE_RANK[level] else level
+
+
+def signed_level(body) -> str | None:
+    """The learner's level only when the gateway signed one (else None)."""
+    learner = body.get("learner") if isinstance(body, dict) else None
+    value = str((learner or {}).get("level") or "").strip().lower() if isinstance(learner, dict) else ""
+    return value if value in LEVELS else None
+
+
 def policy_for(level: str) -> TutorPolicy:
     return POLICIES.get(level, POLICIES[DEFAULT_LEVEL])
 

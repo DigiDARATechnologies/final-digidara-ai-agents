@@ -86,11 +86,19 @@ class TutorCoachTests(unittest.TestCase):
         self.app.extensions["tutor"] = self.tutor
         self.client = self.app.test_client()
 
-    def invoke(self, action, payload, level="beginner"):
+    # The practice a learner at each level does as their own (Professional
+    # has no practice problems of its own, so its practice is Hard).
+    OWN_DIFFICULTY = {"beginner": "Easy", "medium": "Medium", "hard": "Hard", "professional": "Hard"}
+
+    def invoke(self, action, payload, level="beginner", problem_difficulty=None):
+        """A call from a learner at `level` on problem 1, which is a problem of
+        their own practice unless `problem_difficulty` names a lower one."""
         body = {"action": action, "payload": {"sessionToken": "valid-session", "problem_id": 1, **payload}}
+        own = self.OWN_DIFFICULTY.get(level, "Easy")
+        self.repo.problem["difficulty"] = problem_difficulty or own
         if level:
-            body["learner"] = {"level": level, "difficulty": "easy"}
-        if level in ("hard", "professional"):
+            body["learner"] = {"level": level, "difficulty": own.lower()}
+        if tutor_policy.practice_level(level or "", self.repo.problem["difficulty"]) in ("hard", "professional"):
             # The gateway's verified proctored practice sitting.
             body["proctoring"] = {"status": "active", "ref": "practice:chat-1:1"}
         return self.client.post("/api/invoke", json=body)
@@ -181,6 +189,43 @@ class TutorCoachTests(unittest.TestCase):
         replies = [self.climb("professional", 1).json["reply"] for _ in range(3)]
         self.assertEqual({r["hintLevel"] for r in replies}, {1})
         self.assertTrue(all(r["code"] is None and r["steps"] == [] and r["focusLine"] is None for r in replies))
+
+    # --- Going back to an easier level -----------------------------------------
+
+    def test_professional_learner_back_on_easy_problems_gets_beginner_help(self):
+        response = None
+        for _ in range(4):
+            self.invoke("run_problem", {"sourceCode": BUGGY}, "professional", problem_difficulty="Easy")
+            response = self.invoke("tutor_chat", {"kind": "hint", "sourceCode": BUGGY}, "professional",
+                                   problem_difficulty="Easy")
+        reply = response.json
+        self.assertEqual(reply["policy"]["level"], "beginner")
+        self.assertEqual(reply["policy"]["ladder"], [1, 2, 3, 4])
+        self.assertEqual((reply["reply"]["hintLevel"], reply["reply"]["focusLine"]), (4, 4))
+        self.assertEqual(reply["reply"]["code"], "return min(values), max(values)")
+        self.assertEqual(len(reply["reply"]["steps"]), 3)
+
+    def test_learners_back_on_medium_problems_get_medium_help(self):
+        for level in ("hard", "professional"):
+            policy = self.invoke("tutor_history", {}, level, problem_difficulty="Medium").json["policy"]
+            self.assertEqual((policy["level"], policy["codeAllowed"], policy["stepsAllowed"]), ("medium", False, True), level)
+
+    def test_professional_learner_on_hard_practice_keeps_professional_rules(self):
+        policy = self.invoke("tutor_history", {}, "professional").json["policy"]
+        self.assertEqual((policy["level"], policy["ladder"]), ("professional", [1]))
+
+    def test_practice_level_never_raises_help_above_the_learner(self):
+        self.assertEqual(tutor_policy.practice_level("beginner", "Hard"), "beginner")
+        self.assertEqual(tutor_policy.practice_level("medium", "Hard"), "medium")
+        self.assertEqual(tutor_policy.practice_level("professional", "Hard"), "professional")
+        self.assertEqual(tutor_policy.practice_level("professional", "Easy"), "beginner")
+        self.assertEqual(tutor_policy.practice_level("hard", "medium"), "medium")
+        self.assertEqual(tutor_policy.practice_level("hard", None), "hard")
+        self.assertEqual(tutor_policy.practice_level("", "Easy"), "")
+
+    def test_without_a_signed_level_an_easy_problem_stays_strict(self):
+        reply = self.climb(None, 1).json
+        self.assertEqual(reply["policy"]["level"], "hard")
 
     def test_without_a_signed_level_the_tutor_is_strict(self):
         reply = self.climb(None, 3).json
