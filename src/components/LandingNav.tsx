@@ -17,10 +17,15 @@ interface LandingNavProps {
   onHome?: () => void;
   /** On a college's own page: its logo and name take the brand's place, and SkillDARA's own links are left out. */
   college?: { name: string; logoUrl: string | null };
+  /** Marks the job readiness link as the current page (on /check-your-job-readiness). */
+  checkupActive?: boolean;
 }
 
+/** The free job readiness checkup page (main.tsx -> Root.tsx). */
+const CHECKUP_PATH = "/check-your-job-readiness";
+
 /** Top bar shared by the landing page and the login page. Styled by LandingPage.css (.lp-nav*). */
-export default function LandingNav({ logo, onNavigate, onLogin, onSignup, onHome, college }: LandingNavProps) {
+export default function LandingNav({ logo, onNavigate, onLogin, onSignup, onHome, college, checkupActive }: LandingNavProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   function go(id: string) {
@@ -48,6 +53,13 @@ export default function LandingNav({ logo, onNavigate, onLogin, onSignup, onHome
           {!college && NAV_ITEMS.map((item) => (
             <button key={item.id} type="button" onClick={() => go(item.id)}>{item.label}</button>
           ))}
+          {!college && (
+            <a className={`lp-checkup-link ${checkupActive ? "is-active" : ""}`} href={CHECKUP_PATH}
+              aria-current={checkupActive ? "page" : undefined} title="Free: check your Job Readiness Score in 3 minutes">
+              <span className="lp-checkup-dot" aria-hidden="true" />
+              Check your Job Readiness
+            </a>
+          )}
           <button type="button" className="lp-links-login" onClick={() => { setMenuOpen(false); onLogin(); }}>Login</button>
         </nav>
         <div className="lp-nav-actions">

@@ -24,9 +24,21 @@
 .lp-nav-inner{ display:flex; align-items:center; gap:20px; height:76px; }
 .lp-brand img{ display:block; height:44px; width:auto; }
 .lp-links{ display:flex; gap:8px; margin-left:auto; }
-.lp-links button{ background:none; border:0; color:var(--lp-text); font-size:16px; font-weight:500; padding:8px 12px; border-radius:8px; }
+.lp-links button{ background:none; border:0; color:var(--lp-text); font-size:16px; font-weight:500; padding:8px 12px; border-radius:8px; white-space:nowrap; }
 .lp-links button:hover{ background:var(--lp-bg-alt); }
 .lp-nav-actions{ display:flex; align-items:center; gap:10px; }
+.lp-checkup-link{ display:inline-flex; align-items:center; gap:8px; align-self:center; white-space:nowrap; text-decoration:none;
+  font-size:14.5px; font-weight:700; color:#15803d; background:#ecfdf5; border:1px solid #bbf7d0; padding:7px 12px; border-radius:999px; }
+.lp-checkup-link:hover, .lp-checkup-link.is-active{ background:#dcfce7; border-color:#86efac; }
+.lp-checkup-dot{ width:8px; height:8px; border-radius:50%; background:#22c55e; box-shadow:0 0 0 3px rgba(34,197,94,.25); }
+.lp-nav-actions .lp-btn{ white-space:nowrap; }
+@media (min-width:821px) and (max-width:1280px){
+  .lp-nav-inner{ gap:12px; }
+  .lp-links{ gap:2px; }
+  .lp-links button{ font-size:15px; padding:8px 8px; }
+  .lp-checkup-link{ font-size:13.5px; padding:6px 10px; }
+  .lp-brand img{ height:38px; }
+}
 .lp-icon-btn{ width:40px; height:40px; border-radius:10px; border:1px solid var(--lp-line); background:var(--lp-card); color:var(--lp-text); font-size:16px; }
 .lp-burger{ display:none; }
 
@@ -168,6 +180,7 @@
   .lp-links{ display:none; position:absolute; top:76px; left:0; right:0; flex-direction:column; margin:0; padding:12px 24px 18px; background:var(--lp-bg); border-bottom:1px solid var(--lp-line); }
   .lp-links.is-open{ display:flex; }
   .lp-links button{ text-align:left; }
+  .lp-checkup-link{ align-self:flex-start; margin:6px 0 4px 8px; }
 }
 @media (min-width:821px){ .lp-links-login{ display:none; } }
 @media (max-width:560px){ .lp-feature-grid{ grid-template-columns:1fr; } }

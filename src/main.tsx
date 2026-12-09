@@ -8,7 +8,7 @@ import './index.css'
 import './components/Phase2.css'
 import './finalPass.css'
 import './orgAdminUi.css'
-import App from './App.tsx'
+import Root from './Root.tsx'
 import LegalPage from './components/LegalPage.tsx'
 import { legalPageFromPath } from './lib/legalPaths.ts'
 
@@ -17,6 +17,6 @@ const legalPage = legalPageFromPath(window.location.pathname)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {legalPage ? <LegalPage page={legalPage} /> : <App />}
+    {legalPage ? <LegalPage page={legalPage} /> : <Root />}
   </StrictMode>,
 )
