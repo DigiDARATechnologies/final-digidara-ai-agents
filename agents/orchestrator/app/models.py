@@ -1024,3 +1024,8 @@ class AppSecret(Base):
     hint: Mapped[str] = mapped_column(String(32), default="")
     updated_by: Mapped[str] = mapped_column(String(32), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, onupdate=_utc_now)
+
+
+# Registered here so every create_all (startup, tests) makes the hiring
+# partner tables: account deletion clears a learner's rows in them.
+from app.hiring import models as _hiring_models  # noqa: E402,F401

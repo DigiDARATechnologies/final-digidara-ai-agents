@@ -1,0 +1,15 @@
+/* The learner's talent pool card on the Job readiness page (HiringVisibility.tsx).
+   Uses the app's theme variables so it follows light and dark mode. */
+.hx-visibility { display: flex; gap: 14px; align-items: center; padding: 16px 18px; border-radius: 16px; margin: 16px 0;
+  border: 1px solid color-mix(in srgb, var(--accent1) 30%, var(--border));
+  background: color-mix(in srgb, var(--accent1) 7%, var(--bg)); }
+.hx-visibility-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 20px;
+  background: var(--bg); border: 1px solid var(--border); }
+.hx-visibility-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.5; color: var(--text-dim); }
+.hx-visibility-text b { display: block; color: var(--text); font-size: 15px; }
+.hx-visibility-meter { height: 6px; border-radius: 99px; background: var(--accent-soft); margin-top: 8px; overflow: hidden; max-width: 320px; }
+.hx-visibility-meter i { display: block; height: 100%; background: var(--accent1); border-radius: 99px; }
+@media (max-width: 560px) {
+  .hx-visibility { flex-wrap: wrap; }
+  .hx-visibility .btn { width: 100%; }
+}
