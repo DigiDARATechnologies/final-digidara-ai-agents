@@ -1,12 +1,14 @@
 import type { ChatOption, User } from "../types";
 import {
-  endMockInterview, ensureMockInterviewSession, exitMockInterview, getActiveMockInterview, startMockInterview, submitMockInterviewAnswer,
-  type MockInterviewExit, type MockInterviewQuestion, type MockInterviewSummary,
+  endMockInterview, ensureMockInterviewSession, exitMockInterview, getActiveMockInterview, getMockInterviewConversation, mockInterviewTurn,
+  startMockInterview, submitMockInterviewAnswer,
+  type MockInterviewConversation, type MockInterviewExit, type MockInterviewQuestion, type MockInterviewStyle, type MockInterviewSummary,
+  type MockInterviewTurnResult,
 } from "./mockInterviewApi";
 import { beginnerToAdvanced, displayRole, learnerGoal } from "./learnerContext";
 import { levelDifficulty, takeAssessmentLaunch, type AssessmentLaunch } from "./proctoring";
 
-export type MockInterviewStep = "choose_round" | "choose_mode" | "choose_role" | "awaiting_role" | "awaiting_subject" | "choose_difficulty" | "choose_question_count" | "in_interview" | "report_pending" | "completed" | "error";
+export type MockInterviewStep = "choose_round" | "choose_mode" | "choose_role" | "awaiting_role" | "awaiting_subject" | "choose_difficulty" | "choose_question_count" | "choose_style" | "in_interview" | "report_pending" | "completed" | "error";
 export interface MockInterviewFlowState {
   step: MockInterviewStep;
   sessionToken?: string;
@@ -26,6 +28,14 @@ export interface MockInterviewFlowState {
   /** An assessment link's attempt: the interview is proctored with its settings. */
   proctorSessionId?: string;
   assessmentTitle?: string;
+  /** "conversational": a two-way chat with follow-ups (assessments always use "standard"). */
+  style?: MockInterviewStyle;
+  /** Conversational only: answering questions, or the candidate's own questions at the end. */
+  phase?: "question" | "closing";
+  /** Conversational only: what the interviewer says now (read aloud), when it is not just the question. */
+  prompt?: string;
+  /** Conversational only: counts turns, so every reply starts a new listening session. */
+  turn?: number;
 }
 export interface MockInterviewMessage { text: string; options?: ChatOption[]; }
 export interface MockInterviewFlowResult { state: MockInterviewFlowState; messages: MockInterviewMessage[]; }
@@ -54,7 +64,14 @@ const questionCountOptions: ChatOption[] = [
   { label: "10 questions", value: "10", description: "Complete interview practice session." },
   { label: "15 questions", value: "15", description: "Extended interview practice session." },
 ];
+const styleOptions: ChatOption[] = [
+  { label: "Conversational interview", value: "conversational", description: "A real two-way conversation: the interviewer reacts, asks follow-ups, and answers your questions." },
+  { label: "Standard interview", value: "standard", description: "One question after another, no follow-ups." },
+];
+const HOW_STYLE = "How would you like the interview to run?";
+const CONVERSATION_TIP = "This is a conversation: answer in your own words, or ask me to repeat the question, explain a term, or give you a hint.";
 const restartOption: ChatOption[] = [{ label: "Start another interview", value: "restart" }];
+const finishOption: ChatOption[] = [{ label: "Finish and get my report", value: "finish_interview" }];
 const exitOption: ChatOption[] = [{ label: "Exit interview", value: "exit_interview", description: "Stop now; unanswered questions will not be scored." }];
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
@@ -111,6 +128,7 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
       ...(state.interviewMode === "role" ? { role_name: state.roleName } : { subject: state.subject }),
       difficulty,
       num_questions: questionCount,
+      ...(state.style === "conversational" ? { interview_style: "conversational" as const } : {}),
     });
     const next: MockInterviewFlowState = {
       ...state, step: "in_interview", difficulty: q.difficulty ?? difficulty,
@@ -146,6 +164,9 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
         }, ...done.messages],
       };
     }
+    if (state.style === "conversational" || q.interview_style === "conversational") {
+      return q.resumed_existing ? resumeConversation({ ...next, style: "conversational" }) : openConversation(next);
+    }
     const intro = q.resumed_existing ? "Resuming your interview in progress." : "Your interview has started. The question will be read aloud; you can speak or type your answer.";
     return { state: next, messages: [{ text: intro }, questionMessage(q.question, q.question_order, q.total_questions, next.realQuestionIndex)] };
   } catch (error) {
@@ -169,6 +190,105 @@ export function exitScoreText(exited: MockInterviewExit, totalQuestions?: number
   });
   const of = totalQuestions ? ` of ${totalQuestions}` : "";
   return [`**Your score: ${Number.isInteger(marks) ? marks : marks.toFixed(1)} / ${out}** (${answered.length}${of} questions answered; unanswered questions are not scored)`, ...lines].join("\n\n");
+}
+
+/** The interviewer's greeting, then the first question. */
+async function openConversation(state: MockInterviewFlowState): Promise<MockInterviewFlowResult> {
+  const base: MockInterviewFlowState = { ...state, style: "conversational", phase: "question", turn: 1 };
+  const question = questionMessage(state.question ?? "", state.questionOrder ?? 1, state.totalQuestions, state.realQuestionIndex);
+  try {
+    const opening = await mockInterviewTurn(state.sessionToken!, state.interviewId!, { kind: "intro" });
+    return {
+      state: { ...base, prompt: [opening.reply, state.question].filter(Boolean).join(" ") },
+      messages: [{ text: opening.reply || CONVERSATION_TIP }, question],
+    };
+  } catch {
+    return { state: { ...base, prompt: state.question }, messages: [{ text: CONVERSATION_TIP }, question] };
+  }
+}
+
+/** What the interviewer said since the candidate last spoke. */
+function latestInterviewerLines(conversation: MockInterviewConversation): string {
+  const lines: string[] = [];
+  for (const message of [...conversation.messages].reverse()) {
+    if (message.role === "candidate") break;
+    if (message.kind !== "intro") lines.unshift(message.content);
+  }
+  return lines.filter(Boolean).join(" ");
+}
+
+/** Back into a conversational interview after a reload: same question, same follow-up. */
+async function resumeConversation(state: MockInterviewFlowState): Promise<MockInterviewFlowResult> {
+  const conversation = await getMockInterviewConversation(state.sessionToken!, state.interviewId!).catch(() => null);
+  const prompt = (conversation && latestInterviewerLines(conversation)) || state.question;
+  const next: MockInterviewFlowState = {
+    ...state, style: "conversational", turn: (state.turn ?? 0) + 1, prompt,
+    phase: conversation?.phase === "closing" ? "closing" : "question",
+  };
+  return {
+    state: next,
+    messages: [
+      { text: "You have an interview in progress. Let's continue where we left off." },
+      next.phase === "closing" ? { text: prompt ?? "", options: finishOption } : { text: prompt ?? "", options: exitOption },
+    ],
+  };
+}
+
+/** The interviewer's reply to one candidate turn. */
+async function applyTurn(state: MockInterviewFlowState, result: MockInterviewTurnResult): Promise<MockInterviewFlowResult> {
+  const turn = (state.turn ?? 0) + 1;
+  if (result.action === "done" || result.done) {
+    const completed = await finish({ ...state, turn });
+    return { ...completed, messages: [...(result.reply ? [{ text: result.reply }] : []), ...completed.messages] };
+  }
+  if (result.action === "closing") {
+    return { state: { ...state, phase: "closing", prompt: result.reply, turn }, messages: [{ text: result.reply, options: finishOption }] };
+  }
+  if (result.action === "next") {
+    if (!result.question || !result.question_order) {
+      const completed = await finish({ ...state, turn });
+      return { ...completed, messages: [...(result.reply ? [{ text: result.reply }] : []), ...completed.messages] };
+    }
+    const order = result.question_order;
+    const realIndex = result.real_question_index ?? (state.realQuestionIndex ?? state.questionOrder ?? 0) + 1;
+    const next: MockInterviewFlowState = {
+      ...state, question: result.question, questionOrder: order, realQuestionIndex: realIndex,
+      totalQuestions: result.total_questions ?? state.totalQuestions, turn,
+      prompt: [result.reply, result.question].filter(Boolean).join(" "),
+    };
+    return {
+      state: next,
+      messages: [...(result.reply ? [{ text: result.reply }] : []), questionMessage(result.question, order, next.totalQuestions, realIndex)],
+    };
+  }
+  // "stay" (answered the candidate's question) or "follow_up": same main question.
+  return { state: { ...state, prompt: result.reply, turn }, messages: [{ text: result.reply, options: exitOption }] };
+}
+
+async function conversationalTurn(state: MockInterviewFlowState, text: string, timing?: MockInterviewAnswerTiming): Promise<MockInterviewFlowResult> {
+  const closing = state.phase === "closing";
+  const silent = !text && Boolean(timing?.timedOut);
+  if (!text && !silent) return { state, messages: [{ text: "Speak or type something before sending." }] };
+  const send = () => mockInterviewTurn(state.sessionToken!, state.interviewId!, {
+    kind: silent ? (closing ? "finish" : "timeout") : "message",
+    message: text,
+    questionOrder: closing ? undefined : state.questionOrder,
+    timeTakenSec: timing?.timeTakenSec,
+  });
+  try {
+    // The server replays a turn it already handled, so sending again is safe.
+    const result = await send().catch(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, SAVE_RETRY_MS));
+      return send();
+    });
+    return applyTurn(state, result);
+  } catch (error) {
+    const prompt = "Sorry, I couldn't hear that properly on my side. Could you say it again?";
+    return {
+      state: { ...state, prompt, turn: (state.turn ?? 0) + 1 },
+      messages: [{ text: `${prompt} (${errorText(error)})`, options: closing ? finishOption : exitOption }],
+    };
+  }
 }
 
 async function finish(state: MockInterviewFlowState): Promise<MockInterviewFlowResult> {
@@ -252,6 +372,7 @@ export async function openMockInterviewChat(user: User): Promise<MockInterviewFl
           questionCount: active.total_questions === 5 || active.total_questions === 10 || active.total_questions === 15
             ? active.total_questions : undefined,
         };
+        if (active.interview_style === "conversational") return resumeConversation(resumed);
         return { state: resumed, messages: [
           { text: "You have an interview in progress. Let's continue where you left off." },
           questionMessage(active.question, active.question_order, active.total_questions, resumed.realQuestionIndex),
@@ -329,9 +450,17 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
   if (state.step === "choose_question_count") {
     if (value === "5" || value === "10" || value === "15") {
       const questionCount = Number(value) as 5 | 10 | 15;
-      return begin({ ...state, questionCount }, state.difficulty ?? learnerDifficulty(), questionCount);
+      return { state: { ...state, questionCount, step: "choose_style" }, messages: [{ text: HOW_STYLE, options: styleOptions }] };
     }
     return { state, messages: [{ text: "Choose 5, 10, or 15 questions.", options: questionCountOptions }] };
+  }
+
+  if (state.step === "choose_style") {
+    if (value === "conversational" || value === "standard") {
+      const questionCount = state.questionCount ?? 10;
+      return begin({ ...state, style: value }, state.difficulty ?? learnerDifficulty(), questionCount);
+    }
+    return { state, messages: [{ text: HOW_STYLE, options: styleOptions }] };
   }
 
   if (state.step === "report_pending" && state.interviewId && value === "retry_report") {
@@ -349,6 +478,15 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
         state: { ...state, step: "completed", question: undefined, error: undefined },
         messages: [{ text: `This interview could not be continued, so it was closed. ${exitScoreText(exited, state.totalQuestions)}`, options: restartOption }],
       };
+    }
+    if (state.style === "conversational") {
+      if (state.phase === "closing" && (value === "finish_interview" || value === "exit_interview" || value === "exit_interview_inactive")) {
+        // Every answer is in: leaving now just ends the candidate's questions and makes the report.
+        const goodbye = await mockInterviewTurn(state.sessionToken, state.interviewId, { kind: "finish" }).catch(() => null);
+        const completed = await finish(state);
+        return { ...completed, messages: [...(goodbye?.reply ? [{ text: goodbye.reply }] : []), ...completed.messages] };
+      }
+      if (value !== "exit_interview" && value !== "exit_interview_inactive") return conversationalTurn(state, text, timing);
     }
     if (value === "exit_interview" || value === "exit_interview_inactive") {
       try {

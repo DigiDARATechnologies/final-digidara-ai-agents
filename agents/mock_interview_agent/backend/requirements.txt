@@ -9,3 +9,7 @@ waitress==3.0.2
 PyJWT==2.15.1
 gunicorn==23.0.0
 requests==2.34.2
+# Conversational interview memory (services/interview_memory.py): mem0 over
+# the compose `qdrant` service. Same pins as the resume builder and orchestrator.
+mem0ai==2.2.1
+qdrant-client==1.20.0

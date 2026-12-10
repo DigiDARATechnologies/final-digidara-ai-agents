@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS interviews (
     resolved_subjects JSON NULL DEFAULT NULL,
     difficulty ENUM('beginner', 'intermediate', 'advanced') NOT NULL,
     num_questions TINYINT NOT NULL DEFAULT 5,
+    interview_style VARCHAR(20) NOT NULL DEFAULT 'standard',
     status ENUM('in_progress', 'completed', 'exited')
       NOT NULL DEFAULT 'in_progress',
     overall_score DECIMAL(3,1) NULL DEFAULT NULL,
@@ -133,6 +134,21 @@ CREATE TABLE IF NOT EXISTS interview_focus_events (
     CONSTRAINT focus_events_interview_fk
       FOREIGN KEY (interview_id) REFERENCES interviews (id)
       ON DELETE CASCADE
+) ENGINE=InnoDB
+  DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS interview_messages (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    interview_id INT NOT NULL,
+    question_order INT NULL DEFAULT NULL,
+    role ENUM('interviewer', 'candidate') NOT NULL,
+    kind VARCHAR(32) NOT NULL,
+    content TEXT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    KEY idx_interview_messages_interview (interview_id, id),
+    CONSTRAINT interview_messages_interview_fk
+      FOREIGN KEY (interview_id) REFERENCES interviews (id) ON DELETE CASCADE
 ) ENGINE=InnoDB
   DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 

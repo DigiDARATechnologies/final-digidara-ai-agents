@@ -52,13 +52,15 @@ GENERAL_ROUTES = {
     "submit_answer": ("POST", "/api/submit_answer"),
     "end_interview": ("POST", "/api/end_interview"),
     "exit_interview": ("POST", "/api/exit_interview"),
+    # Conversational interviews (routes/conversation.py).
+    "interview_turn": ("POST", "/api/interview_turn"),
 }
 
 
 INTERVIEW_SCOPED_ACTIONS = {
     "submit_answer", "end_interview", "exit_interview",
     "history_detail", "record_focus_event", "download_report", "transcribe_audio",
-    "transcribe_preview",
+    "transcribe_preview", "interview_turn", "interview_messages",
 }
 
 
@@ -283,6 +285,9 @@ def _dispatch(action: str, payload: dict):
         if not interview_id:
             return _error("interview_id is required", "interview_id_required", 400)
         return client.get(f"/api/history/detail/{int(interview_id)}")
+
+    if action == "interview_messages":
+        return client.get(f"/api/interview_messages/{int(payload['interview_id'])}")
 
     if action == "record_focus_event":
         interview_id = payload.get("interview_id")

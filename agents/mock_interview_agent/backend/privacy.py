@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 
 import db
+from services import interview_memory
 from services.media_storage import delete_managed_audio, delete_managed_avatar
 
 logger = logging.getLogger("mock_interview.privacy")
@@ -33,6 +34,12 @@ def export_student(email: str) -> dict:
             (interview["id"],), fetch=True,
         )
         interview["questions"] = details
+        messages, _ = db.query(
+            "SELECT question_order, role, kind, content, created_at FROM interview_messages "
+            "WHERE interview_id = %s ORDER BY id",
+            (interview["id"],), fetch=True,
+        )
+        interview["conversation"] = messages or []
     usage, _ = db.query(
         "SELECT usage_date, answered_count FROM daily_usage WHERE student_id = %s ORDER BY usage_date",
         (student["id"],), fetch=True,
@@ -72,6 +79,12 @@ def erase_student(email: str) -> dict:
         (student_id,),
     )
     db.query("DELETE FROM user_question_history WHERE user_id = %s", (student_id,))
+    db.query(
+        "UPDATE interview_messages m JOIN interviews i ON i.id = m.interview_id "
+        "SET m.content = NULL WHERE i.student_id = %s",
+        (student_id,),
+    )
+    interview_memory.forget(student_id)
     db.query(
         "UPDATE students SET name = 'Erased User', email = %s, phone = NULL, course_enrolled = NULL, "
         "target_role = NULL, bio = NULL, avatar_url = NULL WHERE id = %s",

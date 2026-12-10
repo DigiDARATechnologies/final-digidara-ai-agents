@@ -204,6 +204,7 @@ INTERVIEW_COLUMNS = {
     "interview_mode": "VARCHAR(32) NOT NULL DEFAULT 'course' AFTER round_type",
     "role_name": "VARCHAR(150) NULL DEFAULT NULL AFTER subject",
     "resolved_subjects": "JSON NULL DEFAULT NULL AFTER role_name",
+    "interview_style": "VARCHAR(20) NOT NULL DEFAULT 'standard' AFTER num_questions",
 }
 
 STUDENT_COLUMNS = {

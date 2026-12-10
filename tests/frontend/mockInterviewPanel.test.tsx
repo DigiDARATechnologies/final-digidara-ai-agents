@@ -55,6 +55,36 @@ test('live interview shows the question, a 60-second timer, and typed-answer fal
   jest.useRealTimers();
 });
 
+test('conversational interview reads out what the interviewer said and keeps the main question visible', async () => {
+  const { speakNatural } = jest.requireMock('../../src/lib/voiceEngine') as { speakNatural: jest.Mock };
+  speakNatural.mockClear();
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speaking: false, cancel: jest.fn() } });
+  (window as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance = function SpeechSynthesisUtterance() {};
+  const onAnswer = jest.fn();
+  const state: MockInterviewFlowState = { ...live, style: 'conversational', phase: 'question', turn: 2, prompt: 'Good start. How is a list different from a tuple?' };
+  render(<MockInterviewPanel state={state} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+  expect(screen.getByText('Interviewer')).toBeInTheDocument();
+  expect(screen.getByText('Good start. How is a list different from a tuple?')).toBeInTheDocument();
+  expect(screen.getByText('Question 1: Explain a Python list.')).toBeInTheDocument();
+  expect(speakNatural).toHaveBeenCalledWith('Good start. How is a list different from a tuple?', expect.anything());
+  fireEvent.change(screen.getByLabelText(/your reply/i), { target: { value: 'Tuples are immutable.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('Tuples are immutable.', expect.objectContaining({ timedOut: false })));
+  delete (window as { speechSynthesis?: unknown }).speechSynthesis;
+  delete (window as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+});
+
+test('closing questions offer finishing instead of exiting', () => {
+  const onFinish = jest.fn();
+  const onExit = jest.fn();
+  const state: MockInterviewFlowState = { ...live, style: 'conversational', phase: 'closing', turn: 5, prompt: 'Do you have any questions for me?' };
+  render(<MockInterviewPanel state={state} busy={false} onAnswer={jest.fn()} onExit={onExit} onFinish={onFinish} />);
+  expect(screen.queryByRole('button', { name: 'Exit interview' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Finish and get my report' }));
+  expect(onFinish).toHaveBeenCalled();
+  expect(onExit).not.toHaveBeenCalled();
+});
+
 test('provisional report shows saved scores, retry action and no PDF download', () => {
   const onRetryReport = jest.fn();
   const state: MockInterviewFlowState = {

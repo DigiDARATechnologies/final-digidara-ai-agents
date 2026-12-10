@@ -25,6 +25,8 @@ interface Props {
   onExit: (reason?: "inactive") => void;
   onRetryReport?: () => void;
   onPracticeWeakTopics?: (subjects: string[]) => void;
+  /** Conversational interview, closing questions: end them and get the report. */
+  onFinish?: () => void;
 }
 
 function score(value: number | null | undefined): string {
@@ -54,7 +56,7 @@ function isQuestionEcho(answer: string, question?: string): boolean {
   return Boolean(normalizedAnswer && question && normalizedAnswer === normalize(question));
 }
 
-export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRetryReport, onPracticeWeakTopics }: Props) {
+export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRetryReport, onPracticeWeakTopics, onFinish }: Props) {
   const speech = useSpeechRecognition();
   const [spokenAnswer, setSpokenAnswer] = useState("");
   const [typedAnswer, setTypedAnswer] = useState("");
@@ -113,7 +115,13 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
   const submitAnswerRef = useRef<(answer: string, timedOut?: boolean) => Promise<void>>(async () => {});
 
   const isLive = state.step === "in_interview" && Boolean(state.question && state.interviewId && state.questionOrder);
-  const questionKey = isLive ? `${state.interviewId}:${state.questionOrder}` : "";
+  const conversational = state.style === "conversational";
+  const closing = conversational && state.phase === "closing";
+  // A conversational interview listens again after every reply, not only per question.
+  const questionKey = isLive ? `${state.interviewId}:${state.questionOrder}${conversational ? `:${state.turn ?? 0}` : ""}` : "";
+  // What the interviewer says now: a reply, follow-up or the question itself.
+  const spokenPrompt = (conversational && state.prompt) || state.question || "";
+  const isPromptEcho = (text: string) => isQuestionEcho(text, state.question) || (conversational && isQuestionEcho(text, state.prompt));
   const timeLimit = TIME_LIMIT_SECONDS[state.difficulty ?? "intermediate"];
   const recordingSupported = typeof window !== "undefined"
     && "MediaRecorder" in window
@@ -370,11 +378,11 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
     if (existingDeadline && Number.isFinite(existingDeadline)) {
       startAnswering();
     } else if ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window) {
-      setVoiceStatus("Reading the question aloud");
+      setVoiceStatus(conversational ? "The interviewer is speaking" : "Reading the question aloud");
       // The difficulty/Start action unlocks speech before this async panel is
       // mounted. Wait for browser voices and fall back to listening if the
       // browser still rejects TTS, so the interview cannot get stuck.
-      void speakBrowserText(state.question ?? "", {
+      void speakBrowserText(spokenPrompt, {
         onEnd: startAnswering,
         onError: () => startAnswering(),
       }).then((started) => {
@@ -398,7 +406,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
   async function submitAnswer(answer: string, timedOut = false) {
     if (!isLive || busy || transcribing || submittedRef.current) return;
     const initialAnswer = answer.trim();
-    if (!typedEditedRef.current && isQuestionEcho(initialAnswer, state.question)) {
+    if (!typedEditedRef.current && isPromptEcho(initialAnswer)) {
       spokenRef.current = "";
       typedRef.current = "";
       setSpokenAnswer("");
@@ -441,7 +449,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
           finalAnswer = "";
         } else if (result.transcript?.trim() && !isEnglishNoticeEcho(result.transcript)) {
           notEnglish = false;
-          finalAnswer = isQuestionEcho(result.transcript.trim(), state.question) ? "" : result.transcript.trim();
+          finalAnswer = isPromptEcho(result.transcript.trim()) ? "" : result.transcript.trim();
           spokenRef.current = finalAnswer;
           typedRef.current = finalAnswer;
           setSpokenAnswer(finalAnswer);
@@ -665,7 +673,14 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
       <div className="mock-interview-progress" aria-label={`Question ${currentQuestion} of ${totalQuestions}`}><span>{currentQuestion}/{totalQuestions}</span><div className="mock-interview-progress-track"><i style={{ width: `${progressPercent}%` }} /></div></div>
       <div className={`mock-interview-timer${secondsLeft !== null && secondsLeft <= 15 ? " warning" : ""}`} role="timer"><span>Time left</span><strong>{secondsLeft === null ? "-" : `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`}</strong></div>
     </div>
-    <div className="mock-interview-question"><span className="mock-interview-question-number" aria-hidden="true">{currentQuestion}.</span><span>{state.question}</span></div>
+    {conversational
+      ? <div className="mock-interview-question mock-interview-conversation">
+        <span className="mock-interview-speaker">Interviewer</span>
+        <span>{spokenPrompt}</span>
+        {!closing && state.prompt && state.prompt !== state.question && <small className="mock-interview-main-question">Question {currentQuestion}: {state.question}</small>}
+        <small className="mock-interview-tip">{closing ? "Ask the interviewer anything, or finish to get your report." : "Answer, or ask me to repeat, explain a term, or give a hint."}</small>
+      </div>
+      : <div className="mock-interview-question"><span className="mock-interview-question-number" aria-hidden="true">{currentQuestion}.</span><span>{state.question}</span></div>}
     <div className={`mock-interview-voice${speech.listening || recording ? " listening" : ""}`}>
       <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" />{voiceStatus}{speech.listening ? " Â· Microphone on" : ""}</span>
       <div>
@@ -696,8 +711,10 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
     {speech.error && <p className="mock-interview-error" role="alert">{speech.error} You can type your answer below.</p>}
     {awayPrompt && <p className="mock-interview-away" role="alert"><strong>{AWAY_PROMPT}</strong> Start answering the question - if nothing is heard in {Math.round(AFTER_PROMPT_END_MS / 1000)} seconds, the interview ends.</p>}
     {silenceHint && <p className="mock-interview-silence-hint" aria-live="polite">{silenceHint}</p>}
-    <label className="mock-interview-answer-label" htmlFor="mock-interview-answer">Your answer (voice transcription appears here)</label>
-    <textarea id="mock-interview-answer" value={typedAnswer} onChange={(event) => { typedEditedRef.current = true; typedRef.current = event.target.value; setTypedAnswer(event.target.value); }} placeholder="Your answer..." disabled={busy || transcribing} rows={4} />
-    <div className="mock-interview-actions"><button type="button" className="btn btn-primary" disabled={busy || transcribing || !canSubmit || secondsLeft === null} onClick={() => { void submitAnswer(activeAnswer); }}>{transcribing ? "Transcribing with OpenAI..." : busy ? "Saving..." : "Submit answer"}</button><button type="button" className="btn btn-outline" disabled={busy || transcribing} onClick={() => { if (window.confirm("Exit this interview? Unanswered questions will not be scored.")) onExit(); }}>Exit interview</button></div>
+    <label className="mock-interview-answer-label" htmlFor="mock-interview-answer">{conversational ? "Your reply (voice transcription appears here)" : "Your answer (voice transcription appears here)"}</label>
+    <textarea id="mock-interview-answer" value={typedAnswer} onChange={(event) => { typedEditedRef.current = true; typedRef.current = event.target.value; setTypedAnswer(event.target.value); }} placeholder={closing ? "Your question for the interviewer..." : conversational ? "Your answer or question..." : "Your answer..."} disabled={busy || transcribing} rows={4} />
+    <div className="mock-interview-actions"><button type="button" className="btn btn-primary" disabled={busy || transcribing || !canSubmit || secondsLeft === null} onClick={() => { void submitAnswer(activeAnswer); }}>{transcribing ? "Transcribing with OpenAI..." : busy ? (conversational ? "Thinking..." : "Saving...") : conversational ? "Send" : "Submit answer"}</button>{closing
+      ? <button type="button" className="btn btn-outline" disabled={busy || transcribing} onClick={() => (onFinish ?? onExit)()}>Finish and get my report</button>
+      : <button type="button" className="btn btn-outline" disabled={busy || transcribing} onClick={() => { if (window.confirm("Exit this interview? Unanswered questions will not be scored.")) onExit(); }}>Exit interview</button>}</div>
   </section>;
 }

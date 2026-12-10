@@ -12,6 +12,7 @@ export interface MockInterviewQuestion {
   total_questions?: number;
   round_type?: string;
   interview_mode?: "course" | "custom_topic" | "role" | "weak_topic_practice";
+  interview_style?: MockInterviewStyle;
   role_name?: string | null;
   difficulty?: "beginner" | "intermediate" | "advanced";
   resumed_existing?: boolean;
@@ -27,6 +28,30 @@ export interface MockInterviewQuestion {
     subject_tag?: string | null;
     is_followup: false;
   }>;
+}
+
+/** "conversational": the interviewer reacts, asks follow-ups, and answers the
+ * candidate's own questions (agents/mock_interview_agent/backend/routes/conversation.py). */
+export type MockInterviewStyle = "standard" | "conversational";
+
+export interface MockInterviewTurnResult {
+  /** intro: greeting; stay: answered the candidate's question; follow_up: asked a
+   * follow-up; next: moved to the next main question; closing: the candidate's
+   * questions at the end; done: get the report. */
+  action: "intro" | "stay" | "follow_up" | "next" | "closing" | "done";
+  reply: string;
+  done?: boolean;
+  question?: string | null;
+  question_order?: number | null;
+  total_questions?: number;
+  real_question_index?: number;
+}
+
+export interface MockInterviewConversation {
+  interview_style: MockInterviewStyle;
+  phase: "question" | "closing";
+  question_order?: number | null;
+  messages: Array<{ role: "interviewer" | "candidate"; kind: string; content: string; question_order?: number | null }>;
 }
 
 export interface MockInterviewAnswerResult {
@@ -98,6 +123,7 @@ export function startMockInterview(sessionToken: string, input: {
   difficulty: string;
   interview_mode: "course" | "custom_topic" | "role" | "weak_topic_practice";
   num_questions: 5 | 10 | 15;
+  interview_style?: MockInterviewStyle;
 }) {
   return invoke<MockInterviewQuestion>("start_interview", { sessionToken, ...input });
 }
@@ -107,6 +133,25 @@ export function submitMockInterviewAnswer(sessionToken: string, interviewId: num
     sessionToken, interview_id: interviewId, question_order: questionOrder,
     answer, time_taken_sec: Math.max(0, Math.min(600, Math.round(timeTakenSec))), timed_out: timedOut,
   });
+}
+
+/** One turn of a conversational interview: the candidate's message (an answer
+ * or a question), silence ("timeout"), or "finish" during the closing questions. */
+export function mockInterviewTurn(sessionToken: string, interviewId: number, input: {
+  kind: "intro" | "message" | "timeout" | "finish";
+  message?: string;
+  questionOrder?: number;
+  timeTakenSec?: number;
+}) {
+  return invoke<MockInterviewTurnResult>("interview_turn", {
+    sessionToken, interview_id: interviewId, kind: input.kind, message: input.message ?? "",
+    ...(input.questionOrder ? { question_order: input.questionOrder } : {}),
+    time_taken_sec: Math.max(0, Math.min(600, Math.round(input.timeTakenSec ?? 0))),
+  });
+}
+
+export function getMockInterviewConversation(sessionToken: string, interviewId: number) {
+  return invoke<MockInterviewConversation>("interview_messages", { sessionToken, interview_id: interviewId });
 }
 
 export async function transcribeMockInterviewAudio(

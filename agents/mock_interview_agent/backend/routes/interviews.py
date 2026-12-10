@@ -29,6 +29,7 @@ from services.interview_state import (
     format_question_for_display,
 )
 from services.focus_tracking import finalize_open_focus_events, focus_summary
+from services import interview_memory
 from services.ai_usage import track_ai_usage
 from services.interview_evaluation_lock import interview_evaluation_lock
 from services.role_interviews import (
@@ -423,6 +424,9 @@ def start_interview():
     )
     if num_questions not in ALLOWED_QUESTION_COUNTS:
         raise ValidationError("num_questions must be one of 5, 10, or 15.")
+    interview_style = (text(data.get("interview_style"), "interview_style", max_length=20) or "standard").lower()
+    if interview_style not in {"standard", "conversational"}:
+        raise ValidationError("interview_style must be standard or conversational.")
 
     student, _ = db.query(
         "SELECT id FROM students WHERE id = %s", (student_id,), fetchone=True
@@ -689,6 +693,8 @@ def start_interview():
         })
 
     interview_id = creation["interview_id"]
+    if interview_style != "standard":
+        db.query("UPDATE interviews SET interview_style = %s WHERE id = %s", (interview_style, interview_id))
     record_served_questions(
         student_id, round_type, history_scope, difficulty, interview_id,
         question_plan or [{**generated_question, "source": generated_question.get("source", "ai_generated")}],
@@ -773,6 +779,7 @@ def start_interview():
         "difficulty": difficulty,
         "round_type": round_type,
         "interview_mode": interview_mode,
+        "interview_style": interview_style,
         "role_name": role_name,
         "resolved_subjects": resolved_subjects,
     })
@@ -1215,6 +1222,11 @@ def _end_interview_locked(interview_id):
         "Camera and integrity observations are handled separately and are not part of the interview answer score."
     )
     result.update(integrity)
+    # Long-term memory for later (conversational) interviews; background, never fails the report.
+    try:
+        interview_memory.remember_report(interview_row["student_id"], interview_row, result)
+    except Exception:
+        log(logging.WARNING, "interview_memory_report_failed", "Could not add the report to memory", exc_info=True)
     return jsonify(result)
 
 
