@@ -1,6 +1,9 @@
 ---
 title: Directions
 summary: Turns, shadows and distances on a compass, using right angles and the 3-4-5 triangle.
+agent_category: Logical Reasoning
+agent_topic:
+- Direction Sense
 takeaways:
 - Right turn is clockwise and left turn is anticlockwise
 - In the morning shadows fall to the west, in the evening to the east

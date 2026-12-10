@@ -1,6 +1,9 @@
 ---
 title: Pipes and cisterns
 summary: Combine filling pipes and emptying pipes using work-rate fractions, with leaks.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Pipes & Cisterns
 takeaways:
 - A pipe's rate is 1 / (hours to fill the tank)
 - Filling pipes add rates; emptying pipes or leaks subtract

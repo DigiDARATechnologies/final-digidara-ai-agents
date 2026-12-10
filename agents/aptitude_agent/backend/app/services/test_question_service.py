@@ -2,17 +2,20 @@
 
 import time
 import uuid
+from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor
+from sqlalchemy.orm import Session
 
 from flask import current_app
 from sqlalchemy import case, func
 
 from ..extensions import db
-from ..models import AptitudeTest, AptitudeTestQuestion, RecentQuestionHash
+from ..models import AptitudeTest, AptitudeTestQuestion, RecentQuestionHash, AuditEvent
 from .audit_service import record_event
 from .question_timing import question_time_seconds
 from .ai_service import empty_usage, merge_usage
 from .question_validation import questions_are_near_duplicates, questions_share_template, validate_generated_item
+from .question_diversity import rotate_slot_focus
 from .test_generation import _swap_topics, generate_questions
 from .usage_service import record_usage
 
@@ -23,6 +26,20 @@ DIFFICULTY_LEVEL = {"Easy": 1, "Medium": 2, "Hard": 3}
 
 def _chunks(items, size):
     return [items[start:start + size] for start in range(0, len(items), size)]
+
+
+def _usage_from_calls(calls):
+    calls = list(calls or [])
+    return {
+        "input_tokens": sum(int(call.get("input_tokens", 0) or 0) for call in calls),
+        "output_tokens": sum(int(call.get("output_tokens", 0) or 0) for call in calls),
+        "total_tokens": sum(int(call.get("total_tokens", 0) or 0) for call in calls),
+        "cached_input_tokens": sum(int(call.get("cached_input_tokens", 0) or 0) for call in calls),
+        "provider_attempt_count": sum(int(call.get("provider_attempt_count", 0) or 0) for call in calls),
+        "provider_retry_count": sum(int(call.get("provider_retry_count", 0) or 0) for call in calls),
+        "model": next((call.get("model") for call in reversed(calls) if call.get("model")), None),
+        "generation_calls": calls,
+    }
 
 
 def _cross_chunk_duplicates(generated, *, templates=False):
@@ -37,7 +54,7 @@ def _cross_chunk_duplicates(generated, *, templates=False):
     return duplicates
 
 
-def generate_question_set(slots, *, avoid_questions, deadline, fill_missing=None):
+def generate_question_set(slots, *, avoid_questions, deadline, fill_missing=None, test_id=None):
     """Generate every slot's question; large tests as parallel chunks.
 
     A test of up to QUESTION_GENERATION_CHUNK_SIZE questions keeps the single
@@ -47,27 +64,31 @@ def generate_question_set(slots, *, avoid_questions, deadline, fill_missing=None
     allows; and a question that repeats one from another chunk is replaced.
     Returns (questions in slot order, model, merged usage)."""
     config = current_app.config
+    source_grounded = any(slot.get("source_context") for slot in slots)
     options = {
-        "allow_demo_fallback": config["ALLOW_DEMO_QUESTIONS"],
+        "allow_demo_fallback": config["ALLOW_DEMO_QUESTIONS"] and not source_grounded,
         "deadline": deadline,
         "max_validation_attempts": config["BATCH_GENERATION_MAX_ATTEMPTS"],
         "request_timeout": config["OPENAI_BATCH_TIMEOUT_SECONDS"],
-        "fill_missing": fill_missing,
+        "fill_missing": None if source_grounded else fill_missing,
     }
     size = config["QUESTION_GENERATION_CHUNK_SIZE"]
     if len(slots) <= size:
-        return generate_questions(slots, avoid_questions=avoid_questions, **options)
+        return generate_questions(slots, avoid_questions=avoid_questions, test_id=test_id,
+                                  chunk_id="chunk-0001", generation_purpose="initial", **options)
 
     app = current_app._get_current_object()
 
-    def run(chunk, avoid):
+    def run(chunk, avoid, chunk_number, purpose):
         with app.app_context():
-            return generate_questions(chunk, avoid_questions=avoid, **options)
+            return generate_questions(chunk, avoid_questions=avoid, test_id=test_id,
+                                      chunk_id=f"chunk-{chunk_number:04d}",
+                                      generation_purpose=purpose, **options)
 
     chunks = _chunks(list(slots), size)
     workers = min(len(chunks), config["QUESTION_GENERATION_PARALLEL_CHUNKS"])
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="aptitude-chunk") as pool:
-        futures = [pool.submit(run, chunk, avoid_questions) for chunk in chunks]
+        futures = [pool.submit(run, chunk, avoid_questions, index, "initial") for index, chunk in enumerate(chunks, 1)]
         outcomes = []
         for future in futures:
             try:
@@ -76,12 +97,19 @@ def generate_question_set(slots, *, avoid_questions, deadline, fill_missing=None
                 outcomes.append(exc)
 
     generated, model, usage = [], None, empty_usage()
-    for chunk, outcome in zip(chunks, outcomes):
+    for chunk_index, (chunk, outcome) in enumerate(zip(chunks, outcomes), 1):
         if isinstance(outcome, Exception):
+            usage = merge_usage(usage, _usage_from_calls(getattr(outcome, "generation_calls", [])))
             if time.monotonic() >= deadline:
+                outcome.generation_calls = usage.get("generation_calls", [])
                 raise outcome
             current_app.logger.warning("Question chunk of %s failed (%s); retrying it once", len(chunk), outcome)
-            outcome = run(chunk, list(avoid_questions) + [item["question"] for item in generated])
+            try:
+                outcome = run(chunk, list(avoid_questions) + [item["question"] for item in generated], chunk_index, "chunk_retry")
+            except Exception as retry_error:
+                usage = merge_usage(usage, _usage_from_calls(getattr(retry_error, "generation_calls", [])))
+                retry_error.generation_calls = usage.get("generation_calls", [])
+                raise
         questions, chunk_model, chunk_usage = outcome
         if len(questions) != len(chunk):
             raise ValueError(f"Expected {len(chunk)} generated questions in a chunk")
@@ -94,6 +122,7 @@ def generate_question_set(slots, *, avoid_questions, deadline, fill_missing=None
     # three rounds before giving up (one round failed ~5% of tests under load).
     # From the second round the slot moves to another topic of its category:
     # the same topic tends to produce the same question again.
+    tried_repair_focuses = {}
     for repair_round in range(3):
         duplicates = _cross_chunk_duplicates(generated, templates=True)
         if not duplicates or time.monotonic() >= deadline:
@@ -101,18 +130,33 @@ def generate_question_set(slots, *, avoid_questions, deadline, fill_missing=None
         exact = set(_cross_chunk_duplicates(generated))
         for index in duplicates:
             others = [item["question"] for position, item in enumerate(generated) if position != index]
-            slot = slots[index] if repair_round == 0 else _swap_topics([slots[index]], [item["topic"] for item in generated])[0]
+            slot = slots[index] if repair_round == 0 or slots[index].get("source_context") else _swap_topics([slots[index]], [item["topic"] for item in generated])[0]
+            if slot.get("source_context"):
+                slot = dict(slot)
+                tried = tried_repair_focuses.setdefault(index, set())
+                if slot.get("question_focus"):
+                    tried.add(slot["question_focus"])
+                other_focuses = {
+                    s.get("question_focus") for pos, s in enumerate(slots)
+                    if pos != index and s.get("question_focus")
+                }
+                rotate_slot_focus(slot, used_focuses=tried | other_focuses)
+                slots[index] = slot
             try:
-                replacement, _, repair_usage = run([slot], list(avoid_questions) + others)
+                replacement, _, repair_usage = run([slot], list(avoid_questions) + others, (index // size) + 1, "duplicate_repair")
             except Exception as exc:  # noqa: BLE001 - a reused template alone never fails a test
+                usage = merge_usage(usage, _usage_from_calls(getattr(exc, "generation_calls", [])))
                 if index in exact:
+                    exc.generation_calls = usage.get("generation_calls", [])
                     raise
                 current_app.logger.warning("Could not replace a question reusing a template (%s); keeping it", exc)
                 continue
             generated[index] = replacement[0]
             usage = merge_usage(usage, repair_usage)
     if _cross_chunk_duplicates(generated):
-        raise ValueError("Generated chunks still contain a repeated question")
+        error = ValueError("Generated chunks still contain a repeated question")
+        error.generation_calls = usage.get("generation_calls", [])
+        raise error
     current_app.logger.info("Generated %s questions in %s parallel chunk(s)", len(generated), len(chunks))
     return generated, model, usage
 
@@ -212,7 +256,9 @@ def generate_and_store_question_batch(test, slots):
         generated, model, usage = generate_question_set(
             slots, avoid_questions=_recent_question_texts(test.student_id), deadline=deadline,
             fill_missing=stored_question_filler(test.student_id),
+            test_id=test.id,
         )
+        _persist_generation_calls(test.id, usage.get("generation_calls", []))
         if len(generated) != len(slots):
             raise ValueError(f"Expected {len(slots)} generated questions")
 
@@ -261,6 +307,12 @@ def generate_and_store_question_batch(test, slots):
             )
 
         # A single usage row represents the single batch call accurately.
+        call_costs=[call.get("cost_usd") for call in usage.get("generation_calls", [])]
+        if call_costs:
+            usage["estimated_cost_usd"] = (
+                sum((Decimal(str(cost)) for cost in call_costs), Decimal("0"))
+                if all(cost is not None for cost in call_costs) else None
+            )
         record_usage(test.student_id, "question_batch_generation", model, usage, test.id)
         record_event(
             "question_batch_generated",
@@ -299,6 +351,7 @@ def generate_and_store_question_batch(test, slots):
         )
         return questions, model, usage
     except Exception as exc:
+        _persist_generation_calls(test.id, getattr(exc, "generation_calls", []))
         current_app.logger.warning(
             "Question batch test_id=%s test_type=%s operation=question_batch_generation "
             "status=failed error_type=%s error=%s duration_ms=%.2f",
@@ -309,6 +362,28 @@ def generate_and_store_question_batch(test, slots):
             (time.perf_counter() - started) * 1000,
         )
         raise
+
+
+def _persist_generation_calls(test_id, calls):
+    """Persist allow-listed token metadata independently of the test transaction."""
+    if not calls:
+        return
+    allowed = (
+        "chunk_id", "generation_purpose", "provider", "model", "input_tokens",
+        "output_tokens", "total_tokens", "cached_input_tokens", "provider_attempt_count",
+        "provider_attempt_number", "provider_retry_count", "status", "cost_usd", "cost_status",
+    )
+    try:
+        with Session(db.engine) as session:
+            for call in calls:
+                metadata = {key: call.get(key) for key in allowed}
+                session.add(AuditEvent(
+                    student_id=None, test_id=test_id,
+                    event_type="question_generation_call", metadata_json=metadata,
+                ))
+            session.commit()
+    except Exception:
+        current_app.logger.exception("Could not persist question-generation usage telemetry test_id=%s", test_id)
 
 
 def _average_label(value):

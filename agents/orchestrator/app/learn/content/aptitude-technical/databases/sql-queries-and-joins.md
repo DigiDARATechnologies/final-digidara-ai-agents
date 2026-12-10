@@ -1,6 +1,10 @@
 ---
 title: SQL queries, joins and window functions
 summary: INNER, LEFT, RIGHT, FULL, CROSS and self joins with worked results, subqueries, and advanced SQL — window functions, CTEs, ranking and classic interview queries.
+agent_category: Technical Aptitude
+agent_topic:
+- SQL Queries & Joins
+- Advanced SQL Queries & Joins
 takeaways:
 - INNER JOIN keeps matching rows only; LEFT JOIN keeps every row of the left table
 - Rows with no match get NULLs in the other table's columns

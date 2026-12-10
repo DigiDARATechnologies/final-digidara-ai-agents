@@ -1,6 +1,10 @@
 ---
 title: Critical reasoning and inference
 summary: Judge arguments: find the conclusion, the assumption, and statements that strengthen or weaken it.
+agent_category: Verbal Ability
+agent_topic:
+- Critical Verbal Reasoning
+- Inference-Based Reading
 takeaways:
 - An argument has a conclusion supported by reasons
 - An assumption is an unstated link the argument needs

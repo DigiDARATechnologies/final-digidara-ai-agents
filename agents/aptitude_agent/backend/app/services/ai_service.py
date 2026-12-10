@@ -63,12 +63,12 @@ def _provider_error(exc):
 
 
 def empty_usage():
-    return {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "model": None}
+    return {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cached_input_tokens": 0, "model": None, "generation_calls": []}
 
 
 def merge_usage(first, second):
     merged = {key: int(first.get(key, 0) or 0) + int(second.get(key, 0) or 0)
-              for key in ("input_tokens", "output_tokens", "total_tokens")}
+              for key in ("input_tokens", "output_tokens", "total_tokens", "cached_input_tokens")}
     merged["model"] = second.get("model") or first.get("model")
     for key in ("provider_wait_ms", "provider_retry_count", "provider_attempt_count"):
         merged[key] = (float(first.get(key, 0) or 0) + float(second.get(key, 0) or 0))
@@ -76,6 +76,7 @@ def merge_usage(first, second):
     merged["provider_attempt_count"] = int(merged["provider_attempt_count"])
     merged["finish_reason"] = second.get("finish_reason") or first.get("finish_reason")
     merged["response_truncated"] = bool(first.get("response_truncated") or second.get("response_truncated"))
+    merged["generation_calls"] = list(first.get("generation_calls", [])) + list(second.get("generation_calls", []))
     return merged
 
 
@@ -83,11 +84,15 @@ def response_usage(response, model):
     usage = getattr(response, "usage", None)
     input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
     output_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+    details = getattr(usage, "prompt_tokens_details", None) or getattr(usage, "input_tokens_details", None)
+    cached_input_tokens = int(getattr(details, "cached_tokens", 0) or 0)
     choices = getattr(response, "choices", None) or []
     finish_reason = str(getattr(choices[0], "finish_reason", "") or "") if choices else ""
     return {"input_tokens": input_tokens, "output_tokens": output_tokens,
             "total_tokens": int(getattr(usage, "total_tokens", 0) or input_tokens + output_tokens),
-            "model": model, "finish_reason": finish_reason,
+            "cached_input_tokens": cached_input_tokens,
+            "usage_available": usage is not None,
+            "model": getattr(response, "model", None) or model, "finish_reason": finish_reason,
             "response_truncated": finish_reason == "length"}
 
 
@@ -95,7 +100,13 @@ def client(timeout=None):
     key = current_app.config.get("OPENAI_API_KEY")
     if not key:
         return None
-    return OpenAI(api_key=key, timeout=timeout or current_app.config["OPENAI_TIMEOUT_SECONDS"], max_retries=0)
+    base_url = current_app.config.get("OPENAI_BASE_URL") or None
+    return OpenAI(
+        api_key=key,
+        base_url=base_url,
+        timeout=timeout or current_app.config["OPENAI_TIMEOUT_SECONDS"],
+        max_retries=0,
+    )
 
 
 def _models():
@@ -147,6 +158,7 @@ def _complete(request_builder, *, models=None, deadline=None, timeout=None):
     wait_ms = 0.0
     retries = 0
     attempts = 0
+    provider_calls = []
     for rate_limit_round in range(RATE_LIMIT_ROUNDS + 1):
         if rate_limit_round:
             if not _wait_for_a_model(selected_models, deadline, after_rate_limit=True):
@@ -156,16 +168,19 @@ def _complete(request_builder, *, models=None, deadline=None, timeout=None):
         else:
             _wait_for_a_model(selected_models, deadline)
         result, last_error, wait_ms, retries, attempts = _try_models(
-            request_builder, selected_models, deadline, timeout, last_error, wait_ms, retries, attempts,
+            request_builder, selected_models, deadline, timeout, last_error, wait_ms, retries, attempts, provider_calls,
         )
         if result is not None:
             return result
         if not last_error or last_error.kind != "rate_limit":
             break
     if last_error:
+        last_error.provider = "openai"
+        last_error.model = getattr(last_error, "model", None)
         last_error.provider_attempt_count = attempts
         last_error.provider_retry_count = retries
         last_error.provider_wait_ms = round(wait_ms, 2)
+        last_error.provider_calls = provider_calls
         raise last_error
     raise AIProviderError("circuit_open", f"OpenAI circuit is open for configured models: {', '.join(selected_models)}", True)
 
@@ -190,7 +205,7 @@ def _wait_for_a_model(selected_models, deadline, after_rate_limit=False):
     return True
 
 
-def _try_models(request_builder, selected_models, deadline, timeout, last_error, wait_ms, retries, attempts):
+def _try_models(request_builder, selected_models, deadline, timeout, last_error, wait_ms, retries, attempts, provider_calls):
     """One pass over the configured models. Returns (result or None, ...counters)."""
     for model in selected_models:
         if not _available(model):
@@ -210,13 +225,30 @@ def _try_models(request_builder, selected_models, deadline, timeout, last_error,
                 elapsed = (time.perf_counter() - started) * 1000
                 wait_ms += elapsed
                 _success(model)
+                token_usage = response_usage(response, model)
+                provider_calls.append({
+                    "provider": "openai", "model": token_usage["model"],
+                    "input_tokens": token_usage["input_tokens"], "output_tokens": token_usage["output_tokens"],
+                    "total_tokens": token_usage["total_tokens"], "cached_input_tokens": token_usage["cached_input_tokens"],
+                    "usage_available": token_usage["usage_available"], "status": "success",
+                    "provider_attempt_number": attempts,
+                })
                 current_app.logger.info("OpenAI provider timing model=%s attempt=%s status=success duration_ms=%.2f retry_count=%s", model, model_attempt + 1, elapsed, retries)
-                info = {"provider_wait_ms": round(wait_ms, 2), "provider_retry_count": retries, "provider_attempt_count": attempts}
+                info = {"provider_wait_ms": round(wait_ms, 2), "provider_retry_count": retries,
+                        "provider_attempt_count": attempts, "provider_calls": list(provider_calls)}
                 return (response, model, info), last_error, wait_ms, retries, attempts
             except Exception as exc:
                 elapsed = (time.perf_counter() - started) * 1000
                 wait_ms += elapsed
                 last_error = _provider_error(exc)
+                last_error.provider = "openai"
+                last_error.model = model
+                provider_calls.append({
+                    "provider": "openai", "model": model, "input_tokens": 0,
+                    "output_tokens": 0, "total_tokens": 0, "cached_input_tokens": 0,
+                    "usage_available": False, "status": "failed",
+                    "provider_attempt_number": attempts,
+                })
                 current_app.logger.warning("OpenAI provider timing model=%s attempt=%s status=failed duration_ms=%.2f kind=%s http_status=%s retry_after=%s error_type=%s error=%s", model, model_attempt + 1, elapsed, last_error.kind, last_error.status_code, last_error.retry_after, type(exc).__name__, str(exc)[:500])
                 if last_error.kind == "rate_limit":
                     _rate_limited(model, last_error)
@@ -243,17 +275,24 @@ def json_completion(system: str, prompt: str, temperature: float = 0, *, models=
             messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         )
     response, model, meta = _complete(request, models=models, deadline=deadline, timeout=timeout)
+    usage = {**response_usage(response, model), **meta}
     content = response.choices[0].message.content
     if not content:
-        raise AIProviderError("empty_response", "OpenAI returned an empty JSON response", True)
+        error = AIProviderError("empty_response", "OpenAI returned an empty JSON response", True)
+        error.provider_usage = usage
+        raise error
     content = content.strip()
     if content.startswith("```"):
         content = content.split("\n", 1)[1] if "\n" in content else content
         content = content.rsplit("```", 1)[0].strip()
-    parsed = json.loads(content)
+    try:
+        parsed = json.loads(content)
+    except (TypeError, ValueError) as exc:
+        exc.provider_usage = usage
+        raise
     if not isinstance(parsed, dict):
         raise ValueError("OpenAI response must be a JSON object")
-    return parsed, {**response_usage(response, model), **meta}
+    return parsed, usage
 
 
 def text_completion(system: str, prompt: str, maximum_tokens: int = 180, *, models=None, deadline=None, timeout=None, reasoning_effort=None):

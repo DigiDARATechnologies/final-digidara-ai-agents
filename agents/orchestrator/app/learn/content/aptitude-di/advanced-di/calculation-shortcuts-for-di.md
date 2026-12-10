@@ -1,6 +1,9 @@
 ---
 title: Calculation shortcuts for data interpretation
 summary: Save time with fraction-to-percentage tricks, comparing ratios without dividing, and estimation.
+agent_category: Analytical Reasoning
+agent_topic:
+- Simple Data Analysis
 takeaways:
 - Memorise common fractions as percentages
 - Compare fractions by cross-multiplying instead of dividing

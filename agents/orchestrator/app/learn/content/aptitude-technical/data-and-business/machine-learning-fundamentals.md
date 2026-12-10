@@ -1,6 +1,9 @@
 ---
 title: Machine learning fundamentals
 summary: Types of machine learning, the ML workflow, common algorithms, overfitting and the bias–variance trade-off, train/test splits and the metrics asked in aptitude tests (accuracy, precision, recall, F1, RMSE).
+agent_category: Technical Aptitude
+agent_topic:
+- Machine Learning Fundamentals
 takeaways:
 - Supervised learning uses labelled data; unsupervised finds structure without labels
 - Overfitting = great on training data, poor on new data; fix with more data, regularisation, simpler models

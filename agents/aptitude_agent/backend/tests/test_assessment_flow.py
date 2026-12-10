@@ -186,6 +186,8 @@ def test_category_test_is_generated_once_and_navigation_uses_only_stored_rows(
     assert created.get_json()["status"] == "ready"
     # Ten questions are written three per request: 3 + 3 + 3 + 1.
     assert sorted(len(call["slots"]) for call in calls) == [1, 3, 3, 3]
+    generated_slots = [slot for call in calls for slot in call["slots"]]
+    assert all(slot["source_context"]["title"] == f"Learning Hub: {slot['topic']}" for slot in generated_slots)
 
     with app.app_context():
         test = db.session.get(AptitudeTest, test_id)
@@ -233,6 +235,126 @@ def test_category_test_is_generated_once_and_navigation_uses_only_stored_rows(
     assert detail.get_json()["total"] == 10
     assert len(detail.get_json()["questions"]) == 10
     _assert_diagnostics_absent(detail.get_json())
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        "Quantitative Aptitude", "Logical Reasoning", "Verbal Ability",
+        "Analytical Reasoning", "Computer Fundamentals", "Technical Aptitude",
+    ],
+)
+def test_category_practice_selects_only_mapped_topics_and_attaches_their_source(
+    category, app, client, auth_headers, monkeypatch,
+):
+    from backend.app.topic_config import topic_definitions_for
+
+    calls = []
+    _install_batch_generator(monkeypatch, calls, f"{category}-source")
+    topic = topic_definitions_for(category, "Beginner")[0]["name"]
+    source = {
+        "agent_category": category,
+        "agent_topic": topic,
+        "title": f"Mapped lesson: {category}",
+        "takeaways": [f"Evidence for {topic}"],
+    }
+
+    response = client.post(
+        "/api/aptitude/tests", headers=auth_headers,
+        json={
+            "mode": "category_practice", "category": category, "level": "Beginner",
+            "aptitude_sources": [source],
+        },
+    )
+
+    assert response.status_code == 201, response.get_json()
+    generated_slots = [slot for call in calls for slot in call["slots"]]
+    assert len(generated_slots) == 10
+    assert all(slot["category"] == category and slot["topic"] == topic for slot in generated_slots)
+    assert all(slot["source_context"] == {"title": source["title"], "takeaways": source["takeaways"]} for slot in generated_slots)
+
+
+def test_missing_category_sources_return_before_the_provider_is_called(
+    app, client, auth_headers, monkeypatch,
+):
+    provider_calls = []
+    monkeypatch.setattr(
+        "backend.app.services.test_generation.json_completion",
+        lambda *args, **kwargs: provider_calls.append((args, kwargs)),
+    )
+
+    response = client.post(
+        "/api/aptitude/tests", headers=auth_headers,
+        json={
+            "mode": "category_practice", "category": "Computer Fundamentals",
+            "level": "Beginner", "aptitude_sources": [],
+        },
+    )
+
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()["code"] == "learning_source_unavailable"
+    assert provider_calls == []
+
+
+def test_mixed_category_with_no_mapped_topics_is_rejected_without_provider_call(
+    app, client, auth_headers, monkeypatch,
+):
+    from backend.app.routes import assessment as assessment_routes
+
+    monkeypatch.setattr(
+        assessment_routes, "mixed_counts_by_name",
+        lambda _student_id: {"Quantitative Aptitude": 1, "Logical Reasoning": 1},
+    )
+    provider_calls = []
+    monkeypatch.setattr(
+        "backend.app.services.test_generation.json_completion",
+        lambda *args, **kwargs: provider_calls.append((args, kwargs)),
+    )
+    only_quant_source = {
+        "agent_category": "Quantitative Aptitude", "agent_topic": "Average",
+        "title": "Average lesson", "takeaways": ["Averages summarize values"],
+    }
+
+    response = client.post(
+        "/api/aptitude/tests", headers=auth_headers,
+        json={"mode": "mixed", "aptitude_sources": [only_quant_source]},
+    )
+
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()["code"] == "learning_source_unavailable"
+    assert "Logical Reasoning" in response.get_json()["error"]
+    assert provider_calls == []
+
+
+def test_mixed_distribution_attaches_source_for_each_selected_category(
+    app, client, auth_headers, monkeypatch,
+):
+    from backend.app.routes import assessment as assessment_routes
+    from backend.app.topic_config import topic_definitions_for
+
+    categories = {"Quantitative Aptitude": 2, "Logical Reasoning": 1, "Verbal Ability": 2}
+    monkeypatch.setattr(assessment_routes, "mixed_counts_by_name", lambda _student_id: categories)
+    calls = []
+    _install_batch_generator(monkeypatch, calls, "mixed-source")
+    sources = []
+    for category in categories:
+        topic = topic_definitions_for(category, "Beginner")[0]["name"]
+        sources.append({
+            "agent_category": category, "agent_topic": topic,
+            "title": f"Mapped lesson: {category}", "takeaways": [f"Evidence for {topic}"],
+        })
+
+    response = client.post(
+        "/api/aptitude/tests", headers=auth_headers,
+        json={"mode": "mixed", "learner_level": "beginner", "aptitude_sources": sources},
+    )
+
+    assert response.status_code == 201, response.get_json()
+    generated_slots = [slot for call in calls for slot in call["slots"]]
+    assert {category: sum(slot["category"] == category for slot in generated_slots) for category in categories} == categories
+    by_category = {source["agent_category"]: source for source in sources}
+    assert all(slot["topic"] == by_category[slot["category"]]["agent_topic"] for slot in generated_slots)
+    assert all(slot["source_context"]["title"] == by_category[slot["category"]]["title"] for slot in generated_slots)
 
 
 def test_mixed_test_batch_has_fixed_weighted_difficulties(

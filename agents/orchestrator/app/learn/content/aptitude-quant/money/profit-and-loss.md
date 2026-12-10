@@ -1,6 +1,9 @@
 ---
 title: Profit and loss
 summary: Cost price, selling price, profit and loss percentage, discounts and marked price.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Profit & Loss
 takeaways:
 - Profit and loss percentages are always taken on the cost price
 - Discount is taken on the marked price

@@ -58,6 +58,7 @@ def choose_topics(pool, previous_topics, count, rng=None):
 
 def select_topics_for_attempt(
     learner_id,category,level,count,*,apply_priority_weighting=True,topic_pool=None,
+    preferred_topics=None, strict_topic_pool=False,
 ):
     """Select using the latest successful attempt in this category.
 
@@ -68,11 +69,27 @@ def select_topics_for_attempt(
     row=_recent_history_row(learner_id,category)
     previous = row.topics_used if row and isinstance(row.topics_used, list) else []
     definitions=topic_definitions_for(category)
+    selector=(select_weighted_topic_names if apply_priority_weighting else select_rotating_topic_names)
     if topic_pool is not None:
         allowed={str(topic).casefold() for topic in topic_pool}
-        definitions=tuple(item for item in definitions if item["name"].casefold() in allowed) or definitions
-    selector=(select_weighted_topic_names if apply_priority_weighting else select_rotating_topic_names)
-    selected=selector(definitions,previous,count,random.SystemRandom())
+        filtered=tuple(item for item in definitions if item["name"].casefold() in allowed)
+        if filtered or strict_topic_pool:
+            definitions=filtered
+    if not definitions:
+        raise ValueError(f"No Learning Hub source is mapped to {category} at {level} level")
+    if preferred_topics:
+        preferred={str(topic).casefold() for topic in preferred_topics}
+        learned=tuple(item for item in definitions if item["name"].casefold() in preferred)
+        other=tuple(item for item in definitions if item["name"].casefold() not in preferred)
+        if learned and other:
+            preferred_count=round(count*0.7)
+            selected=selector(learned,previous,preferred_count,random.SystemRandom())
+            selected.extend(selector(other,previous,count-preferred_count,random.SystemRandom()))
+            random.SystemRandom().shuffle(selected)
+        else:
+            selected=selector(definitions,previous,count,random.SystemRandom())
+    else:
+        selected=selector(definitions,previous,count,random.SystemRandom())
     starred=sum(topic_is_starred(category,topic) for topic in selected)
     current_app.logger.info(
         "Topics selected learner=%s category=%s level=%s priority_weighting=%s rotation_window_attempts=1 previous=%s selected=%s starred=%s non_starred=%s",
@@ -124,7 +141,7 @@ def attempt_topic_schedule(test, count):
     )
 
 
-def select_mixed_topics_for_attempt(learner_id,category_counts,*,technical_role=None,technical_skills=(),technical_level="Beginner"):
+def select_mixed_topics_for_attempt(learner_id,category_counts,*,technical_role=None,technical_skills=(),technical_level="Beginner",eligible_topics_by_category=None,preferred_topics=None):
     """Create equal-probability, all-topic-rotating Mixed schedules."""
     schedules = {}
     for category, count in category_counts.items():
@@ -136,7 +153,7 @@ def select_mixed_topics_for_attempt(learner_id,category_counts,*,technical_role=
         if count <= 0:
             schedules[category] = []
             continue
-        if category == "Technical Aptitude" and technical_role and technical_skills:
+        if category == "Technical Aptitude" and technical_role and technical_skills and eligible_topics_by_category is None:
             # Start with one topic per saved skill, then rotate through the
             # wider role pool.  The old implementation only compared the
             # one-topic-per-skill list, so once every skill had been used the
@@ -180,10 +197,28 @@ def select_mixed_topics_for_attempt(learner_id,category_counts,*,technical_role=
                 ))
             schedules[category] = selected[:count]
             continue
+        eligible = eligible_topics_by_category.get(category, ()) if eligible_topics_by_category is not None else None
+        if eligible is not None and category == "Technical Aptitude" and technical_role:
+            role_pool = {topic.casefold() for topic in role_topics_for_category(technical_role, technical_skills)}
+            eligible = [topic for topic in eligible if topic.casefold() in role_pool]
+        if eligible is not None and len(eligible) < count:
+            # Keep the history/rotation and studied-topic selector in charge of
+            # ordering, then cycle its distinct source-backed topics evenly.
+            # This avoids a random repeat distribution when the Learning Hub
+            # currently maps fewer topics than the learner requested.
+            selected = select_topics_for_attempt(
+                learner_id,category,"Mixed",len(eligible),apply_priority_weighting=False,
+                preferred_topics=preferred_topics,
+                topic_pool=eligible,
+                strict_topic_pool=True,
+            )
+            schedules[category] = [selected[index % len(selected)] for index in range(count)]
+            continue
         schedules[category] = select_topics_for_attempt(
             learner_id,category,"Mixed",count,apply_priority_weighting=False,
-            topic_pool=(role_topics_for_category(technical_role,technical_skills)
-                        if category=="Technical Aptitude" and technical_role else None),
+            preferred_topics=preferred_topics,
+            topic_pool=eligible,
+            strict_topic_pool=eligible_topics_by_category is not None,
         )
     return schedules
 

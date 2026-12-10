@@ -1,6 +1,9 @@
 ---
 title: Cause and effect, assertion and reason
 summary: Decide how two statements are related, and whether an assertion and its reason are true and connected.
+agent_category: Logical Reasoning
+agent_topic:
+- Cause & Effect Logic
 takeaways:
 - A cause comes first and produces the effect
 - Two effects can come from one cause, or be independent

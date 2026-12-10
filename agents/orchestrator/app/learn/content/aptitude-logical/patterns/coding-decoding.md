@@ -1,10 +1,13 @@
 ---
 title: Coding and decoding
 summary: Break letter and number codes using shifts, reversals, positions and word-by-word matching.
+agent_category: Logical Reasoning
+agent_topic:
+- Coding-Decoding
 takeaways:
 - Number the alphabet A=1 to Z=26 and work with positions
 - Common codes: a shift, a reverse, or the opposite letter
-- For word codes, find the word common to two sentences
+- For word-by-word codes, match a shared word across two coded sentences to find its code word
 ---
 ## The alphabet in numbers
 

@@ -1,6 +1,9 @@
 ---
 title: Quantitative aptitude formula sheet and strategy
 summary: A one-page revision of the key formulas from the whole course, with tips for managing time in a test.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Simplification
 takeaways:
 - Revise formulas daily; speed comes from recall
 - Solve easy questions first and skip the time-wasters

@@ -1,6 +1,10 @@
 ---
 title: Constructors, destructors, garbage collection and memory management
 summary: Constructors and their types, destructors, stack versus heap memory, garbage collection in Java and Python, reference counting, memory leaks and manual memory in C and C++.
+agent_category: Technical Aptitude
+agent_topic:
+- Constructors/Destructors/Garbage Collection
+- Memory Management in Programs
 takeaways:
 - A constructor initialises a new object; a destructor cleans up before it is destroyed
 - Local variables live on the stack; objects created at run time live on the heap

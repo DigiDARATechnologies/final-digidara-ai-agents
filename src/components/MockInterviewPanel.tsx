@@ -55,6 +55,31 @@ function isQuestionEcho(answer: string, question?: string): boolean {
   return Boolean(normalizedAnswer && question && normalizedAnswer === normalize(question));
 }
 
+/** Ignore the interviewer's spoken prompt if the microphone catches its tail. */
+function isConversationPromptEcho(transcript: string, prompt: string): boolean {
+  const words = (value: string) => value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const heard = words(transcript);
+  const spoken = words(prompt);
+  if (!heard.length || !spoken.length) return false;
+  if (heard.join("") === spoken.join("")) return true;
+
+  // ASR may omit or slightly alter words at the beginning/end of the prompt.
+  // Require a long, near-complete phrase match so ordinary short answers pass.
+  if (Math.min(heard.length, spoken.length) < 5) return false;
+  let longestRun = 0;
+  for (let heardStart = 0; heardStart < heard.length; heardStart += 1) {
+    for (let spokenStart = 0; spokenStart < spoken.length; spokenStart += 1) {
+      let run = 0;
+      while (heardStart + run < heard.length
+        && spokenStart + run < spoken.length
+        && heard[heardStart + run] === spoken[spokenStart + run]) run += 1;
+      longestRun = Math.max(longestRun, run);
+    }
+  }
+  const shorterLength = Math.min(heard.length, spoken.length);
+  return longestRun >= 5 && longestRun / shorterLength >= 0.8;
+}
+
 export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedback, onExit, onRetryReport, onPracticeWeakTopics }: Props) {
   const conversationStage = state.step === "awaiting_introduction" || state.step === "awaiting_interview_close";
   const isIntroduction = state.step === "awaiting_introduction";
@@ -149,6 +174,10 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
   const micErrorRef = useRef("");
 
   function acceptConversationTranscript(transcript: string, final = false) {
+    const prompt = isIntroduction
+      ? mockInterviewOpeningPrompt(state.candidateName)
+      : state.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT;
+    if (isConversationPromptEcho(transcript, prompt)) return;
     if (isIntroduction) {
       if (introductionTextEditedRef.current) return;
       if (introductionFinalTranscriptRef.current && !final) return;

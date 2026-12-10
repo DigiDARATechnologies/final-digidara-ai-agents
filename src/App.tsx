@@ -243,6 +243,7 @@ export default function App() {
   }
   const [googleAuthPending, setGoogleAuthPending] = useState(() => isGoogleOAuthCallback());
   const [view, setView] = useState<View>("chat");
+  const [learningHubTarget, setLearningHubTarget] = useState<{ course: string; lesson: string } | null>(null);
   const [activeTab, setActiveTab] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
@@ -312,6 +313,7 @@ export default function App() {
   const certificateAnswersInFlight = useRef(0);
   const [proctorSlot, setProctorSlot] = useState<HTMLElement | null>(null);
   const aptitudeFinalizedAttempts = useRef(new Set<string>());
+  const aptitudeInFlightRef = useRef<Record<string, boolean>>({});
   // A timeout belongs to a particular question, not an entire session. A
   // single session contains 30 questions, each with its own three minutes.
   const certificateTimeoutQuestionRef = useRef<string | null>(null);
@@ -1184,7 +1186,9 @@ export default function App() {
 
   /** `practice` comes only from a Company Prep lesson's "Practise this" box: Aptitude,
    * Communication and CodeForge then open on that lesson's topics. */
-  function openAgentChat(agentId: string, practice?: PracticeContext) {
+  function openAgentChat(agentId: string, context?: PracticeContext | { course: string; lesson: string; title?: string; category?: string; topic?: string } | { course: string; chapter: string; title: string; category: string; topics: string[]; returnLesson?: string }) {
+    const practice = context && "source" in context ? context : undefined;
+    const contextualLesson = context && !("source" in context) ? context : undefined;
     const agent = findAgent(agentId);
     if (!agent || !user) return;
     const chat: Chat = {
@@ -1225,7 +1229,7 @@ export default function App() {
     } else if (agent.kind === "aptitude") {
       setDashboardOpen(false);
       setTyping(true);
-      openAptitudeChat(user, practice?.kind === "aptitude" ? practice : undefined).then(({ state: initialState, messages }) => {
+      openAptitudeChat(user, practice?.kind === "aptitude" ? practice : contextualLesson).then(({ state: initialState, messages }) => {
         setAptitudeStates((prev) => ({ ...prev, [chat.id]: initialState }));
         setChats((prev) => {
           const next = prev.map((c) =>
@@ -1739,11 +1743,13 @@ export default function App() {
     }
 
     if (agent?.kind === "aptitude") {
+      if (aptitudeInFlightRef.current[chatId]) return;
+      aptitudeInFlightRef.current[chatId] = true;
       // An edit replays from the state captured before that message.
       const flowState = (isEdit ? resumeSnapshot as AptitudeFlowState | undefined : undefined) ?? aptitudeStates[chatId] ?? createInitialAptitudeState();
       handleAptitudeText(flowState, text, user)
         .then(({ state: nextState, messages }) => {
-          if (flowState.testId && aptitudeFinalizedAttempts.current.has(flowState.testId)) return;
+          if (flowState.testId && flowState.step !== "completed" && aptitudeFinalizedAttempts.current.has(flowState.testId)) return;
           if (flowState.testId && (nextState.step === "completed" || !nextState.testId)) aptitudeFinalizedAttempts.current.add(flowState.testId);
           setAptitudeStates((prev) => ({ ...prev, [chatId]: nextState as AptitudeFlowState }));
           appendAgentMessages(chatId, messages);
@@ -1752,7 +1758,10 @@ export default function App() {
         .catch((error) => {
           appendAgentMessages(chatId, [{ text: `Aptitude request failed: ${(error as Error).message}` }]);
         })
-        .finally(() => setTyping(false));
+        .finally(() => {
+          aptitudeInFlightRef.current[chatId] = false;
+          setTyping(false);
+        });
       return;
     }
 
@@ -1933,6 +1942,10 @@ export default function App() {
    * skip the Conductor (which otherwise answered "hint" itself, behind the
    * live question) and show a readable label instead of the raw command. */
   function chooseAptitude(value: string, optionLabel?: string) {
+    if (value.startsWith("revise_lesson:")) {
+      handleChooseOption(value, optionLabel);
+      return;
+    }
     const nav = value.match(/^__aptitude_nav:(\d+)$/);
     const label = optionLabel ? optionLabel
       : nav ? `Question ${nav[1]}`
@@ -1945,6 +1958,12 @@ export default function App() {
   }
 
   function handleChooseOption(value: string, label?: string) {
+    const revise = value.match(/^revise_lesson:([^:]+):([^:]+)$/);
+    if (revise) {
+      setLearningHubTarget({ course: revise[1], lesson: revise[2] });
+      switchView("courses");
+      return;
+    }
     if (value === "open_resume_dashboard") {
       setDashboardOpen(true);
       return;
@@ -2602,7 +2621,7 @@ export default function App() {
           )}
 
           {view === "courses" && (
-            <Suspense fallback={<ScreenLoading />}><Courses onBack={startNewChatLanding} onOpenAgent={openAgentChat} onBuyCoins={() => { setSettingsTab("billing"); setSettingsOpen(true); }} onOpenCompanyPrep={() => switchView("company-prep")} /></Suspense>
+            <Suspense fallback={<ScreenLoading />}><Courses onBack={startNewChatLanding} onOpenAgent={openAgentChat} onBuyCoins={() => { setSettingsTab("billing"); setSettingsOpen(true); }} onOpenCompanyPrep={() => switchView("company-prep")} initialCourse={learningHubTarget?.course} initialLesson={learningHubTarget?.lesson} /></Suspense>
           )}
 
           {view === "company-prep" && (
@@ -2699,7 +2718,7 @@ export default function App() {
                 connectorPendingTask={connectorPendingTask}
                 connectorDifficultyPicker={connectorDifficultyPicker}
                 hideLatestContextMessage={(isAptitudeChat && aptitudeState?.step === "awaiting_question") || (isMockInterviewChat && mockInterviewContextTextIsDuplicated)}
-                contextPanel={isAptitudeChat && aptitudeState && aptitudeState.step !== "awaiting_next_question" && aptitudeState.step !== "completed" ? <AptitudePracticePanel state={aptitudeState} onChoose={chooseAptitude} onExpire={expireAptitudeQuestion} hintPending={typing && aptitudeState.step === "awaiting_question" && currentChat.messages.at(-1)?.role === "user" && ["hint", "get a hint"].includes(currentChat.messages.at(-1)?.text.trim().toLowerCase() ?? "")} exitPending={typing} /> : isMockInterviewChat && mockInterviewState && (["awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary))
+                contextPanel={isAptitudeChat && aptitudeState && aptitudeState.step !== "awaiting_next_question" && aptitudeState.step !== "completed" && !aptitudeState.connectError ? <AptitudePracticePanel state={aptitudeState} onChoose={chooseAptitude} onExpire={expireAptitudeQuestion} hintPending={typing && aptitudeState.step === "awaiting_question" && currentChat.messages.at(-1)?.role === "user" && ["hint", "get a hint"].includes(currentChat.messages.at(-1)?.text.trim().toLowerCase() ?? "")} exitPending={typing} /> : isMockInterviewChat && mockInterviewState && (["awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary))
                   ? liveProctoredPanel
                   : capstoneVivaLive && capstoneState
                     ? liveProctoredPanel

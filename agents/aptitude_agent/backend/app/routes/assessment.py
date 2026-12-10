@@ -18,6 +18,7 @@ from ..services.pdf_service import generate_test_results_pdf
 from ..services.recommendation_service import generate_recommendation
 from ..services.rate_limit_service import mysql_rate_limit
 from ..services.test_generation import CATEGORY_LEVELS, CATEGORY_PRACTICE_QUESTION_COUNT, LEARNER_LEVEL_DIFFICULTY, PROFESSIONAL_RIGOR, CATEGORIES, DEFAULT_TECHNICAL_LANGUAGE, TECHNICAL_LANGUAGES, build_category_slots, build_slots
+from ..services.question_diversity import assign_question_focuses
 from ..services.test_question_service import generate_and_store_question_batch
 from ..utils.timezone import valid_timezone
 from ..services.topic_selection_service import (
@@ -26,7 +27,7 @@ from ..services.topic_selection_service import (
 )
 from ..services.role_topics import LANGUAGE_FREE_FAMILIES, normalize_technical_skills, role_technical_context, role_topics_for_level
 from ..services.usage_service import record_usage
-from ..topic_config import topic_is_starred
+from ..topic_config import topic_is_starred, topic_definitions_for
 from ..utils.authentication import require_student
 from ..utils.explanation import normalize_explanation
 from ..utils.errors import APIError
@@ -40,6 +41,58 @@ MAX_RECOMMENDATION_ATTEMPTS=3
 # A browser's timer can finish just before the server's. Any earlier than this
 # and its "time is up" is wrong (a skewed clock), and must not end the test.
 CLIENT_TIMEOUT_GRACE_SECONDS=5
+
+
+def _validated_source_catalog(raw):
+    """Accept only source excerpts whose category/topic match the local taxonomy."""
+    if not isinstance(raw, list):
+        return {}
+    catalog={}
+    for source in raw:
+        if not isinstance(source, dict):
+            continue
+        category=str(source.get("agent_category") or "").strip()
+        raw_topics=source.get("agent_topics") or source.get("agent_topic") or []
+        raw_topics=raw_topics if isinstance(raw_topics,list) else [raw_topics]
+        topics=[str(topic).strip() for topic in raw_topics if isinstance(topic,str) and topic.strip()]
+        if category not in CATEGORIES:
+            continue
+        if not source.get("title") or not (source.get("takeaways") or source.get("formulas") or source.get("example")):
+            continue
+        for topic in topics:
+            catalog.setdefault(category, {}).setdefault(topic.casefold(), []).append(source)
+    return catalog
+
+
+def _catalog_topic_names(source_catalog, category, level=None):
+    """Return known topics matching source_catalog plus any new .md-defined topics."""
+    category_sources=source_catalog.get(category,{})
+    known_all={item["name"].casefold() for item in topic_definitions_for(category)}
+    names=[item["name"] for item in topic_definitions_for(category,level) if item["name"].casefold() in category_sources]
+    seen={name.casefold() for name in names}
+    for topic_key,sources in category_sources.items():
+        if topic_key in known_all or topic_key in seen:
+            continue
+        display_name=next(
+            (str(topic).strip() for source in sources for topic in (source.get("agent_topics") or []) if str(topic).strip().casefold()==topic_key),
+            topic_key,
+        )
+        names.append(display_name)
+        seen.add(topic_key)
+    return names
+
+
+def _attach_source_context(slots, catalog):
+    import random
+    for slot in slots:
+        matches=catalog.get(slot["category"], {}).get(str(slot["topic"]).casefold(), [])
+        if not matches:
+            raise APIError(
+                f"Learning Hub source content is not available for {slot['category']} — {slot['topic']}. Choose another category or adjust the Mixed Test categories.",
+                409,"learning_source_unavailable",
+            )
+        source=random.choice(matches)
+        slot["source_context"]={key:source[key] for key in ("title","takeaways","formulas","example") if source.get(key)}
 
 
 def log_timing(endpoint,test_id,step,started):
@@ -138,6 +191,36 @@ def finalize_attempt(test,reason):
     enqueue_job("analytics",test.student_id,test.id)
     record_event("test_completed",test.student_id,test.id,{"score":test.score,"reason":reason})
 
+def _schedule_chapter_lesson_slots(chapter_contexts, known_topics, total_slots=CATEGORY_PRACTICE_QUESTION_COUNT):
+    """Build lesson-first round-robin (topic, source_context) slots for chapter practice.
+
+    Allocates one slot per distinct lesson before assigning additional slots to
+    multi-topic lessons, rotating through each lesson's mapped topics on
+    subsequent passes.
+    """
+    lesson_units=[]
+    for source in chapter_contexts:
+        if not isinstance(source,dict):
+            raise APIError("This chapter contains invalid Aptitude source content.",409,"chapter_source_unmapped")
+        raw_topics=source.get("agent_topics") or source.get("agent_topic") or []
+        raw_topics=raw_topics if isinstance(raw_topics,list) else [raw_topics]
+        lesson_topics=[known_topics.get(str(value).strip().casefold()) or str(value).strip()[:120] for value in raw_topics if str(value).strip()]
+        lesson_topics=[value for value in lesson_topics if value]
+        source_context={key:source.get(key) for key in ("title","takeaways","formulas","example") if source.get(key)}
+        if not lesson_topics or not source_context:
+            raise APIError("Every lesson in this chapter needs mapped Aptitude source content.",409,"chapter_source_unmapped")
+        lesson_units.append((lesson_topics,source_context))
+    if not lesson_units:
+        raise APIError("This chapter has no usable Aptitude source content.",409,"chapter_source_unavailable")
+    scheduled=[]
+    lesson_count=len(lesson_units)
+    for index in range(total_slots):
+        lesson_topics,source_context=lesson_units[index % lesson_count]
+        topic=lesson_topics[(index // lesson_count) % len(lesson_topics)]
+        scheduled.append((topic,source_context))
+    return scheduled
+
+
 @bp.post("/tests")
 @require_student
 @mysql_rate_limit(
@@ -181,37 +264,109 @@ def create_test():
     raw_topics=body.get("topics")
     lesson_topics=([str(topic).strip()[:120] for topic in raw_topics if str(topic).strip()][:20]
                    if mode=="category_practice" and isinstance(raw_topics,list) else [])
+    source_catalog=_validated_source_catalog(body.get("aptitude_sources"))
+    contextual_lesson=body.get("contextual_lesson")
+    contextual_chapter=body.get("contextual_chapter")
+    chapter_contexts=body.get("chapter_contexts")
+    lesson_context=body.get("lesson_context") if isinstance(body.get("lesson_context"),dict) else None
+    studied_topics={str(value).casefold() for value in body.get("studied_topics",[]) if isinstance(value,str)} if isinstance(body.get("studied_topics",[]),list) else set()
     test_id=str(uuid.uuid4())
     selected_topics=None
+    selected_category=category
+    selected_level=level
     mixed_counts=None
     mixed_topics=None
-    if mode=="category_practice":
+    if contextual_chapter:
+        if not isinstance(chapter_contexts,list) or not chapter_contexts:
+            raise APIError("The selected Learning Hub chapter content could not be loaded. Reopen the chapter and try again.",404,"chapter_source_unavailable")
+        categories={str(source.get("agent_category") or "").strip() for source in chapter_contexts if isinstance(source,dict)}
+        if len(categories)!=1 or not next(iter(categories),""):
+            raise APIError("This chapter does not have one consistent Aptitude category mapping.",409,"chapter_source_unmapped")
+        category=next(iter(categories))
+        definitions=topic_definitions_for(category) if category in CATEGORIES else []
+        known_topics={str(item["name"]).casefold():str(item["name"]) for item in definitions}
+        scheduled_sources=_schedule_chapter_lesson_slots(
+            chapter_contexts, known_topics, CATEGORY_PRACTICE_QUESTION_COUNT
+        )
+        level={"beginner":"Beginner","medium":"Intermediate","hard":"Advanced","professional":"Advanced"}.get(learner_level or "beginner","Beginner")
+        selected_category=category
+        selected_level=level
+        selected_topics=[topic for topic,_ in scheduled_sources]
+        technical_language=None
+        slots=build_category_slots(category,level,selected_topics,rigor=rigor,preserve_explicit_topic_schedule=True)
+        for slot,(_,source_context) in zip(slots,scheduled_sources):
+            slot["source_context"]=source_context
+        if len(slots)!=CATEGORY_PRACTICE_QUESTION_COUNT or not all(slot.get("source_context") for slot in slots):
+            raise APIError("This chapter does not contain enough mapped content to prepare a practice test.",409,"chapter_source_unavailable")
+    elif contextual_lesson:
+        if not lesson_context:
+            raise APIError("The selected Learning Hub lesson could not be loaded. Reopen the lesson and try again.",404,"lesson_source_unavailable")
+        category=str(lesson_context.get("agent_category") or "")
+        topics=lesson_context.get("agent_topics") or [lesson_context.get("agent_topic")]
+        topics=[str(value).strip() for value in topics if isinstance(value,str) and value.strip()]
+        if category not in CATEGORIES or not topics:
+            raise APIError("This Learning Hub lesson is not mapped to an Aptitude topic yet.",409,"lesson_source_unmapped")
+        level={"beginner":"Beginner","medium":"Intermediate","hard":"Advanced","professional":"Advanced"}.get(learner_level or "beginner","Beginner")
+        selected_category=category
+        selected_level=level
+        selected_topics=[topics[index % len(topics)] for index in range(CATEGORY_PRACTICE_QUESTION_COUNT)]
+        technical_language=None
+        slots=build_category_slots(category,level,selected_topics,rigor=rigor,preserve_explicit_topic_schedule=True)
+        for slot in slots:
+            slot["source_context"]={key:lesson_context[key] for key in ("title","takeaways","formulas","example") if lesson_context.get(key)}
+        assign_question_focuses(slots)
+        if not slots or not all(slot.get("source_context") for slot in slots):
+            raise APIError("This lesson does not contain enough mapped content to prepare a practice test.",409,"lesson_source_unavailable")
+    elif mode=="category_practice":
         if category not in CATEGORIES:raise APIError("Choose a valid aptitude category",400,"invalid_category")
         if level not in CATEGORY_LEVELS:raise APIError("Choose Beginner, Intermediate or Advanced",400,"invalid_level")
+        eligible_topics=_catalog_topic_names(source_catalog,category,level)
+        if category=="Technical Aptitude" and target_role:
+            role_pool={topic.casefold() for topic in role_topics_for_level(target_role,target_skills,level)}
+            eligible_topics=[topic for topic in eligible_topics if topic.casefold() in role_pool]
+        if lesson_topics:
+            lesson_topic_pool={topic.casefold() for topic in lesson_topics}
+            eligible_topics=[topic for topic in eligible_topics if topic.casefold() in lesson_topic_pool]
+        if not eligible_topics:
+            raise APIError(f"Learning Hub source content is not available for {category} at {level} level yet.",409,"learning_source_unavailable")
         selected_topics=select_topics_for_attempt(
             g.student.id,category,level,CATEGORY_PRACTICE_QUESTION_COUNT,
-            topic_pool=(lesson_topics or (role_topics_for_level(target_role,target_skills,level)
-                        if category=="Technical Aptitude" and target_role else None)),
+            topic_pool=eligible_topics,strict_topic_pool=True,preferred_topics=studied_topics,
         )
         technical_language=requested_language if category=="Technical Aptitude" else None
-        slots=build_category_slots(category,level,selected_topics,technical_language=technical_language,rigor=rigor,technical_role=target_role,technical_skills=target_skills,keep_topics=bool(lesson_topics))
+        slots=build_category_slots(category,level,selected_topics,technical_language=technical_language,rigor=rigor,technical_role=target_role,technical_skills=target_skills,keep_topics=bool(lesson_topics),preserve_explicit_topic_schedule=True)
+        _attach_source_context(slots,source_catalog)
     else:
         if category and category not in CATEGORIES:raise APIError("Choose a valid aptitude category",400,"invalid_category")
         if category or level:raise APIError("Category and level are only accepted for category practice",400,"invalid_mixed_configuration")
         mixed_counts=mixed_counts_by_name(g.student.id)
+        eligible_topics_by_category={name:_catalog_topic_names(source_catalog,name) for name in CATEGORIES}
+        technical_level={"beginner": "Beginner", "medium": "Intermediate", "hard": "Advanced", "professional": "Advanced"}.get(learner_level or "beginner", "Beginner")
+        if target_role:
+            role_pool={topic.casefold() for topic in role_topics_for_level(target_role,target_skills,technical_level)}
+            eligible_topics_by_category["Technical Aptitude"]=[topic for topic in eligible_topics_by_category["Technical Aptitude"] if topic.casefold() in role_pool]
+        missing_categories=[name for name,count in mixed_counts.items() if int(count)>0 and not eligible_topics_by_category.get(name)]
+        if missing_categories:
+            raise APIError(
+                "Learning Hub source content is not available for: " + ", ".join(missing_categories) + ". Set those categories to zero in Mixed Test settings or try again when their lessons are available.",
+                409,"learning_source_unavailable",
+            )
         mixed_topics=select_mixed_topics_for_attempt(
             g.student.id, mixed_counts, technical_role=target_role,
             technical_skills=target_skills,
-            technical_level={"beginner": "Beginner", "medium": "Intermediate", "hard": "Advanced", "professional": "Advanced"}.get(learner_level or "beginner", "Beginner"),
+            technical_level=technical_level,
+            eligible_topics_by_category=eligible_topics_by_category,
+            preferred_topics=studied_topics,
         )
         technical_language=requested_language
         slots=build_slots(
             seed=test_id,category_counts=mixed_counts,
             technical_language=technical_language,topics_by_category=mixed_topics,
             difficulty=LEARNER_LEVEL_DIFFICULTY.get(learner_level or ""),rigor=rigor,
-            technical_role=target_role,technical_skills=target_skills,
+            technical_role=target_role,technical_skills=target_skills,allow_repeated_topics=True,preserve_source_topics=True,
         )
         if not slots:raise APIError("Select at least one question",400,"empty_mixed_test")
+        _attach_source_context(slots,source_catalog)
     def open_attempt():
         # Runs again after a MySQL deadlock: two new learners starting at the
         # same moment can lock each other's index gaps on aptitude_tests.
@@ -222,7 +377,7 @@ def create_test():
             abandon_attempt(active,"superseded_by_new_test")
         hint_budget=2 if mode=="category_practice" else current_app.config["HINTS_PER_TEST"]
         technical_context={"role": role_context["role"], "family": role_context["family"], "skills": [str(skill).strip() for skill in target_skills if str(skill).strip()]} if target_role or target_skills else None
-        test=AptitudeTest(id=test_id,student_id=g.student.id,status="generating",total_questions=len(slots),test_mode=mode,selected_category=category if mode=="category_practice" else None,selected_level=level if mode=="category_practice" else None,technical_language=technical_language,technical_context=technical_context,timezone=student_timezone,focus_category=None,mixed_category_counts=mixed_counts,hints_allowed=hint_budget)
+        test=AptitudeTest(id=test_id,student_id=g.student.id,status="generating",total_questions=len(slots),test_mode=mode,selected_category=selected_category if mode=="category_practice" else None,selected_level=selected_level if mode=="category_practice" else None,technical_language=technical_language,technical_context=technical_context,timezone=student_timezone,focus_category=None,mixed_category_counts=mixed_counts,hints_allowed=hint_budget)
         if selected_topics:
             # Question one is generated before the successful topic schedule is
             # persisted, so keep the planned schedule on this ORM instance.
@@ -245,7 +400,7 @@ def create_test():
         questions,model,usage=generate_and_store_question_batch(test,slots)
         if mode=="category_practice":
             save_last_topics(
-                g.student.id,category,level,
+                g.student.id,selected_category,selected_level,
                 getattr(test,"_category_topic_schedule",selected_topics),
             )
         else:

@@ -1,6 +1,11 @@
 ---
 title: Stacks, queues and linked lists
 summary: LIFO stacks and FIFO queues with their operations and uses, circular queues, deques and priority queues, and singly, doubly and circular linked lists with classic problems.
+agent_category: Technical Aptitude
+agent_topic:
+- Stacks & Queues
+- Linked Lists
+- Data Structures
 takeaways:
 - Stack = last in, first out; queue = first in, first out
 - Linked lists insert and delete in O(1) at a known node but need O(n) to find a node

@@ -217,4 +217,77 @@ describe('learning hub screens', () => {
     fireEvent.click(hit);
     expect(await screen.findByRole('heading', { level: 1, name: 'First lesson' })).toBeInTheDocument();
   });
+
+  test('aptitude lessons show only chapter-wise practice when all chapter lessons are complete', async () => {
+    const openAgent = jest.fn();
+    api.fetchOutline.mockResolvedValueOnce({
+      ...course({ slug: 'aptitude-quant', title: 'Quantitative Aptitude', track: 'aptitude', completed: 1 }),
+      chapters: [{
+        id: 'numbers',
+        title: 'Numbers',
+        summary: '',
+        agent_category: 'Quantitative Aptitude',
+        agent_topics: ['Percentages', 'Averages'],
+        lessons: [
+          { id: 'percentages', title: 'Percentages', minutes: 5, kind: 'article', done: true },
+          { id: 'averages', title: 'Averages', minutes: 5, kind: 'article', done: false },
+        ],
+      }],
+    });
+    api.fetchLesson.mockResolvedValueOnce({
+      course: { slug: 'aptitude-quant', title: 'Quantitative Aptitude', track: 'aptitude', color: '#ea580c' },
+      lesson: {
+        id: 'percentages', chapter: 'numbers', chapter_title: 'Numbers', title: 'Percentages',
+        summary: 'S', takeaways: ['T'], agent_category: 'Quantitative Aptitude', agent_topic: 'Percentages',
+        kind: 'article', minutes: 5, body: '## Intro\n\nBody', done: true, number: 1, of: 2,
+      },
+      previous: null,
+      next: { id: 'averages', title: 'Averages', chapter_title: 'Numbers' },
+    });
+
+    const { rerender } = render(<LearningHub initialCourse="aptitude-quant" initialLesson="percentages" onOpenAgent={openAgent} />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Percentages' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open Aptitude Trainer Agent/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Practice Full Chapter/ })).toBeNull();
+    expect(screen.getByText('Complete all lessons in this chapter to unlock chapter practice.')).toBeInTheDocument();
+
+    // Now mark the remaining lesson complete in the outline and re-open.
+    api.fetchOutline.mockResolvedValueOnce({
+      ...course({ slug: 'aptitude-quant', title: 'Quantitative Aptitude', track: 'aptitude', completed: 2 }),
+      chapters: [{
+        id: 'numbers',
+        title: 'Numbers',
+        summary: '',
+        agent_category: 'Quantitative Aptitude',
+        agent_topics: ['Percentages', 'Averages'],
+        lessons: [
+          { id: 'percentages', title: 'Percentages', minutes: 5, kind: 'article', done: true },
+          { id: 'averages', title: 'Averages', minutes: 5, kind: 'article', done: true },
+        ],
+      }],
+    });
+    api.fetchLesson.mockResolvedValueOnce({
+      course: { slug: 'aptitude-quant', title: 'Quantitative Aptitude', track: 'aptitude', color: '#ea580c' },
+      lesson: {
+        id: 'percentages', chapter: 'numbers', chapter_title: 'Numbers', title: 'Percentages',
+        summary: 'S', takeaways: ['T'], agent_category: 'Quantitative Aptitude', agent_topic: 'Percentages',
+        kind: 'article', minutes: 5, body: '## Intro\n\nBody', done: true, number: 1, of: 2,
+      },
+      previous: null,
+      next: { id: 'averages', title: 'Averages', chapter_title: 'Numbers' },
+    });
+
+    rerender(<LearningHub key="completed" initialCourse="aptitude-quant" initialLesson="percentages" onOpenAgent={openAgent} />);
+    const chapterBtn = await screen.findByRole('button', { name: /Practice Full Chapter/ });
+    expect(screen.queryByRole('button', { name: /Open Aptitude Trainer Agent/ })).toBeNull();
+    fireEvent.click(chapterBtn);
+    expect(openAgent).toHaveBeenCalledWith('aptitude', {
+      course: 'aptitude-quant',
+      chapter: 'numbers',
+      title: 'Numbers',
+      category: 'Quantitative Aptitude',
+      topics: ['Percentages', 'Averages'],
+      returnLesson: 'percentages',
+    });
+  });
 });

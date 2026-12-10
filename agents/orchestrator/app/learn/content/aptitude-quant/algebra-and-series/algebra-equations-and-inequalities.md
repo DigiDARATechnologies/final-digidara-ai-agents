@@ -1,6 +1,9 @@
 ---
 title: Algebra: equations, quadratics and inequalities
 summary: Solve linear and simultaneous equations, quadratic equations by factorising, and simple inequalities.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Algebraic Equations
 takeaways:
 - Isolate the unknown by doing the same operation on both sides
 - Quadratic: sum of roots = -b/a, product = c/a

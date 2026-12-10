@@ -1,6 +1,11 @@
 ---
 title: Functions and recursion
 summary: Parameters, return values, scope, pass by value and reference, recursion with base cases, tracing recursive calls, and advanced recursion — tail recursion, memoisation and backtracking.
+agent_category: Technical Aptitude
+agent_topic:
+- Functions
+- Recursion
+- Advanced Recursion
 takeaways:
 - Every recursive function needs a base case that stops it
 - Trace recursion with a call stack: calls go down, results come back up

@@ -1,6 +1,9 @@
 ---
 title: Permutations and combinations
 summary: Count arrangements and selections: factorials, nPr, nCr, repeated letters and circular arrangements.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Permutations & Combinations
 takeaways:
 - Permutation: order matters. Combination: order does not matter
 - nPr = n! / (n - r)!   nCr = n! / (r!(n - r)!)

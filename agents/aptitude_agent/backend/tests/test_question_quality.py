@@ -1,8 +1,12 @@
 import pytest
 from flask import Flask
 
+from backend.app.routes.assessment import _attach_source_context, _validated_source_catalog
 from backend.app.services import test_generation
-from backend.app.services.question_validation import numeric_pattern, structural_hash, validate_generated_item
+from backend.app.services import topic_selection_service
+from backend.app.utils.errors import APIError
+from backend.app.services.question_validation import _option_key, numeric_pattern, structural_hash, validate_generated_item
+from backend.app.topic_config import topic_definitions_for
 
 
 SLOT={"category":"Quantitative Aptitude","topic":"Average","difficulty":"Medium"}
@@ -22,6 +26,360 @@ def item(explanation="Step 1: 10 + 10 = 20. Step 2: Verify the addition once. St
 
 def test_accepts_short_consistent_step_explanation():
     assert validate_generated_item(item(),SLOT)["correct_answer"]=="C"
+
+
+def test_option_key_preserves_symbolic_inequality_operators():
+    keys = {_option_key(value) for value in ("A > D", "A = D", "A < D")}
+
+    assert len(keys) == 3
+    assert _option_key("A>D") == _option_key("A > D")
+
+
+def test_option_key_keeps_generic_text_normalization():
+    assert _option_key("  Cannot   Be Determined! ") == "cannot be determined"
+
+
+def test_partnership_answer_must_match_investment_time_profit_share():
+    slot={"category":"Quantitative Aptitude","topic":"Partnership","difficulty":"Medium"}
+    question=("A invests ₹3,000 for 6 months and B invests ₹5,000 for 4 months. "
+              "If the total profit is ₹2,000, what is A's share?")
+    wrong={
+        **slot,"question":question,
+        "options":{"A":"₹800","B":"₹1,200","C":"₹1,000","D":"₹600"},
+        "correct_answer":"B",
+        "explanation":"Step 1: A's investment-time value is 18,000 and B's is 20,000. "
+                      "Step 2: A receives 18,000 / 30,000 × 2,000 = 1,200. "
+                      "Step 3: Answer = ₹1,200.",
+    }
+    correct={
+        **wrong,
+        "options":{"A":"₹947.37","B":"₹1,200","C":"₹1,000","D":"₹600"},
+        "correct_answer":"A",
+        "explanation":"Step 1: A's investment-time value is 18,000 and B's is 20,000. "
+                      "Step 2: A receives (18,000 / 38,000) × 2,000 = 947.37. "
+                      "Step 3: Answer = ₹947.37.",
+    }
+
+    with pytest.raises(ValueError,match="calculable partnership"):
+        validate_generated_item(wrong,slot)
+    assert validate_generated_item(correct,slot)["correct_answer"]=="A"
+
+
+def test_inequality_conclusions_must_follow_from_all_premises():
+    slot={"category":"Logical Reasoning","topic":"Symbolic & Coded Inequalities","difficulty":"Medium"}
+    question="Given A > B, B < C, and C = D, which conclusion must be true?"
+    unsupported={
+        **slot,"question":question,
+        "options":{"A":"A > D","B":"A = D","C":"A < D","D":"Cannot be determined"},
+        "correct_answer":"A",
+        "explanation":"The premises compare each term, so A is greater than D. Answer = A > D.",
+    }
+    established={
+        **unsupported,
+        "question":"Given A > B, B > C, and C = D, which conclusion must be true?",
+        "options":{"A":"A > D","B":"A = D","C":"A < D","D":"Cannot be determined"},
+        "correct_answer":"A",
+        "explanation":"Since A exceeds B and B exceeds C, while C equals D, A exceeds D. Answer = A > D.",
+    }
+
+    with pytest.raises(ValueError,match="not established"):
+        validate_generated_item(unsupported,slot)
+    assert validate_generated_item(established,slot)["correct_answer"]=="A"
+
+
+def test_verbal_numeric_explanation_must_agree_with_selected_answer():
+    slot={"category":"Verbal Ability","topic":"Reading Comprehension","difficulty":"Medium"}
+    question=("A survey reports that 60% prefer coffee, 25% prefer tea, and 15% prefer both. "
+              "What percentage prefer neither?")
+    mismatch={
+        **slot,"question":question,
+        "options":{"A":"15%","B":"20%","C":"25%","D":"30%"},
+        "correct_answer":"C",
+        "explanation":"The overlap is counted once: 60% + 25% - 15% = 70%. "
+                      "Therefore, 100% - 70% = 30%. Answer = 25%.",
+    }
+    consistent={
+        **mismatch,"correct_answer":"D",
+        "explanation":"The overlap is counted once: 60% + 25% - 15% = 70%. "
+                      "Therefore, 100% - 70% = 30%. Answer = 30%.",
+    }
+
+    with pytest.raises(ValueError,match="explanation calculation does not match"):
+        validate_generated_item(mismatch,slot)
+    assert validate_generated_item(consistent,slot)["correct_answer"]=="D"
+
+
+def test_batch_prompt_includes_source_grounding_instructions_and_lesson_context():
+    slot = {**SLOT, "source_context": {"title": "Averages", "takeaways": ["Weighted average uses weights"], "formulas": "Average = sum / count"}}
+    prompt = test_generation._batch_prompt([slot], [], [], "batch")
+    assert "ground the question in that Learning Hub lesson" in prompt
+    assert "Weighted average uses weights" in prompt
+
+
+def test_batch_prompt_includes_technical_only_rules_only_for_technical_slots():
+    nontechnical = test_generation._batch_prompt([SLOT], [], [], "batch")
+    technical = test_generation._batch_prompt(
+        [{**TECHNICAL_SLOT, "technical_role_family": "generic"}], [], [], "batch",
+    )
+
+    assert "technical_role_family" not in nontechnical
+    assert "For Technical Aptitude, the question must be written using exactly the slot's selected technical_language" in technical
+    assert "For technical_role_family \"generic\"" in technical
+
+
+def test_chunk_prompt_deduplicates_sources_and_keeps_each_slot_reference():
+    source_a = {"title": "Averages", "takeaways": ["Weighted average uses weights"], "example": "A lesson example"}
+    source_b = {"title": "Percentages", "takeaways": ["Percent means per hundred"]}
+    slots = [
+        {**SLOT, "topic": "Average", "source_context": source_a},
+        {**SLOT, "topic": "Weighted Average", "source_context": source_a},
+        {**SLOT, "topic": "Percentages", "source_context": source_b},
+    ]
+
+    prompt = test_generation._batch_prompt(slots, [], [], "batch")
+    serialized_slots, sources = test_generation._prompt_source_representation(slots)
+
+    assert len(sources) == 2
+    assert prompt.count("Weighted average uses weights") == 1
+    assert prompt.count("A lesson example") == 1
+    assert [slot["source_id"] for slot in serialized_slots[:2]] == [sources[0]["source_id"]] * 2
+    assert serialized_slots[2]["source_id"] == sources[1]["source_id"]
+    assert all("source_context" not in slot for slot in serialized_slots)
+    assert "Percent means per hundred" in prompt
+
+
+def test_validation_retry_rebuilds_only_referenced_source_records(monkeypatch):
+    source_a = {"title": "Averages", "takeaways": ["Weighted averages use weights"]}
+    source_b = {"title": "Percentages", "takeaways": ["Percent means per hundred"]}
+    slots = [
+        {**SLOT, "source_context": source_a},
+        {**SLOT, "topic": "Percentages", "source_context": source_b},
+    ]
+    prompts = []
+    rejected_second_slot = False
+
+    def provider(_system, prompt, *_args, **_kwargs):
+        prompts.append(prompt)
+        count = 2 if len(prompts) == 1 else 1
+        return {"questions": [{} for _ in range(count)]}, {"model": "mock", "input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+
+    def validate(candidate, requested_slot, **_kwargs):
+        nonlocal rejected_second_slot
+        if requested_slot["topic"] == "Percentages" and not rejected_second_slot:
+            rejected_second_slot = True
+            raise ValueError("mocked validation rejection")
+        return {**candidate, **requested_slot, "question": f"A distinct {requested_slot['topic']} question?", "content_hash": requested_slot["topic"]}
+
+    monkeypatch.setattr(test_generation, "json_completion", provider)
+    monkeypatch.setattr(test_generation, "_canonicalize_batch_item", lambda candidate, _slot: candidate)
+    monkeypatch.setattr(test_generation, "_validate_slot_metadata", lambda *_args: None)
+    monkeypatch.setattr(test_generation, "_minimal_safe_item", lambda *_args: None)
+    monkeypatch.setattr(test_generation, "validate_generated_item", validate)
+    monkeypatch.setattr(test_generation, "_cross_check_offenders", lambda *_args, **_kwargs: (set(), None, {}))
+    app = Flask(__name__)
+    app.config.update(OPENAI_API_KEY="mock-key", ALLOW_DEMO_QUESTIONS=False, OPENAI_MODEL="mock", OPENAI_TIMEOUT_SECONDS=1)
+
+    with app.app_context():
+        questions, model, _usage = test_generation.generate_questions(slots, max_validation_attempts=2)
+
+    serialized_slots, sources = test_generation._prompt_source_representation(slots)
+    assert len(prompts) == 2
+    assert prompts[0].count("Weighted averages use weights") == 1
+    assert prompts[0].count("Percent means per hundred") == 1
+    assert prompts[1].count("Percent means per hundred") == 1
+    assert "Weighted averages use weights" not in prompts[1]
+    assert sources[1]["source_id"] in prompts[1]
+    assert serialized_slots[0]["source_id"] == sources[0]["source_id"]
+    assert serialized_slots[1]["source_id"] == sources[1]["source_id"]
+    assert len(questions) == 2 and model == "mock"
+
+
+def test_source_grounded_generation_does_not_use_demo_fallback():
+    app = Flask(__name__)
+    app.config.update(OPENAI_API_KEY="", ALLOW_DEMO_QUESTIONS=True)
+    slot = {**SLOT, "source_context": {"title": "Averages", "takeaways": ["An average"]}}
+    with app.app_context(), pytest.raises(RuntimeError, match="OpenAI question generation is unavailable"):
+        test_generation.generate_questions([slot], allow_demo_fallback=True)
+
+
+def test_source_catalog_rejects_unmapped_or_unknown_topics():
+    raw = [
+        {"agent_category": "Computer Fundamentals", "agent_topic": "Computer Basics", "title": "Unmapped", "takeaways": ["text"]},
+        {"agent_category": "Quantitative Aptitude", "agent_topic": "Percentages typo", "title": "Typo", "takeaways": ["text"]},
+        {"agent_category": "Quantitative Aptitude", "agent_topic": "Percentages", "title": "Percentages", "takeaways": ["out of 100"]},
+    ]
+    assert set(_validated_source_catalog(raw)["Quantitative Aptitude"]) == {"percentages"}
+    with pytest.raises(APIError, match="Learning Hub source content"):
+        _attach_source_context([{"category": "Computer Fundamentals", "topic": "Computer Basics"}], {})
+
+
+@pytest.mark.parametrize("category", test_generation.CATEGORIES)
+def test_source_catalog_validates_topics_for_every_aptitude_category(category):
+    """Taxonomy validation must accept future mapped lessons in all six categories."""
+    topic = topic_definitions_for(category, "Beginner")[0]["name"]
+    source = {
+        "agent_category": category,
+        "agent_topic": topic,
+        "title": f"Learning Hub: {topic}",
+        "takeaways": [f"Source material for {topic}"],
+    }
+
+    catalog = _validated_source_catalog([source])
+
+    assert topic.casefold() in catalog[category]
+
+
+@pytest.mark.parametrize("category", test_generation.CATEGORIES)
+def test_category_topic_selection_attaches_matching_source_to_each_slot(category, monkeypatch):
+    """A category's eligible lesson topics constrain selection and slot context."""
+    topic = topic_definitions_for(category, "Beginner")[0]["name"]
+    source = {
+        "agent_category": category,
+        "agent_topic": topic,
+        "title": f"Lesson for {topic}",
+        "takeaways": [f"Only this lesson supports {topic}"],
+    }
+    catalog = _validated_source_catalog([source])
+    monkeypatch.setattr(topic_selection_service, "_recent_history_row", lambda *_: None)
+    app = Flask(__name__)
+
+    with app.app_context():
+        selected = topic_selection_service.select_topics_for_attempt(
+            "student", category, "Beginner", 10, topic_pool=[topic], strict_topic_pool=True,
+        )
+        slots = test_generation.build_category_slots(category, "Beginner", selected)
+        _attach_source_context(slots, catalog)
+
+    assert set(selected) == {topic}
+    assert all(slot["category"] == category and slot["topic"] == topic for slot in slots)
+    assert all(slot["source_context"]["title"] == f"Lesson for {topic}" for slot in slots)
+    assert all(slot["source_context"]["takeaways"] == [f"Only this lesson supports {topic}"] for slot in slots)
+
+
+def test_mixed_topic_distribution_keeps_each_category_source_on_its_slots(monkeypatch):
+    categories = ("Quantitative Aptitude", "Logical Reasoning", "Verbal Ability")
+    counts = {categories[0]: 2, categories[1]: 1, categories[2]: 2}
+    catalog = {}
+    eligible = {}
+    raw_sources = []
+    for category, count in counts.items():
+        topics_for_category = [item["name"] for item in topic_definitions_for(category, "Beginner")[:1]]
+        eligible[category] = topics_for_category
+        raw_sources.extend(
+            {
+                "agent_category": category,
+                "agent_topic": topic,
+                "title": f"Lesson for {category}: {topic}",
+                "takeaways": [f"Grounded in {category}: {topic}"],
+            }
+            for topic in topics_for_category
+        )
+    catalog = _validated_source_catalog(raw_sources)
+    monkeypatch.setattr(topic_selection_service, "_recent_history_row", lambda *_: None)
+    app = Flask(__name__)
+
+    with app.app_context():
+        topics = topic_selection_service.select_mixed_topics_for_attempt(
+            "student", counts, eligible_topics_by_category=eligible,
+        )
+        slots = test_generation.build_slots(category_counts=counts, topics_by_category=topics, allow_repeated_topics=True)
+        _attach_source_context(slots, catalog)
+
+    assert {category: sum(slot["category"] == category for slot in slots) for category in counts} == counts
+    assert all(slot["topic"] in eligible[slot["category"]] for slot in slots)
+    assert all(
+        slot["source_context"]["title"] == f"Lesson for {slot['category']}: {slot['topic']}"
+        for slot in slots
+    )
+    assert all(
+        slot["source_context"]["takeaways"] == [f"Grounded in {slot['category']}: {slot['topic']}"]
+        for slot in slots
+    )
+
+
+def test_mixed_source_topics_repeat_evenly_when_mapped_pool_is_smaller_than_count(monkeypatch):
+    category = "Quantitative Aptitude"
+    topics = [item["name"] for item in topic_definitions_for(category, "Beginner")[:2]]
+    counts = {category: 5}
+    eligible = {category: topics}
+    catalog = _validated_source_catalog([
+        {"agent_category": category, "agent_topic": topic, "title": f"Lesson {topic}", "takeaways": [f"Evidence {topic}"]}
+        for topic in topics
+    ])
+    monkeypatch.setattr(topic_selection_service, "_recent_history_row", lambda *_: None)
+
+    with Flask(__name__).app_context():
+        schedule = topic_selection_service.select_mixed_topics_for_attempt(
+            "student", counts, eligible_topics_by_category=eligible,
+        )
+        slots = test_generation.build_slots(
+            category_counts=counts, topics_by_category=schedule, allow_repeated_topics=True,
+        )
+        _attach_source_context(slots, catalog)
+
+    frequencies = {topic: schedule[category].count(topic) for topic in topics}
+    assert len(schedule[category]) == counts[category]
+    assert set(schedule[category]) == set(topics)
+    assert max(frequencies.values()) - min(frequencies.values()) <= 1
+    assert all(slot["source_context"]["title"] == f"Lesson {slot['topic']}" for slot in slots)
+
+
+def test_category_rotation_stays_within_mapped_topics_and_preserves_history(monkeypatch):
+    category = "Quantitative Aptitude"
+    mapped = [item["name"] for item in topic_definitions_for(category, "Beginner")[:3]]
+    unmapped = topic_definitions_for(category, "Beginner")[3]["name"]
+    history = type("History", (), {"topics_used": [mapped[0]]})()
+    monkeypatch.setattr(topic_selection_service, "_recent_history_row", lambda *_: history)
+    app = Flask(__name__)
+
+    with app.app_context():
+        selected = topic_selection_service.select_topics_for_attempt(
+            "student", category, "Beginner", 3, topic_pool=mapped, strict_topic_pool=True,
+        )
+
+    assert len(selected) == 3
+    assert set(selected) == set(mapped)
+    assert unmapped not in selected
+
+
+def test_source_ids_remain_stable_and_partial_retry_omits_unreferenced_sources():
+    first = {**SLOT, "source_context": {"title": "A", "takeaways": ["Source A"]}}
+    second = {**SLOT, "topic": "Percentages", "source_context": {"title": "B", "takeaways": ["Source B"]}}
+    slots, _sources = test_generation._prompt_source_representation([first, second])
+    retried_slots, retried_sources = test_generation._prompt_source_representation([first])
+
+    assert slots[0]["source_id"] == retried_slots[0]["source_id"]
+    assert len(retried_sources) == 1
+    assert retried_sources[0]["context"]["title"] == "A"
+    assert all(source["source_id"] != slots[1]["source_id"] for source in retried_sources)
+
+
+def test_missing_source_rejects_before_the_llm_provider_is_called(monkeypatch):
+    provider_calls = []
+    monkeypatch.setattr(test_generation, "json_completion", lambda *args, **kwargs: provider_calls.append(args))
+
+    with pytest.raises(APIError, match="Learning Hub source content"):
+        _attach_source_context(
+            [{"category": "Computer Fundamentals", "topic": "Computer Basics"}],
+            _validated_source_catalog([]),
+        )
+
+    assert provider_calls == []
+
+
+def test_category_topic_schedule_prefers_about_seventy_percent_studied(monkeypatch):
+    app = Flask(__name__)
+    monkeypatch.setattr(topic_selection_service, "_recent_history_row", lambda *args: None)
+    definitions = test_generation.topic_definitions_for("Quantitative Aptitude", "Beginner")
+    pool = [item["name"] for item in definitions[:10]]
+    studied = pool[:7]
+    with app.app_context():
+        selected = topic_selection_service.select_topics_for_attempt(
+            "student", "Quantitative Aptitude", "Beginner", 10,
+            apply_priority_weighting=False, topic_pool=pool, strict_topic_pool=True,
+            preferred_topics=studied,
+        )
+    assert sum(topic in studied for topic in selected) == 7
 
 
 def test_rejects_a_provider_item_for_the_wrong_slot():
@@ -354,6 +712,9 @@ def test_generation_retries_invalid_explanation_and_accumulates_usage(monkeypatc
     assert usage["input_tokens"]==22
     assert usage["output_tokens"]==12
     assert usage["total_tokens"]==34
+    assert [call["generation_purpose"] for call in usage["generation_calls"]] == ["initial", "validation_retry"]
+    assert [call["input_tokens"] for call in usage["generation_calls"]] == [10, 12]
+    assert all(call["status"] == "success" for call in usage["generation_calls"])
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,9 @@
 ---
 title: Fill in the blanks and cloze tests
 summary: Choose the right word for a blank using meaning, grammar and clues from the rest of the sentence.
+agent_category: Verbal Ability
+agent_topic:
+- Fill in the Blanks
 takeaways:
 - Read the whole sentence and decide what kind of word fits
 - Look for clue words: contrast, cause, result, similarity

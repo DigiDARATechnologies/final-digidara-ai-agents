@@ -1,6 +1,12 @@
 ---
 title: Normalization, keys, ACID and database programming
 summary: Keys and relationships, functional dependencies, normal forms 1NF to BCNF with an example, ACID properties, and database programming — views, stored procedures, triggers and safe queries from code.
+agent_category: Technical Aptitude
+agent_topic:
+- Database Normalization
+- Keys & Relationships
+- ACID Properties
+- Database Programming
 takeaways:
 - 1NF: atomic values; 2NF: no partial dependency; 3NF: no transitive dependency; BCNF: every determinant is a key
 - Normalise to remove redundancy; denormalise carefully for read speed

@@ -1,6 +1,9 @@
 ---
 title: Surds, indices and logarithms
 summary: Use the laws of exponents, simplify and rationalise surds, and apply the basic laws of logarithms.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Surds & Indices
 takeaways:
 - Same base: add the powers when multiplying, subtract when dividing
 - Rationalise a surd by multiplying with its conjugate

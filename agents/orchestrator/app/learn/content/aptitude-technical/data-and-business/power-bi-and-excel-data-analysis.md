@@ -1,6 +1,10 @@
 ---
 title: Power BI, data visualization and Excel data analysis
 summary: Excel formulas (IF, XLOOKUP, SUMIFS, COUNTIFS), PivotTables and cleaning, Power BI's workflow (Power Query, data model, DAX, visuals), and choosing the right chart.
+agent_category: Technical Aptitude
+agent_topic:
+- Power BI & Data Visualization
+- Excel Data Analysis
 takeaways:
 - SUMIFS and COUNTIFS total or count rows that meet several conditions
 - In Power BI: Power Query cleans, the model relates tables, DAX calculates, visuals show

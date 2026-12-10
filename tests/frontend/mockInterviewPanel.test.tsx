@@ -67,6 +67,18 @@ test('introduction accepts typed answers and exposes voice input', async () => {
   expect(onAnswer).toHaveBeenCalledWith('I am Asha, a Python developer.', { timeTakenSec: 0 });
 });
 
+test('introduction does not put the interviewer greeting into the text area when the mic catches it', () => {
+  mockSpeechSupported = true;
+  mockSpeechStart.mockReturnValue(true);
+  render(<MockInterviewPanel state={{ step: 'awaiting_introduction', candidateName: 'Asha Rao' }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  const prompt = screen.getByText(/Hi Asha, thanks for joining/).textContent || '';
+  const [onTranscript] = mockSpeechStart.mock.calls[0] as [(text: string, final?: boolean) => void];
+  act(() => { onTranscript(prompt, true); });
+  expect(screen.getByLabelText('Your introduction')).toHaveValue('');
+  act(() => { onTranscript('I am Asha and I study computer science.', true); });
+  expect(screen.getByLabelText('Your introduction')).toHaveValue('I am Asha and I study computer science.');
+});
+
 test('introduction can be submitted while the microphone is listening', () => {
   mockSpeechSupported = true;
   mockSpeechListening = true;
@@ -136,6 +148,18 @@ test('closing stage accepts a typed question and shows a feedback action', () =>
   expect(onAnswer).toHaveBeenCalledWith('What is a dictionary key?', { timeTakenSec: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'View score and feedback' }));
   expect(onViewFeedback).toHaveBeenCalledTimes(1);
+});
+
+test('closing mic ignores the interviewer response and accepts the candidate question', () => {
+  mockSpeechSupported = true;
+  mockSpeechStart.mockReturnValue(true);
+  const prompt = 'A list stores items in order. Would you like to ask another question?';
+  render(<MockInterviewPanel state={{ step: 'awaiting_interview_close', interviewId: 42, conversationSpeech: prompt }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  const [onTranscript] = mockSpeechStart.mock.calls[0] as [(text: string, final?: boolean) => void];
+  act(() => { onTranscript(prompt, true); });
+  expect(screen.getByLabelText('Your question (optional)')).toHaveValue('');
+  act(() => { onTranscript('Can you explain dictionary keys?', true); });
+  expect(screen.getByLabelText('Your question (optional)')).toHaveValue('Can you explain dictionary keys?');
 });
 
 test('closing panel displays the current agent response instead of the default closing prompt', () => {
