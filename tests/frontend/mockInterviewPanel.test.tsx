@@ -69,6 +69,8 @@ test('conversational interview opens full screen, reads out what the interviewer
   expect(screen.queryByText('1/5')).not.toBeInTheDocument();
   expect(speakNatural).toHaveBeenCalledWith('Good start. How is a list different from a tuple?', expect.anything());
   expect(screen.getByRole('img', { name: /Alex, HR Interviewer/ })).toBeInTheDocument();
+  expect(screen.queryByLabelText(/your reply/i)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Type instead' }));
   fireEvent.change(screen.getByLabelText(/your reply/i), { target: { value: 'Tuples are immutable.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('Tuples are immutable.', expect.objectContaining({ timedOut: false })));

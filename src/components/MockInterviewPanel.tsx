@@ -62,6 +62,8 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
   const speech = useSpeechRecognition();
   // The interviewer's voice is playing: the avatar shows it speaking.
   const [interviewerSpeaking, setInterviewerSpeaking] = useState(false);
+  // Conversational room: the typing box is shown only when asked for.
+  const [showTyping, setShowTyping] = useState(false);
   function speakBrowserText(text: string, handlers: SpeakHandlers = {}): Promise<boolean> {
     return speakNatural(text, {
       ...handlers,
@@ -719,7 +721,6 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
       : recording || speech.listening ? "listening" : "idle";
   const micLabel = recording || speech.listening ? "Pause microphone" : "Start microphone";
   const timerText = secondsLeft === null ? "-" : `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`;
-  const roundLabel = [state.roundType === "hr" ? "HR interview" : state.roleName || state.subject, state.difficulty].filter(Boolean).join(" · ");
   const sendLabel = transcribing ? "Transcribing..." : busy ? "Thinking..." : "Send";
 
   if (conversational) {
@@ -729,30 +730,31 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
     // ancestor would trap the fixed overlay in a thin strip.
     return createPortal(<section className={`mock-interview-room mood-${avatarMood}`} role="dialog" aria-modal="true" aria-label="Conversational interview">
       <div className="mock-interview-room-top">
-        <span className="mock-interview-room-title">{roundLabel}</span>
         <span className={`mock-interview-room-timer${secondsLeft !== null && secondsLeft <= 15 ? " warning" : ""}`} role="timer" aria-label="Time left to reply">{timerText}</span>
         {closing
           ? <button type="button" className="mock-interview-room-end" disabled={busy || transcribing} onClick={() => (onFinish ?? onExit)()}>Finish and get my report</button>
           : <button type="button" className="mock-interview-room-end" disabled={busy || transcribing} onClick={() => { if (window.confirm("Wrap up the interview now? You'll get your mark for the conversation so far.")) onExit(); }}>Wrap up interview</button>}
       </div>
       <div className="mock-interview-room-center">
-        <InterviewerAvatar mood={avatarMood} size={190} />
-        <p className="mock-interview-room-caption" aria-live="polite">{spokenPrompt}</p>
-        <small className="mock-interview-tip">{closing ? "Ask the interviewer anything, or finish to get your report." : "Answer, or ask me to repeat, explain a term, or give a hint. Say \"let's wrap up\" whenever you want to finish."}</small>
-      </div>
-      <div className="mock-interview-room-bottom">
-        <span className={`mock-interview-voice-status${speech.listening || recording ? " listening" : ""}`} aria-live="polite"><i aria-hidden="true" />{voiceStatus}</span>
-        {speech.error && <p className="mock-interview-error" role="alert">{speech.error} You can type your reply below.</p>}
+        <InterviewerAvatar mood={avatarMood} size={240} />
+        {/* Only the interviewer on screen: what is said is heard, and read
+            out to screen readers. */}
+        <p className="visually-hidden" aria-live="polite">{spokenPrompt}</p>
+        <span className="visually-hidden" aria-live="polite">{voiceStatus}</span>
+        {speech.error && <p className="mock-interview-error" role="alert">{speech.error} You can type your reply instead.</p>}
         {awayPrompt && <p className="mock-interview-away" role="alert"><strong>{AWAY_PROMPT}</strong> Start answering - if nothing is heard in {Math.round(AFTER_PROMPT_END_MS / 1000)} seconds, the interview ends.</p>}
         {silenceHint && <p className="mock-interview-silence-hint" aria-live="polite">{silenceHint}</p>}
-        <div className="mock-interview-room-composer">
+      </div>
+      <div className="mock-interview-room-bottom">
+        {showTyping && <div className="mock-interview-room-composer">
           <label className="visually-hidden" htmlFor="mock-interview-answer">Your reply (voice transcription appears here)</label>
-          <textarea id="mock-interview-answer" value={typedAnswer} onChange={(event) => { typedEditedRef.current = true; typedRef.current = event.target.value; setTypedAnswer(event.target.value); }} placeholder={closing ? "Your question for the interviewer..." : "Speak, or type your answer or question..."} disabled={busy || transcribing} rows={2} />
-          <div className="mock-interview-room-buttons">
-            {secondsLeft === null && <button type="button" className="btn btn-outline" onClick={startAnsweringNow}>Start answering now</button>}
-            {(speech.supported || recordingSupported) && <button type="button" className="btn btn-outline" disabled={busy || transcribing || secondsLeft === null} onClick={toggleMicrophone}>{micLabel}</button>}
-            <button type="button" className="btn btn-primary" disabled={busy || transcribing || !canSubmit || secondsLeft === null} onClick={() => { void submitAnswer(activeAnswer); }}>{sendLabel}</button>
-          </div>
+          <textarea id="mock-interview-answer" value={typedAnswer} onChange={(event) => { typedEditedRef.current = true; typedRef.current = event.target.value; setTypedAnswer(event.target.value); }} placeholder={closing ? "Your question for the interviewer..." : "Your answer or question..."} disabled={busy || transcribing} rows={2} autoFocus />
+        </div>}
+        <div className="mock-interview-room-buttons">
+          {secondsLeft === null && <button type="button" className="btn btn-outline" onClick={startAnsweringNow}>Start answering now</button>}
+          {(speech.supported || recordingSupported) && <button type="button" className="btn btn-outline" disabled={busy || transcribing || secondsLeft === null} onClick={toggleMicrophone}>{micLabel}</button>}
+          <button type="button" className="btn btn-outline" onClick={() => setShowTyping((open) => !open)} aria-expanded={showTyping}>{showTyping ? "Hide typing" : "Type instead"}</button>
+          <button type="button" className="btn btn-primary" disabled={busy || transcribing || !canSubmit || secondsLeft === null} onClick={() => { void submitAnswer(activeAnswer); }}>{sendLabel}</button>
         </div>
       </div>
     </section>, document.body);
