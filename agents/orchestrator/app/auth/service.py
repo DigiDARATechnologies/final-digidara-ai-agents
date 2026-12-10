@@ -126,6 +126,9 @@ def _purge_phase2(user_id: str) -> None:
     from app import admin_messages
 
     admin_messages.purge(user_id)
+    from app.hiring import service as hiring_service
+
+    hiring_service.purge(user_id)
     session = get_session()
     try:
         session.query(A2ATask).filter_by(user_id=user_id).delete()

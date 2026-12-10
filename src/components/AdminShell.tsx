@@ -10,6 +10,7 @@ import AgentsPanel from "./admin/AgentsPanel";
 import OrganizationsPanel from "./admin/OrganizationsPanel";
 import BossReportsPanel from "./admin/BossReportsPanel";
 import EnterprisePanel from "./admin/EnterprisePanel";
+import HiringPartnersPanel from "./admin/HiringPartnersPanel";
 import CoursesPanel from "./admin/CoursesPanel";
 import AdminChangePassword from "./admin/AdminChangePassword";
 
@@ -62,6 +63,7 @@ export default function AdminShell({ user, onBack }: AdminShellProps) {
             {activePanelId === "payments" && <PaymentsPanel />}
             {activePanelId === "openai-tokens" && <OpenAITokensPanel />}
             {activePanelId === "boss-reports" && <BossReportsPanel />}
+            {activePanelId === "hiring-partners" && <HiringPartnersPanel />}
             {activePanelId === "enterprise" && <EnterprisePanel />}
             {activePanelId === "courses" && <CoursesPanel />}
             {activePanelId === "agents" && <AgentsPanel />}

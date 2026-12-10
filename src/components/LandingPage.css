@@ -31,13 +31,39 @@
   font-size:14.5px; font-weight:700; color:#15803d; background:#ecfdf5; border:1px solid #bbf7d0; padding:7px 12px; border-radius:999px; }
 .lp-checkup-link:hover, .lp-checkup-link.is-active{ background:#dcfce7; border-color:#86efac; }
 .lp-checkup-dot{ width:8px; height:8px; border-radius:50%; background:#22c55e; box-shadow:0 0 0 3px rgba(34,197,94,.25); }
+.lp-hire-link{ display:inline-flex; align-items:center; gap:7px; align-self:center; white-space:nowrap; text-decoration:none;
+  font-size:14.5px; font-weight:700; color:#17348e; background:#eef2ff; border:1px solid #c7d2fe; padding:7px 13px; border-radius:999px;
+  transition:background .15s, border-color .15s, color .15s; }
+.lp-hire-link:hover, .lp-hire-link.is-active{ background:#17348e; border-color:#17348e; color:#fff; }
+.lp-hire-icon{ flex:none; }
 .lp-nav-actions .lp-btn{ white-space:nowrap; }
-@media (min-width:821px) and (max-width:1280px){
+/* The nav row is wider than the page content: brand, five links, two pills and two
+   buttons need about 1400px at full size. Below that the pills and the main button
+   take short labels, and below 1200px the links fold into the menu button. */
+.lp-nav .lp-wrap{ max-width:1500px; }
+.lp-pill-short{ display:none; }
+@media (min-width:821px) and (max-width:1560px){
   .lp-nav-inner{ gap:12px; }
   .lp-links{ gap:2px; }
   .lp-links button{ font-size:15px; padding:8px 8px; }
-  .lp-checkup-link{ font-size:13.5px; padding:6px 10px; }
+  .lp-checkup-link, .lp-hire-link{ font-size:13.5px; padding:6px 10px; }
   .lp-brand img{ height:38px; }
+  .lp-pill-long{ display:none; }
+  .lp-pill-short{ display:inline; }
+  .lp .lp-nav-actions .lp-label-long{ display:none; }
+  .lp .lp-nav-actions .lp-label-short{ display:inline; }
+}
+@media (min-width:821px) and (max-width:1199px){
+  .lp-nav .lp-burger{ display:inline-flex; align-items:center; justify-content:center; }
+  .lp-nav-actions{ margin-left:auto; }
+  .lp-links{ display:none; position:absolute; top:76px; left:0; right:0; flex-direction:column; margin:0; padding:12px 24px 18px; background:var(--lp-bg); border-bottom:1px solid var(--lp-line); }
+  .lp-links.is-open{ display:flex; }
+  .lp-links button{ text-align:left; font-size:16px; }
+  .lp-links .lp-pill-long{ display:inline; }
+  .lp-links .lp-pill-short{ display:none; }
+  .lp-checkup-link, .lp-hire-link{ align-self:flex-start; margin:6px 0 4px 8px; }
+  .lp .lp-nav-actions .lp-label-long{ display:inline; }
+  .lp .lp-nav-actions .lp-label-short{ display:none; }
 }
 .lp-icon-btn{ width:40px; height:40px; border-radius:10px; border:1px solid var(--lp-line); background:var(--lp-card); color:var(--lp-text); font-size:16px; }
 .lp-burger{ display:none; }
@@ -180,7 +206,7 @@
   .lp-links{ display:none; position:absolute; top:76px; left:0; right:0; flex-direction:column; margin:0; padding:12px 24px 18px; background:var(--lp-bg); border-bottom:1px solid var(--lp-line); }
   .lp-links.is-open{ display:flex; }
   .lp-links button{ text-align:left; }
-  .lp-checkup-link{ align-self:flex-start; margin:6px 0 4px 8px; }
+  .lp-checkup-link, .lp-hire-link{ align-self:flex-start; margin:6px 0 4px 8px; }
 }
 @media (min-width:821px){ .lp-links-login{ display:none; } }
 @media (max-width:560px){ .lp-feature-grid{ grid-template-columns:1fr; } }
