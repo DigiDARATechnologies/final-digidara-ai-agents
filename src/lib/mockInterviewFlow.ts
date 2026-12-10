@@ -488,6 +488,10 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
         return { ...completed, messages: [...(goodbye?.reply ? [{ text: goodbye.reply }] : []), ...completed.messages] };
       }
       if (value !== "exit_interview" && value !== "exit_interview_inactive") return conversationalTurn(state, text, timing);
+      // Leaving a conversation early: it ends there and the whole conversation so far
+      // is scored. With nothing answered yet there is nothing to score, so it just exits.
+      const wrapped = await mockInterviewTurn(state.sessionToken, state.interviewId, { kind: "finish", timeTakenSec: timing?.timeTakenSec }).catch(() => null);
+      if (wrapped && (wrapped.action === "done" || wrapped.done)) return applyTurn(state, wrapped);
     }
     if (value === "exit_interview" || value === "exit_interview_inactive") {
       try {

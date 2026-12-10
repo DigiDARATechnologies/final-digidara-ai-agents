@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import useSpeechRecognition from "../hooks/useSpeechRecognition";
 import { microphoneErrorMessage } from "../lib/voiceCapture";
 import { isEnglishNoticeEcho, isEnglishText, SPEAK_ENGLISH_MESSAGE } from "../lib/englishOnly";
@@ -718,24 +719,26 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
       : recording || speech.listening ? "listening" : "idle";
   const micLabel = recording || speech.listening ? "Pause microphone" : "Start microphone";
   const timerText = secondsLeft === null ? "-" : `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`;
-  const roundLabel = `${state.roundType === "hr" ? "HR interview" : state.roleName || state.subject} · ${state.difficulty}`;
+  const roundLabel = [state.roundType === "hr" ? "HR interview" : state.roleName || state.subject, state.difficulty].filter(Boolean).join(" · ");
   const sendLabel = transcribing ? "Transcribing..." : busy ? "Thinking..." : "Send";
 
   if (conversational) {
     // The interview room: like Boss's voice chat, the interviewer fills the
     // screen and visibly speaks; no question numbers, it is one conversation.
-    return <section className={`mock-interview-room mood-${avatarMood}`} role="dialog" aria-modal="true" aria-label="Conversational interview">
+    // Rendered on the page itself: inside a chat message, a transformed
+    // ancestor would trap the fixed overlay in a thin strip.
+    return createPortal(<section className={`mock-interview-room mood-${avatarMood}`} role="dialog" aria-modal="true" aria-label="Conversational interview">
       <div className="mock-interview-room-top">
         <span className="mock-interview-room-title">{roundLabel}</span>
         <span className={`mock-interview-room-timer${secondsLeft !== null && secondsLeft <= 15 ? " warning" : ""}`} role="timer" aria-label="Time left to reply">{timerText}</span>
         {closing
           ? <button type="button" className="mock-interview-room-end" disabled={busy || transcribing} onClick={() => (onFinish ?? onExit)()}>Finish and get my report</button>
-          : <button type="button" className="mock-interview-room-end" disabled={busy || transcribing} onClick={() => { if (window.confirm("End this interview now? Only what you have answered so far will be scored.")) onExit(); }}>Exit interview</button>}
+          : <button type="button" className="mock-interview-room-end" disabled={busy || transcribing} onClick={() => { if (window.confirm("Wrap up the interview now? You'll get your mark for the conversation so far.")) onExit(); }}>Wrap up interview</button>}
       </div>
       <div className="mock-interview-room-center">
         <InterviewerAvatar mood={avatarMood} size={190} />
         <p className="mock-interview-room-caption" aria-live="polite">{spokenPrompt}</p>
-        <small className="mock-interview-tip">{closing ? "Ask the interviewer anything, or finish to get your report." : "Answer, or ask me to repeat, explain a term, or give a hint."}</small>
+        <small className="mock-interview-tip">{closing ? "Ask the interviewer anything, or finish to get your report." : "Answer, or ask me to repeat, explain a term, or give a hint. Say \"let's wrap up\" whenever you want to finish."}</small>
       </div>
       <div className="mock-interview-room-bottom">
         <span className={`mock-interview-voice-status${speech.listening || recording ? " listening" : ""}`} aria-live="polite"><i aria-hidden="true" />{voiceStatus}</span>
@@ -752,7 +755,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
           </div>
         </div>
       </div>
-    </section>;
+    </section>, document.body);
   }
 
   return <section className="mock-interview-panel" aria-label="Live mock interview">

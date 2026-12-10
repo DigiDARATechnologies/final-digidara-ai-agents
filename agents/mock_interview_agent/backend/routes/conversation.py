@@ -103,7 +103,8 @@ def _turn(interview_id, kind, message, time_taken_sec, question_order):
     if closing:
         return _closing(interview, name, rows, kind, message, usage)
     if kind == "finish":
-        return jsonify({"error": "Answer the remaining questions first."}), 409
+        # "Exit interview" in a conversation: end here and score what was covered.
+        return _wrap_up(interview, current, main_rows, rows, "", time_taken_sec, from_button=True)
 
     if current is None:
         # The next question was never issued (it failed, or the learner left
@@ -142,11 +143,16 @@ def _turn(interview_id, kind, message, time_taken_sec, question_order):
 
     if not message:
         raise ValidationError("message is required.")
+    if convo.wants_wrap_up(message):
+        return _wrap_up(interview, current, main_rows, rows, message, time_taken_sec)
     memories = interview_memory.recall(student_id, convo.memory_query(interview, current["question"], message), limit=5)
     with usage():
         decision = convo.interviewer_turn(interview, name, current["question"], rows, order, message, memories)
     if decision.get("fallback"):
         log(logging.WARNING, "interviewer_turn_fallback", "Interviewer AI unavailable; message saved as an answer")
+
+    if decision["intent"] == "wrap_up":
+        return _wrap_up(interview, current, main_rows, rows, message, time_taken_sec)
 
     if decision["decision"] in {"stay", "follow_up"}:
         candidate_kind = "answer" if decision["intent"] == "answer" else "candidate_question"
@@ -166,6 +172,57 @@ def _turn(interview_id, kind, message, time_taken_sec, question_order):
     # Moving on after a question about the answer: the message is not part of the answer.
     return _advance(interview, current, rows, convo.combined_answer(rows, order), message, decision["reply"],
                     time_taken_sec, timed_out=False, latest_kind="candidate_question")
+
+
+def _wrap_up(interview, current, main_rows, rows, message, time_taken_sec, *, from_button=False):
+    """The candidate asked to end now: the interview ends with the questions
+    covered so far and is scored on the whole conversation. The planned
+    question count becomes the number actually covered, so the report can be
+    made; an asked but unanswered question is kept, marked skipped."""
+    interview_id = interview["id"]
+    if current is None:
+        return jsonify({"error": "The next question is not ready yet."}), 409
+    order = current["question_order"]
+    covered = sum(1 for row in main_rows if not _is_open(row))
+    has_answer = any(
+        row["role"] == "candidate" and row["kind"] == "answer" and row.get("question_order") == order
+        for row in rows
+    )
+    if not covered and not has_answer:
+        if from_button:
+            return jsonify({"error": "Nothing has been answered yet, so there is nothing to score.",
+                            "nothing_answered": True}), 409
+        convo.add_message(interview_id, "candidate", "candidate_question", message, order)
+        convo.add_message(interview_id, "interviewer", "clarification", convo.WRAP_UP_NOTHING, order)
+        return jsonify({"interview_id": interview_id, "question_order": order, "done": False,
+                        "action": "stay", "reply": convo.WRAP_UP_NOTHING})
+
+    db.query("UPDATE interviews SET num_questions = %s WHERE id = %s AND status = 'in_progress'",
+             (covered + (1 if has_answer else 0), interview_id))
+    if has_answer:
+        # Saving this answer reaches the new question count, so no next question is issued.
+        response, status, body = _body(_submit_answer({
+            "interview_id": interview_id, "question_order": order,
+            "answer": convo.combined_answer(rows, order),
+            "time_taken_sec": time_taken_sec, "timed_out": False,
+        }))
+        if status != 200:
+            return response, status
+    else:
+        db.query(
+            """UPDATE interview_details
+               SET processing_status = 'skipped',
+                   verdict_reason = 'The interview was wrapped up before this question was answered.'
+               WHERE id = (SELECT id FROM (SELECT id FROM interview_details
+                           WHERE interview_id = %s AND question_order = %s AND is_followup = FALSE
+                             AND answer IS NULL AND verdict IS NULL ORDER BY id LIMIT 1) AS open_row)""",
+            (interview_id, order),
+        )
+    if message:
+        convo.add_message(interview_id, "candidate", "wrap_up", message, order)
+    convo.add_message(interview_id, "interviewer", "goodbye", convo.WRAP_UP_GOODBYE)
+    return jsonify({"interview_id": interview_id, "action": "done", "done": True, "wrapped_up": True,
+                    "reply": convo.WRAP_UP_GOODBYE})
 
 
 def _replay(rows, order, message):

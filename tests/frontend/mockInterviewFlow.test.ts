@@ -374,6 +374,24 @@ describe('conversational interview', () => {
     expect(finished.messages[0].text).toBe('Thank you!');
   });
 
+  test('exiting early wraps up and scores the conversation so far', async () => {
+    mocked.mockInterviewTurn.mockResolvedValueOnce({ action: 'done', done: true, reply: 'Sure, let us wrap up here.' });
+    mocked.endMockInterview.mockResolvedValueOnce({ overall_score: 6 });
+    const result = await handleMockInterviewText(live({ questionOrder: 2 }), user, 'exit_interview');
+    expect(mocked.mockInterviewTurn).toHaveBeenLastCalledWith('token', 21, { kind: 'finish', timeTakenSec: undefined });
+    expect(mocked.exitMockInterview).not.toHaveBeenCalled();
+    expect(result.state.step).toBe('completed');
+    expect(result.messages[0].text).toBe('Sure, let us wrap up here.');
+  });
+
+  test('exiting before anything is answered just exits', async () => {
+    mocked.mockInterviewTurn.mockRejectedValueOnce(new Error('Nothing has been answered yet'));
+    mocked.exitMockInterview.mockResolvedValueOnce({});
+    const result = await handleMockInterviewText(live(), user, 'exit_interview');
+    expect(mocked.exitMockInterview).toHaveBeenCalled();
+    expect(result.state.step).toBe('completed');
+  });
+
   test('a reload resumes with what the interviewer said last', async () => {
     mocked.ensureMockInterviewSession.mockResolvedValueOnce({ sessionToken: 'token', student_id: 1 });
     mocked.getActiveMockInterview.mockResolvedValueOnce({ active: true, interview_id: 21, question: 'What is a decorator?', question_order: 1, total_questions: 2, interview_style: 'conversational' });

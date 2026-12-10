@@ -87,10 +87,11 @@ test('the interviewer avatar shows it is speaking while its voice plays', async 
   Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speaking: false, cancel: jest.fn() } });
   (window as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance = function SpeechSynthesisUtterance() {};
   const state: MockInterviewFlowState = { ...live, style: 'conversational', phase: 'question', turn: 3, prompt: 'Tell me more.' };
-  const { container } = render(<MockInterviewPanel state={state} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
-  await waitFor(() => expect(container.querySelector('.interviewer-avatar.mood-speaking')).not.toBeNull());
+  render(<MockInterviewPanel state={state} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  await waitFor(() => expect(document.querySelector('.interviewer-avatar.mood-speaking')).not.toBeNull());
   act(() => { finish?.(); });
-  await waitFor(() => expect(container.querySelector('.interviewer-avatar.mood-speaking')).toBeNull());
+  await waitFor(() => expect(document.querySelector('.interviewer-avatar.mood-speaking')).toBeNull());
+  expect(document.querySelector('.interviewer-avatar.mood-idle, .interviewer-avatar.mood-listening')).not.toBeNull();
   delete (window as { speechSynthesis?: unknown }).speechSynthesis;
   delete (window as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
 });

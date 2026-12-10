@@ -18,7 +18,7 @@ class FakeStore:
         }
         self.details = [
             {"question_order": order, "question": f"Main question {order}?", "answer": None,
-             "verdict": None, "timed_out": False}
+             "verdict": None, "timed_out": False, "skipped": False}
             for order in range(1, num_questions + 1)
         ]
         self.messages = []
@@ -39,6 +39,13 @@ class FakeStore:
             return None, len(self.messages)
         if compact.startswith("SELECT question_order, question, answer, verdict, timed_out"):
             return [dict(row) for row in self.details], 0
+        if compact.startswith("UPDATE interviews SET num_questions"):
+            self.interview["num_questions"] = params[0]
+            return None, 1
+        if compact.startswith("UPDATE interview_details SET processing_status = 'skipped'"):
+            row = next(r for r in self.details if r["question_order"] == params[1])
+            row["skipped"] = True
+            return None, 1
         raise AssertionError(f"Unexpected SQL: {compact}")
 
     def submit(self, data):
@@ -49,7 +56,8 @@ class FakeStore:
         else:
             row["answer"] = data["answer"]
         remaining = [r for r in self.details if r["answer"] is None and not r["timed_out"]]
-        if not remaining:
+        covered = len(self.details) - len(remaining)
+        if not remaining or covered >= int(self.interview["num_questions"]):
             return jsonify({"interview_id": 7, "done": True, "total_questions": len(self.details)})
         nxt = remaining[0]
         return jsonify({"interview_id": 7, "done": False, "question": nxt["question"],
@@ -176,9 +184,51 @@ class ConversationalInterviewTests(unittest.TestCase):
         self.assertEqual(done["action"], "done")
         self.assertTrue(done["done"])
 
-    def test_finish_is_refused_before_the_questions_are_done(self):
+    def test_exit_with_nothing_answered_is_refused_so_the_plain_exit_runs(self):
         response = self.turn(kind="finish")
         self.assertEqual(response.status_code, 409)
+        self.assertTrue(response.get_json()["nothing_answered"])
+        self.assertEqual(self.store.interview["num_questions"], 2)
+
+    def test_asking_to_wrap_up_ends_with_the_current_answer_scored(self):
+        self.store.messages.append({"id": 1, "question_order": 1, "role": "candidate", "kind": "answer", "content": "JSON mostly."})
+        self.store.messages.append({"id": 2, "question_order": 1, "role": "interviewer", "kind": "follow_up", "content": "Why JSON over XML?"})
+        body = self.turn(question_order=1, message="Can you wrap up the interview and give me a score?").get_json()
+        self.assertEqual(body["action"], "done")
+        self.assertTrue(body["done"])
+        self.assertEqual(self.store.interview["num_questions"], 1)
+        self.assertEqual(len(self.store.submitted), 1)
+        self.assertIn("JSON mostly.", self.store.submitted[0]["answer"])
+        self.assertNotIn("wrap up", self.store.submitted[0]["answer"])
+        self.assertEqual(self.store.messages[-1]["kind"], "goodbye")
+
+    def test_wrap_up_on_an_unanswered_question_keeps_it_marked_skipped(self):
+        self.store.details[0]["answer"] = "Answered first."
+        self.store.messages.append({"id": 1, "question_order": 2, "role": "interviewer", "kind": "question", "content": "Main question 2?"})
+        body = self.turn(question_order=2, message="Let's end here please.").get_json()
+        self.assertEqual(body["action"], "done")
+        self.assertEqual(self.store.submitted, [])
+        self.assertEqual(self.store.interview["num_questions"], 1)
+        self.assertTrue(self.store.details[1]["skipped"])
+
+    def test_the_ai_recognises_other_ways_of_asking_to_finish(self):
+        self.store.details[0]["answer"] = "Answered first."
+        self.ai_replies.append({"intent": "wrap_up", "decision": "stay", "reply": "Let's finish first."})
+        body = self.turn(question_order=2, message="I think I am done for today.").get_json()
+        self.assertEqual(body["action"], "done")
+        self.assertEqual(body["reply"], convo.WRAP_UP_GOODBYE)
+
+    def test_wrap_up_before_any_answer_asks_for_one_first(self):
+        body = self.turn(question_order=1, message="Can we wrap it up?").get_json()
+        self.assertEqual(body["action"], "stay")
+        self.assertEqual(body["reply"], convo.WRAP_UP_NOTHING)
+        self.assertEqual(self.store.interview["num_questions"], 2)
+
+    def test_exit_button_wraps_up_after_an_answer(self):
+        self.store.details[0]["answer"] = "Answered first."
+        body = self.turn(kind="finish", question_order=2).get_json()
+        self.assertEqual(body["action"], "done")
+        self.assertTrue(self.store.details[1]["skipped"])
 
     def test_standard_interviews_are_refused(self):
         self.store.interview["interview_style"] = "standard"
