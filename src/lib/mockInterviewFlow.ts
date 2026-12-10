@@ -195,7 +195,8 @@ export function exitScoreText(exited: MockInterviewExit, totalQuestions?: number
 /** The interviewer's greeting, then the first question. */
 async function openConversation(state: MockInterviewFlowState): Promise<MockInterviewFlowResult> {
   const base: MockInterviewFlowState = { ...state, style: "conversational", phase: "question", turn: 1 };
-  const question = { text: questionMessage(state.question ?? "", state.questionOrder ?? 1, state.totalQuestions, state.realQuestionIndex).text };
+  // A conversation has no question numbers: the question is simply asked.
+  const question = { text: state.question ?? "" };
   try {
     const opening = await mockInterviewTurn(state.sessionToken!, state.interviewId!, { kind: "intro" });
     return {
@@ -258,7 +259,7 @@ async function applyTurn(state: MockInterviewFlowState, result: MockInterviewTur
     };
     return {
       state: next,
-      messages: [...(result.reply ? [{ text: result.reply }] : []), { text: questionMessage(result.question, order, next.totalQuestions, realIndex).text }],
+      messages: [...(result.reply ? [{ text: result.reply }] : []), { text: result.question }],
     };
   }
   // "stay" (answered the candidate's question) or "follow_up": same main question.

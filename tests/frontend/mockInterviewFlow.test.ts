@@ -336,7 +336,7 @@ describe('conversational interview', () => {
     expect(mocked.startMockInterview).toHaveBeenLastCalledWith('token', expect.objectContaining({ interview_style: 'conversational', num_questions: 5 }));
     expect(mocked.mockInterviewTurn).toHaveBeenLastCalledWith('token', 21, { kind: 'intro' });
     expect(started.state).toMatchObject({ step: 'in_interview', style: 'conversational', phase: 'question', prompt: 'Hi Asha, I am Alex. Tell me about yourself.' });
-    expect(started.messages.map((m) => m.text)).toEqual(['Hi Asha, I am Alex.', 'Question 1 of 5:\n\nTell me about yourself.']);
+    expect(started.messages.map((m) => m.text)).toEqual(['Hi Asha, I am Alex.', 'Tell me about yourself.']);
   });
 
   test('a follow-up keeps the same question and listens again', async () => {
@@ -352,7 +352,7 @@ describe('conversational interview', () => {
     mocked.mockInterviewTurn.mockResolvedValueOnce({ action: 'next', reply: 'Thanks.', question: 'What is a generator?', question_order: 2, total_questions: 2 });
     const result = await handleMockInterviewText(live(), user, 'With functools.wraps.');
     expect(result.state).toMatchObject({ questionOrder: 2, realQuestionIndex: 2, question: 'What is a generator?', prompt: 'Thanks. What is a generator?' });
-    expect(result.messages.map((m) => m.text)).toEqual(['Thanks.', 'Question 2 of 2:\n\nWhat is a generator?']);
+    expect(result.messages.map((m) => m.text)).toEqual(['Thanks.', 'What is a generator?']);
   });
 
   test('silence sends a timeout turn', async () => {

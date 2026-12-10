@@ -657,9 +657,14 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
         {onRetryReport && <button type="button" className="btn btn-primary" onClick={onRetryReport} disabled={busy}>Retry full report</button>}
       </div>}
       {summary.proctoring_note && <p className="mock-interview-proctoring-note">{summary.proctoring_note}</p>}
+      {conversational && <div className="mock-interview-overall-mark">
+        <span>Your interview mark</span>
+        <strong>{score(summary.overall_score)}</strong>
+        <small>Based on the whole conversation: every answer, follow-up and question you asked.</small>
+      </div>}
       <div className="mock-interview-scores">{metrics.map(([label, value]) => <div key={label} className="mock-interview-score"><span>{label}</span><strong>{score(value)}</strong></div>)}</div>
       {summary.provisional && <p className="mock-interview-scorecard-total">Provisional score from saved per-question verdicts.</p>}
-      {summary.max_marks != null && <p className="mock-interview-scorecard-total">Correct-answer score: {summary.total_marks ?? 0} / {summary.max_marks} ({summary.max_marks} questions)</p>}
+      {!conversational && summary.max_marks != null && <p className="mock-interview-scorecard-total">Correct-answer score: {summary.total_marks ?? 0} / {summary.max_marks} ({summary.max_marks} questions)</p>}
       {summary.feedback && <p className="mock-interview-report-feedback">{compactFeedback(summary.feedback)}</p>}
       {(summary.strengths || summary.weaknesses) && <div className="mock-interview-feedback-grid">
         <div className="mock-interview-strengths"><strong>Strengths</strong>{feedbackPoints(summary.strengths).map((point, index) => <p key={index}>{point}</p>)}</div>
@@ -674,6 +679,35 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
   }
 
   if (!isLive) return null;
+
+  function toggleMicrophone() {
+    if (recording || speech.listening) {
+      micPausedRef.current = true;
+      speech.stop();
+      if (mediaRecorderRef.current?.state === "recording") {
+        mediaRecorderRef.current.pause();
+        setRecording(false);
+      }
+      setVoiceStatus("Microphone paused - restart it or type below.");
+    }
+    else {
+      // Resuming: the silence rules start again from now.
+      micPausedRef.current = false;
+      if (lastVoiceAtRef.current !== null) lastVoiceAtRef.current = Date.now();
+      else answeringSinceRef.current = Date.now();
+      setVoiceStatus("Starting microphone...");
+      void beginAudioCapture().then((recordingStarted) => {
+        setVoiceStatus(microphoneStatus(recordingStarted, startLiveTranscript(recordingStarted)));
+      });
+    }
+  }
+
+  function startAnsweringNow() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setInterviewerSpeaking(false);
+    beginAnswerRef.current();
+  }
+
   const activeAnswer = typedAnswer.trim() || spokenAnswer.trim();
   const canSubmit = Boolean(activeAnswer) || recording || hasCapturedAudio || Boolean(mediaRecorderRef.current);
   const currentQuestion = state.realQuestionIndex ?? state.questionOrder ?? 1;
@@ -682,55 +716,63 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
   const avatarMood: InterviewerMood = interviewerSpeaking ? "speaking"
     : busy || transcribing ? "thinking"
       : recording || speech.listening ? "listening" : "idle";
+  const micLabel = recording || speech.listening ? "Pause microphone" : "Start microphone";
+  const timerText = secondsLeft === null ? "-" : `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`;
+  const roundLabel = `${state.roundType === "hr" ? "HR interview" : state.roleName || state.subject} · ${state.difficulty}`;
+  const sendLabel = transcribing ? "Transcribing..." : busy ? "Thinking..." : "Send";
+
+  if (conversational) {
+    // The interview room: like Boss's voice chat, the interviewer fills the
+    // screen and visibly speaks; no question numbers, it is one conversation.
+    return <section className={`mock-interview-room mood-${avatarMood}`} role="dialog" aria-modal="true" aria-label="Conversational interview">
+      <div className="mock-interview-room-top">
+        <span className="mock-interview-room-title">{roundLabel}</span>
+        <span className={`mock-interview-room-timer${secondsLeft !== null && secondsLeft <= 15 ? " warning" : ""}`} role="timer" aria-label="Time left to reply">{timerText}</span>
+        {closing
+          ? <button type="button" className="mock-interview-room-end" disabled={busy || transcribing} onClick={() => (onFinish ?? onExit)()}>Finish and get my report</button>
+          : <button type="button" className="mock-interview-room-end" disabled={busy || transcribing} onClick={() => { if (window.confirm("End this interview now? Only what you have answered so far will be scored.")) onExit(); }}>Exit interview</button>}
+      </div>
+      <div className="mock-interview-room-center">
+        <InterviewerAvatar mood={avatarMood} size={190} />
+        <p className="mock-interview-room-caption" aria-live="polite">{spokenPrompt}</p>
+        <small className="mock-interview-tip">{closing ? "Ask the interviewer anything, or finish to get your report." : "Answer, or ask me to repeat, explain a term, or give a hint."}</small>
+      </div>
+      <div className="mock-interview-room-bottom">
+        <span className={`mock-interview-voice-status${speech.listening || recording ? " listening" : ""}`} aria-live="polite"><i aria-hidden="true" />{voiceStatus}</span>
+        {speech.error && <p className="mock-interview-error" role="alert">{speech.error} You can type your reply below.</p>}
+        {awayPrompt && <p className="mock-interview-away" role="alert"><strong>{AWAY_PROMPT}</strong> Start answering - if nothing is heard in {Math.round(AFTER_PROMPT_END_MS / 1000)} seconds, the interview ends.</p>}
+        {silenceHint && <p className="mock-interview-silence-hint" aria-live="polite">{silenceHint}</p>}
+        <div className="mock-interview-room-composer">
+          <label className="visually-hidden" htmlFor="mock-interview-answer">Your reply (voice transcription appears here)</label>
+          <textarea id="mock-interview-answer" value={typedAnswer} onChange={(event) => { typedEditedRef.current = true; typedRef.current = event.target.value; setTypedAnswer(event.target.value); }} placeholder={closing ? "Your question for the interviewer..." : "Speak, or type your answer or question..."} disabled={busy || transcribing} rows={2} />
+          <div className="mock-interview-room-buttons">
+            {secondsLeft === null && <button type="button" className="btn btn-outline" onClick={startAnsweringNow}>Start answering now</button>}
+            {(speech.supported || recordingSupported) && <button type="button" className="btn btn-outline" disabled={busy || transcribing || secondsLeft === null} onClick={toggleMicrophone}>{micLabel}</button>}
+            <button type="button" className="btn btn-primary" disabled={busy || transcribing || !canSubmit || secondsLeft === null} onClick={() => { void submitAnswer(activeAnswer); }}>{sendLabel}</button>
+          </div>
+        </div>
+      </div>
+    </section>;
+  }
+
   return <section className="mock-interview-panel" aria-label="Live mock interview">
-    <div className="mock-interview-header"><div><small>LIVE INTERVIEW</small><p className="mock-interview-round">{state.roundType === "hr" ? "HR interview" : state.roleName || state.subject} Â· {state.difficulty}</p></div>
+    <div className="mock-interview-header"><div><small>LIVE INTERVIEW</small><p className="mock-interview-round">{state.roundType === "hr" ? "HR interview" : state.roleName || state.subject} · {state.difficulty}</p></div>
       <div className="mock-interview-progress" aria-label={`Question ${currentQuestion} of ${totalQuestions}`}><span>{currentQuestion}/{totalQuestions}</span><div className="mock-interview-progress-track"><i style={{ width: `${progressPercent}%` }} /></div></div>
       <div className={`mock-interview-timer${secondsLeft !== null && secondsLeft <= 15 ? " warning" : ""}`} role="timer"><span>Time left</span><strong>{secondsLeft === null ? "-" : `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`}</strong></div>
     </div>
-    {conversational
-      ? <div className="mock-interview-stage">
-        <InterviewerAvatar mood={avatarMood} />
-        <div className="mock-interview-question mock-interview-conversation">
-        <span className="mock-interview-speaker">Interviewer</span>
-        <span>{spokenPrompt}</span>
-        {!closing && state.prompt && state.prompt !== state.question && <small className="mock-interview-main-question">Question {currentQuestion}: {state.question}</small>}
-        <small className="mock-interview-tip">{closing ? "Ask the interviewer anything, or finish to get your report." : "Answer, or ask me to repeat, explain a term, or give a hint."}</small>
-      </div></div>
-      : <div className="mock-interview-question"><span className="mock-interview-question-number" aria-hidden="true">{currentQuestion}.</span><span>{state.question}</span></div>}
+    <div className="mock-interview-question"><span className="mock-interview-question-number" aria-hidden="true">{currentQuestion}.</span><span>{state.question}</span></div>
     <div className={`mock-interview-voice${speech.listening || recording ? " listening" : ""}`}>
-      <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" />{voiceStatus}{speech.listening ? " Â· Microphone on" : ""}</span>
+      <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" />{voiceStatus}{speech.listening ? " · Microphone on" : ""}</span>
       <div>
-        {secondsLeft === null && <button type="button" className="btn btn-outline" onClick={() => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); setInterviewerSpeaking(false); beginAnswerRef.current(); }}>Start answering now</button>}
-        {(speech.supported || recordingSupported) && <button type="button" className="btn btn-outline" disabled={busy || transcribing || secondsLeft === null} onClick={() => {
-          if (recording || speech.listening) {
-            micPausedRef.current = true;
-            speech.stop();
-            if (mediaRecorderRef.current?.state === "recording") {
-              mediaRecorderRef.current.pause();
-              setRecording(false);
-            }
-            setVoiceStatus("Microphone paused - restart it or type below.");
-          }
-          else {
-            // Resuming: the silence rules start again from now.
-            micPausedRef.current = false;
-            if (lastVoiceAtRef.current !== null) lastVoiceAtRef.current = Date.now();
-            else answeringSinceRef.current = Date.now();
-            setVoiceStatus("Starting microphone...");
-            void beginAudioCapture().then((recordingStarted) => {
-              setVoiceStatus(microphoneStatus(recordingStarted, startLiveTranscript(recordingStarted)));
-            });
-          }
-        }}>{recording || speech.listening ? "Pause microphone" : "Start microphone"}</button>}
+        {secondsLeft === null && <button type="button" className="btn btn-outline" onClick={startAnsweringNow}>Start answering now</button>}
+        {(speech.supported || recordingSupported) && <button type="button" className="btn btn-outline" disabled={busy || transcribing || secondsLeft === null} onClick={toggleMicrophone}>{micLabel}</button>}
       </div>
     </div>
     {speech.error && <p className="mock-interview-error" role="alert">{speech.error} You can type your answer below.</p>}
     {awayPrompt && <p className="mock-interview-away" role="alert"><strong>{AWAY_PROMPT}</strong> Start answering the question - if nothing is heard in {Math.round(AFTER_PROMPT_END_MS / 1000)} seconds, the interview ends.</p>}
     {silenceHint && <p className="mock-interview-silence-hint" aria-live="polite">{silenceHint}</p>}
-    <label className="mock-interview-answer-label" htmlFor="mock-interview-answer">{conversational ? "Your reply (voice transcription appears here)" : "Your answer (voice transcription appears here)"}</label>
-    <textarea id="mock-interview-answer" value={typedAnswer} onChange={(event) => { typedEditedRef.current = true; typedRef.current = event.target.value; setTypedAnswer(event.target.value); }} placeholder={closing ? "Your question for the interviewer..." : conversational ? "Your answer or question..." : "Your answer..."} disabled={busy || transcribing} rows={4} />
-    <div className="mock-interview-actions"><button type="button" className="btn btn-primary" disabled={busy || transcribing || !canSubmit || secondsLeft === null} onClick={() => { void submitAnswer(activeAnswer); }}>{transcribing ? "Transcribing with OpenAI..." : busy ? (conversational ? "Thinking..." : "Saving...") : conversational ? "Send" : "Submit answer"}</button>{closing
-      ? <button type="button" className="btn btn-outline" disabled={busy || transcribing} onClick={() => (onFinish ?? onExit)()}>Finish and get my report</button>
-      : <button type="button" className="btn btn-outline" disabled={busy || transcribing} onClick={() => { if (window.confirm("Exit this interview? Unanswered questions will not be scored.")) onExit(); }}>Exit interview</button>}</div>
+    <label className="mock-interview-answer-label" htmlFor="mock-interview-answer">Your answer (voice transcription appears here)</label>
+    <textarea id="mock-interview-answer" value={typedAnswer} onChange={(event) => { typedEditedRef.current = true; typedRef.current = event.target.value; setTypedAnswer(event.target.value); }} placeholder="Your answer..." disabled={busy || transcribing} rows={4} />
+    <div className="mock-interview-actions"><button type="button" className="btn btn-primary" disabled={busy || transcribing || !canSubmit || secondsLeft === null} onClick={() => { void submitAnswer(activeAnswer); }}>{transcribing ? "Transcribing with OpenAI..." : busy ? "Saving..." : "Submit answer"}</button><button type="button" className="btn btn-outline" disabled={busy || transcribing} onClick={() => { if (window.confirm("Exit this interview? Unanswered questions will not be scored.")) onExit(); }}>Exit interview</button></div>
   </section>;
 }

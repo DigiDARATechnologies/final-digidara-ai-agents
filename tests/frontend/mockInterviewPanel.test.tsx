@@ -55,7 +55,7 @@ test('live interview shows the question, a 60-second timer, and typed-answer fal
   jest.useRealTimers();
 });
 
-test('conversational interview reads out what the interviewer said and keeps the main question visible', async () => {
+test('conversational interview opens full screen, reads out what the interviewer said, and shows no question number', async () => {
   const { speakNatural } = jest.requireMock('../../src/lib/voiceEngine') as { speakNatural: jest.Mock };
   speakNatural.mockClear();
   Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speaking: false, cancel: jest.fn() } });
@@ -63,9 +63,10 @@ test('conversational interview reads out what the interviewer said and keeps the
   const onAnswer = jest.fn();
   const state: MockInterviewFlowState = { ...live, style: 'conversational', phase: 'question', turn: 2, prompt: 'Good start. How is a list different from a tuple?' };
   render(<MockInterviewPanel state={state} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
-  expect(screen.getByText('Interviewer')).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Conversational interview' })).toBeInTheDocument();
   expect(screen.getByText('Good start. How is a list different from a tuple?')).toBeInTheDocument();
-  expect(screen.getByText('Question 1: Explain a Python list.')).toBeInTheDocument();
+  expect(screen.queryByText(/Question 1/)).not.toBeInTheDocument();
+  expect(screen.queryByText('1/5')).not.toBeInTheDocument();
   expect(speakNatural).toHaveBeenCalledWith('Good start. How is a list different from a tuple?', expect.anything());
   expect(screen.getByRole('img', { name: /Alex, HR Interviewer/ })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/your reply/i), { target: { value: 'Tuples are immutable.' } });
@@ -511,4 +512,15 @@ describe('silence handling and live text on a phone', () => {
     await waitFor(() => expect(screen.getByText(/Live text isn't available right now \(Agent did not respond\)/)).toBeInTheDocument());
     expect(screen.getByText(/still turned into text when you submit/)).toBeInTheDocument();
   });
+});
+
+test('conversational report gives one mark for the whole conversation, not per-question marks', () => {
+  const completed: MockInterviewFlowState = {
+    ...live, style: 'conversational', step: 'completed', question: undefined,
+    summary: { interview_id: 42, overall_score: 7, technical_accuracy: 7, communication_clarity: 8, confidence: 7, total_marks: 3, max_marks: 5 },
+  };
+  render(<MockInterviewPanel state={completed} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  expect(screen.getByText('Your interview mark')).toBeInTheDocument();
+  expect(screen.getByText(/Based on the whole conversation/)).toBeInTheDocument();
+  expect(screen.queryByText(/Correct-answer score/)).not.toBeInTheDocument();
 });

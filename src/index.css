@@ -2993,3 +2993,35 @@ html body .pv-avatar{ box-shadow:0 0 0 5px rgba(255,255,255,.9), 0 22px 44px -16
 @keyframes interviewer-dot{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
 @media(max-width:700px){.mock-interview-stage{flex-direction:column;text-align:center}.interviewer-avatar{--avatar-size:104px}}
 @media(prefers-reduced-motion:reduce){.interviewer-avatar *{animation:none!important}.interviewer-avatar.mood-speaking .interviewer-avatar-mouth{transform:scaleY(.6)}}
+/* Conversational interview room: full screen, like Boss's voice chat */
+.mock-interview-room{position:fixed;inset:0;z-index:900;display:flex;flex-direction:column;align-items:center;padding:18px 16px 20px;background:rgba(248,252,253,.95);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);animation:voiceConvIn .25s ease-out;overflow-y:auto}
+.mock-interview-room-top{width:100%;max-width:1100px;display:flex;align-items:center;gap:12px}
+.mock-interview-room-title{flex:1;font-size:13px;font-weight:600;color:var(--canvas-text-dim);text-transform:capitalize}
+.mock-interview-room-timer{font-variant-numeric:tabular-nums;font-size:13px;font-weight:700;padding:7px 12px;border-radius:999px;background:#fff;border:1px solid #dee9ea;color:#383847}
+.mock-interview-room-timer.warning{color:var(--err);border-color:var(--err)}
+.mock-interview-room-end{border:1px solid #dee9ea;background:#fff;color:#383847;padding:9px 15px;border-radius:999px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(20,20,40,.08)}
+.mock-interview-room-end:disabled{opacity:.6;cursor:default}
+.mock-interview-room-center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;max-width:720px;width:100%;text-align:center;padding:16px 0}
+.mock-interview-room .interviewer-avatar figcaption strong{font-size:17px}
+.mock-interview-room .interviewer-avatar figcaption small{font-size:12px}
+.mock-interview-room .interviewer-avatar-art{box-shadow:0 18px 50px rgba(14,116,144,.22),0 0 0 8px rgba(98,190,221,.12)}
+.mock-interview-room .interviewer-avatar-ring{inset:-18px;border:0;background:radial-gradient(circle,rgba(98,190,221,.32) 0,rgba(112,93,240,.12) 60%,transparent 72%)}
+.mock-interview-room .interviewer-avatar.mood-speaking .interviewer-avatar-ring{animation:voiceConvRing 1.8s ease-out infinite}
+.mock-interview-room .interviewer-avatar.mood-speaking .interviewer-avatar-ring.second{animation-delay:.9s}
+.mock-interview-room .interviewer-avatar.mood-speaking .interviewer-avatar-art{animation:voiceConvTalk 1.1s ease-in-out infinite}
+.mock-interview-room .interviewer-avatar.mood-thinking .interviewer-avatar-art{animation:voiceConvThink 1.6s ease-in-out infinite}
+.mock-interview-room-caption{margin:0;font-size:19px;line-height:1.55;font-weight:500;color:#20292b;max-height:30vh;overflow-y:auto}
+.mock-interview-room-bottom{width:100%;max-width:760px;display:flex;flex-direction:column;gap:8px}
+.mock-interview-room-bottom .mock-interview-voice-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--canvas-text-dim)}
+.mock-interview-room-bottom .mock-interview-voice-status i{width:8px;height:8px;border-radius:50%;background:var(--track)}
+.mock-interview-room-bottom .mock-interview-voice-status.listening i{background:var(--ok);animation:interviewer-dot 1s infinite}
+.mock-interview-room-composer{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:20px;background:#fff;border:1px solid #dee9ea;box-shadow:0 8px 28px rgba(20,20,40,.08)}
+.mock-interview-room-composer textarea{width:100%;border:0;outline:0;resize:none;background:transparent;font:inherit;font-size:15px;color:inherit}
+.mock-interview-room-buttons{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.mock-interview-overall-mark{display:flex;flex-direction:column;align-items:center;gap:2px;margin:6px 0 12px;padding:16px;border-radius:16px;background:var(--canvas-bg-soft);border:1px solid var(--canvas-border);text-align:center}
+.mock-interview-overall-mark span{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--canvas-text-dim)}
+.mock-interview-overall-mark strong{font-size:34px;line-height:1.1;color:var(--cy)}
+.mock-interview-overall-mark small{font-size:12px;color:var(--canvas-text-dim)}
+:root[data-theme="dark"] .mock-interview-room{background:rgba(8,10,12,.95)}:root[data-theme="dark"] .mock-interview-room-end,:root[data-theme="dark"] .mock-interview-room-timer,:root[data-theme="dark"] .mock-interview-room-composer{background:#1e1e22;border-color:#34343c;color:#fff}:root[data-theme="dark"] .mock-interview-room-caption{color:#e3e8ea}
+@media(max-width:600px){.mock-interview-room-title{display:none}.mock-interview-room-caption{font-size:16px}.mock-interview-room .interviewer-avatar{--avatar-size:140px!important}}
+@media(prefers-reduced-motion:reduce){.mock-interview-room *{animation:none!important}}

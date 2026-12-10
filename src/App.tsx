@@ -2280,7 +2280,9 @@ export default function App() {
       typingLabel = "Generating your complete aptitude test…";
     }
   } else if (isMockInterviewChat && mockInterviewState) {
-    connectorStatus = mockInterviewState.step === "in_interview"
+    connectorStatus = mockInterviewState.step === "in_interview" && mockInterviewState.style === "conversational"
+      ? "Interview in progress"
+      : mockInterviewState.step === "in_interview"
       ? `Question ${mockInterviewState.realQuestionIndex ?? mockInterviewState.questionOrder ?? 1} of ${mockInterviewState.totalQuestions ?? 10}`
       : mockInterviewState.step === "report_pending" ? "Report pending"
       : mockInterviewState.step === "completed" ? "Interview complete" : "Ready to interview";
