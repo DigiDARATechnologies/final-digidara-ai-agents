@@ -118,13 +118,14 @@ def generate_ideal_answer(question, difficulty, round_type="technical"):
     )
 
 
-def evaluate_interview(round_type, subject, difficulty, qa_pairs):
+def evaluate_interview(round_type, subject, difficulty, qa_pairs, conversation=None):
     return _evaluate_interview(
         round_type,
         subject,
         difficulty,
         qa_pairs,
         chat_fn=_evaluation_chat,
+        conversation=conversation,
     )
 
 

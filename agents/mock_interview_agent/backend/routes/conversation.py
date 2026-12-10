@@ -159,8 +159,13 @@ def _turn(interview_id, kind, message, time_taken_sec, question_order):
             "action": decision["decision"], "reply": decision["reply"],
         })
 
-    combined = convo.combined_answer(rows, order, latest_answer=message)
-    return _advance(interview, current, rows, combined, message, decision["reply"], time_taken_sec, timed_out=False)
+    if decision["intent"] == "answer":
+        combined = convo.combined_answer(rows, order, latest_answer=message)
+        return _advance(interview, current, rows, combined, message, decision["reply"], time_taken_sec,
+                        timed_out=False)
+    # Moving on after a question about the answer: the message is not part of the answer.
+    return _advance(interview, current, rows, convo.combined_answer(rows, order), message, decision["reply"],
+                    time_taken_sec, timed_out=False, latest_kind="candidate_question")
 
 
 def _replay(rows, order, message):
@@ -181,7 +186,8 @@ def _replay(rows, order, message):
     return None
 
 
-def _advance(interview, current, rows, answer, latest_message, reaction, time_taken_sec, *, timed_out):
+def _advance(interview, current, rows, answer, latest_message, reaction, time_taken_sec, *, timed_out,
+             latest_kind="answer"):
     """Save the main question's whole answer and move to the next question,
     or to the closing questions after the last one."""
     interview_id = interview["id"]
@@ -196,7 +202,7 @@ def _advance(interview, current, rows, answer, latest_message, reaction, time_ta
     if status != 200:
         return response, status
     if latest_message:
-        convo.add_message(interview_id, "candidate", "answer", latest_message, order)
+        convo.add_message(interview_id, "candidate", latest_kind, latest_message, order)
     convo.add_message(interview_id, "interviewer", "reaction", reaction, order)
     if answer:
         interview_memory.remember(interview["student_id"], [

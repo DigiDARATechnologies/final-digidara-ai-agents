@@ -34,6 +34,10 @@ MAX_FOLLOW_UPS = max(0, int(os.environ.get("MOCK_INTERVIEW_MAX_FOLLOW_UPS", "2")
 # After this many clarifications on one question the interviewer asks for
 # the candidate's best answer instead of giving more hints.
 MAX_CLARIFICATIONS = 3
+# Once the candidate has answered, this many non-answer messages in a row
+# (asking if it was right, asking for the answer) move the interview on, so
+# the interviewer can never circle on one question.
+MAX_STAYS_AFTER_ANSWER = 2
 # Questions the candidate may ask at the end before the interview wraps up.
 MAX_CLOSING_TURNS = 5
 TURN_TIMEOUT_SECONDS = float(os.environ.get("MOCK_INTERVIEW_TURN_TIMEOUT_SECONDS", "15"))
@@ -59,6 +63,18 @@ def interview_messages(interview_id):
         (interview_id,), fetch=True,
     )
     return rows or []
+
+
+def conversation_for_scoring(interview_id, max_characters=24000):
+    """The interview's messages as speaker/text turns, newest kept if too long."""
+    turns = [
+        {"speaker": "Interviewer" if row["role"] == "interviewer" else "Candidate", "text": row.get("content") or ""}
+        for row in interview_messages(interview_id)
+        if (row.get("content") or "").strip()
+    ]
+    while turns and sum(len(turn["text"]) for turn in turns) > max_characters:
+        turns.pop(0)
+    return turns
 
 
 def public_messages(rows):
@@ -174,6 +190,12 @@ def interviewer_turn(interview, candidate_name, main_question, rows, question_or
     follow_ups_used = sum(1 for row in this_question if row["role"] == "interviewer" and row["kind"] == "follow_up")
     clarifications = sum(1 for row in this_question if row["role"] == "candidate" and row["kind"] == "candidate_question")
     has_answer = any(row["role"] == "candidate" and row["kind"] == "answer" for row in this_question)
+    stays_since_answer = 0
+    for row in reversed(this_question):
+        if row["role"] == "candidate" and row["kind"] == "answer":
+            break
+        if row["role"] == "candidate":
+            stays_since_answer += 1
     follow_ups_left = max(0, MAX_FOLLOW_UPS - follow_ups_used)
     name = (candidate_name or "the candidate").split()[0]
 
@@ -189,13 +211,17 @@ Classify the candidate's latest message and respond:
   looking for, a hint, how long to answer). Answer it helpfully and briefly. A hint points in a
   direction but NEVER gives the answer away. To repeat, restate the question. If the clarification
   limit is reached, kindly ask for their best answer instead. decision "stay".
+  EXCEPTION: if they have already answered and now ask whether they were right, ask you to explain
+  or give the correct answer, or say they have nothing more to add, tell them warmly that detailed
+  feedback and model answers come in their report at the end, and move on: decision "next".
 - intent "answer": an attempt to answer the current question or your follow-up, including "I don't
   know". React in one natural sentence the way a real interviewer would (acknowledge a point they
   made). NEVER say whether the answer is right or wrong, never give the correct answer, never score:
   feedback comes in the final report. Then:
   * decision "follow_up" if follow-ups are left AND the answer is vague, incomplete, too short, or
     mentions something worth probing. Ask exactly ONE short follow-up question that builds on what
-    they said. Do not ask a follow-up after "I don't know"; move on kindly instead.
+    they said, from a NEW angle: never repeat or rephrase a follow-up you already asked. Do not ask
+    a follow-up after "I don't know"; move on kindly instead.
   * otherwise decision "next" with a brief transition. Do NOT ask the next main question; it is
     added after your reply.
 - intent "other": small talk, nerves, or off-topic. Respond kindly in one sentence and steer back to
@@ -223,11 +249,15 @@ Reply as JSON: {{"intent": "question"|"answer"|"other", "decision": "stay"|"foll
             decision = "follow_up"
         if decision == "follow_up" and follow_ups_left <= 0:
             decision = "next"
+    elif has_answer and (decision == "next" or stays_since_answer + 1 >= MAX_STAYS_AFTER_ANSWER):
+        # Already answered: asking if it was right never keeps the interview here.
+        decision = "next"
     else:
         decision = "stay"
-    if not reply:
+    if not reply or (decision == "next" and intent != "answer" and result.get("decision") != "next"):
         reply = {"stay": "Take your time. Let me know your answer whenever you're ready.",
-                 "next": "Thank you.", "follow_up": "Could you tell me a bit more about that?"}[decision]
+                 "next": "Good question. You'll get detailed feedback and model answers in your report at the end. Let's move on.",
+                 "follow_up": "Could you tell me a bit more about that?"}[decision]
     return {"intent": intent, "decision": decision, "reply": reply}
 
 

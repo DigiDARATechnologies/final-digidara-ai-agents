@@ -2962,3 +2962,34 @@ html body .pv-avatar{ box-shadow:0 0 0 5px rgba(255,255,255,.9), 0 22px 44px -16
 .admin-add-job-actions{display:flex;gap:8px;margin-top:14px;}
 @media (max-width:900px){.admin-add-job-grid{grid-template-columns:1fr 1fr;}}
 @media (max-width:560px){.admin-add-job-grid{grid-template-columns:1fr;}.admin-add-job-wide{grid-column:auto;}}
+/* Conversational mock interview: the interviewer avatar (components/InterviewerAvatar.tsx) */
+.mock-interview-stage{display:flex;align-items:center;gap:18px;margin:12px 0 10px;padding:16px;border-radius:16px;background:var(--canvas-bg-soft);border:1px solid var(--canvas-border)}
+.mock-interview-stage .mock-interview-conversation{flex:1;margin:0;padding:0;border:0;background:none}
+.interviewer-avatar{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px;flex:0 0 auto;--avatar-size:132px}
+.interviewer-avatar-stage{position:relative;width:var(--avatar-size);height:var(--avatar-size);display:flex;align-items:center;justify-content:center}
+.interviewer-avatar-art{position:relative;z-index:1;width:100%;height:100%;border-radius:50%;box-shadow:0 8px 24px rgba(22,34,61,.18);transition:box-shadow .25s ease}
+.interviewer-avatar-ring{position:absolute;inset:0;border-radius:50%;border:2px solid var(--cy);opacity:0;pointer-events:none}
+.interviewer-avatar.mood-speaking .interviewer-avatar-ring{animation:interviewer-ring 1.6s ease-out infinite}
+.interviewer-avatar.mood-speaking .interviewer-avatar-ring.second{animation-delay:.8s}
+.interviewer-avatar.mood-listening .interviewer-avatar-art{box-shadow:0 0 0 5px rgba(74,222,128,.35),0 8px 24px rgba(22,34,61,.18)}
+.interviewer-avatar-mouth{opacity:0;transform-box:fill-box;transform-origin:center}
+.interviewer-avatar.mood-speaking .interviewer-avatar-mouth{opacity:1;animation:interviewer-talk .28s ease-in-out infinite alternate}
+.interviewer-avatar.mood-speaking .interviewer-avatar-smile{opacity:0}
+.interviewer-avatar-eyes{transform-box:fill-box;transform-origin:center;animation:interviewer-blink 4.5s infinite}
+.interviewer-avatar-dots{position:absolute;z-index:2;right:-4px;top:4px;display:none;gap:3px;padding:6px 8px;border-radius:14px;background:var(--canvas-bg, #fff);box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.interviewer-avatar-dots i{width:6px;height:6px;border-radius:50%;background:var(--cy);animation:interviewer-dot 1s infinite}
+.interviewer-avatar-dots i:nth-child(2){animation-delay:.15s}.interviewer-avatar-dots i:nth-child(3){animation-delay:.3s}
+.interviewer-avatar.mood-thinking .interviewer-avatar-dots{display:flex}
+.interviewer-avatar figcaption{display:flex;flex-direction:column;align-items:center;line-height:1.2;text-align:center}
+.interviewer-avatar figcaption strong{font-size:14px}
+.interviewer-avatar figcaption small{font-size:11px;color:var(--canvas-text-dim)}
+.interviewer-avatar-status{display:inline-flex;align-items:center;gap:5px;margin-top:4px;font-size:11px;font-weight:700;color:var(--canvas-text-dim)}
+.interviewer-avatar-status i{width:7px;height:7px;border-radius:50%;background:var(--track)}
+.interviewer-avatar.mood-speaking .interviewer-avatar-status{color:var(--cy)}.interviewer-avatar.mood-speaking .interviewer-avatar-status i{background:var(--cy)}
+.interviewer-avatar.mood-listening .interviewer-avatar-status{color:var(--ok)}.interviewer-avatar.mood-listening .interviewer-avatar-status i{background:var(--ok)}
+@keyframes interviewer-ring{0%{transform:scale(1);opacity:.6}100%{transform:scale(1.35);opacity:0}}
+@keyframes interviewer-talk{0%{transform:scaleY(.25)}100%{transform:scaleY(1)}}
+@keyframes interviewer-blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+@keyframes interviewer-dot{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+@media(max-width:700px){.mock-interview-stage{flex-direction:column;text-align:center}.interviewer-avatar{--avatar-size:104px}}
+@media(prefers-reduced-motion:reduce){.interviewer-avatar *{animation:none!important}.interviewer-avatar.mood-speaking .interviewer-avatar-mouth{transform:scaleY(.6)}}

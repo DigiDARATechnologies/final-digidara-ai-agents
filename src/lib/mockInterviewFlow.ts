@@ -195,7 +195,7 @@ export function exitScoreText(exited: MockInterviewExit, totalQuestions?: number
 /** The interviewer's greeting, then the first question. */
 async function openConversation(state: MockInterviewFlowState): Promise<MockInterviewFlowResult> {
   const base: MockInterviewFlowState = { ...state, style: "conversational", phase: "question", turn: 1 };
-  const question = questionMessage(state.question ?? "", state.questionOrder ?? 1, state.totalQuestions, state.realQuestionIndex);
+  const question = { text: questionMessage(state.question ?? "", state.questionOrder ?? 1, state.totalQuestions, state.realQuestionIndex).text };
   try {
     const opening = await mockInterviewTurn(state.sessionToken!, state.interviewId!, { kind: "intro" });
     return {
@@ -229,7 +229,7 @@ async function resumeConversation(state: MockInterviewFlowState): Promise<MockIn
     state: next,
     messages: [
       { text: "You have an interview in progress. Let's continue where we left off." },
-      next.phase === "closing" ? { text: prompt ?? "", options: finishOption } : { text: prompt ?? "", options: exitOption },
+      next.phase === "closing" ? { text: prompt ?? "", options: finishOption } : { text: prompt ?? "" },
     ],
   };
 }
@@ -258,11 +258,11 @@ async function applyTurn(state: MockInterviewFlowState, result: MockInterviewTur
     };
     return {
       state: next,
-      messages: [...(result.reply ? [{ text: result.reply }] : []), questionMessage(result.question, order, next.totalQuestions, realIndex)],
+      messages: [...(result.reply ? [{ text: result.reply }] : []), { text: questionMessage(result.question, order, next.totalQuestions, realIndex).text }],
     };
   }
   // "stay" (answered the candidate's question) or "follow_up": same main question.
-  return { state: { ...state, prompt: result.reply, turn }, messages: [{ text: result.reply, options: exitOption }] };
+  return { state: { ...state, prompt: result.reply, turn }, messages: [{ text: result.reply }] };
 }
 
 async function conversationalTurn(state: MockInterviewFlowState, text: string, timing?: MockInterviewAnswerTiming): Promise<MockInterviewFlowResult> {
@@ -286,7 +286,7 @@ async function conversationalTurn(state: MockInterviewFlowState, text: string, t
     const prompt = "Sorry, I couldn't hear that properly on my side. Could you say it again?";
     return {
       state: { ...state, prompt, turn: (state.turn ?? 0) + 1 },
-      messages: [{ text: `${prompt} (${errorText(error)})`, options: closing ? finishOption : exitOption }],
+      messages: [{ text: `${prompt} (${errorText(error)})`, ...(closing ? { options: finishOption } : {}) }],
     };
   }
 }

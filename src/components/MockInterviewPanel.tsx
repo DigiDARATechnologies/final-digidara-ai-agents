@@ -4,7 +4,8 @@ import { microphoneErrorMessage } from "../lib/voiceCapture";
 import { isEnglishNoticeEcho, isEnglishText, SPEAK_ENGLISH_MESSAGE } from "../lib/englishOnly";
 import { downloadMockInterviewReport, transcribeMockInterviewAudio, transcribeMockInterviewPreview } from "../lib/mockInterviewApi";
 import { AFTER_PROMPT_END_MS, AWAY_PROMPT, secondsUntilAction, silenceAction } from "../lib/answerSilence";
-import { speakNatural as speakBrowserText } from "../lib/voiceEngine";
+import { speakNatural, type SpeakHandlers } from "../lib/voiceEngine";
+import InterviewerAvatar, { type InterviewerMood } from "./InterviewerAvatar";
 import { analyserReader, VoiceDetector } from "../lib/voiceActivity";
 import type { MockInterviewAnswerTiming, MockInterviewFlowState } from "../lib/mockInterviewFlow";
 
@@ -58,6 +59,16 @@ function isQuestionEcho(answer: string, question?: string): boolean {
 
 export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRetryReport, onPracticeWeakTopics, onFinish }: Props) {
   const speech = useSpeechRecognition();
+  // The interviewer's voice is playing: the avatar shows it speaking.
+  const [interviewerSpeaking, setInterviewerSpeaking] = useState(false);
+  function speakBrowserText(text: string, handlers: SpeakHandlers = {}): Promise<boolean> {
+    return speakNatural(text, {
+      ...handlers,
+      onStart: () => { setInterviewerSpeaking(true); handlers.onStart?.(); },
+      onEnd: () => { setInterviewerSpeaking(false); handlers.onEnd?.(); },
+      onError: (error) => { setInterviewerSpeaking(false); handlers.onError?.(error); },
+    }).then((started) => { if (!started) setInterviewerSpeaking(false); return started; });
+  }
   const [spokenAnswer, setSpokenAnswer] = useState("");
   const [typedAnswer, setTypedAnswer] = useState("");
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -668,23 +679,28 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onExit, onRe
   const currentQuestion = state.realQuestionIndex ?? state.questionOrder ?? 1;
   const totalQuestions = state.totalQuestions ?? 10;
   const progressPercent = Math.min(100, Math.max(0, (currentQuestion / totalQuestions) * 100));
+  const avatarMood: InterviewerMood = interviewerSpeaking ? "speaking"
+    : busy || transcribing ? "thinking"
+      : recording || speech.listening ? "listening" : "idle";
   return <section className="mock-interview-panel" aria-label="Live mock interview">
     <div className="mock-interview-header"><div><small>LIVE INTERVIEW</small><p className="mock-interview-round">{state.roundType === "hr" ? "HR interview" : state.roleName || state.subject} Â· {state.difficulty}</p></div>
       <div className="mock-interview-progress" aria-label={`Question ${currentQuestion} of ${totalQuestions}`}><span>{currentQuestion}/{totalQuestions}</span><div className="mock-interview-progress-track"><i style={{ width: `${progressPercent}%` }} /></div></div>
       <div className={`mock-interview-timer${secondsLeft !== null && secondsLeft <= 15 ? " warning" : ""}`} role="timer"><span>Time left</span><strong>{secondsLeft === null ? "-" : `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`}</strong></div>
     </div>
     {conversational
-      ? <div className="mock-interview-question mock-interview-conversation">
+      ? <div className="mock-interview-stage">
+        <InterviewerAvatar mood={avatarMood} />
+        <div className="mock-interview-question mock-interview-conversation">
         <span className="mock-interview-speaker">Interviewer</span>
         <span>{spokenPrompt}</span>
         {!closing && state.prompt && state.prompt !== state.question && <small className="mock-interview-main-question">Question {currentQuestion}: {state.question}</small>}
         <small className="mock-interview-tip">{closing ? "Ask the interviewer anything, or finish to get your report." : "Answer, or ask me to repeat, explain a term, or give a hint."}</small>
-      </div>
+      </div></div>
       : <div className="mock-interview-question"><span className="mock-interview-question-number" aria-hidden="true">{currentQuestion}.</span><span>{state.question}</span></div>}
     <div className={`mock-interview-voice${speech.listening || recording ? " listening" : ""}`}>
       <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" />{voiceStatus}{speech.listening ? " Â· Microphone on" : ""}</span>
       <div>
-        {secondsLeft === null && <button type="button" className="btn btn-outline" onClick={() => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); beginAnswerRef.current(); }}>Start answering now</button>}
+        {secondsLeft === null && <button type="button" className="btn btn-outline" onClick={() => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); setInterviewerSpeaking(false); beginAnswerRef.current(); }}>Start answering now</button>}
         {(speech.supported || recordingSupported) && <button type="button" className="btn btn-outline" disabled={busy || transcribing || secondsLeft === null} onClick={() => {
           if (recording || speech.listening) {
             micPausedRef.current = true;

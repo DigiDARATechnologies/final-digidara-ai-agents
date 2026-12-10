@@ -185,12 +185,40 @@ class ConversationalInterviewTests(unittest.TestCase):
         response = self.turn(question_order=1, message="Hi")
         self.assertEqual(response.status_code, 409)
 
+    def test_asking_if_the_answer_was_right_moves_on_after_answering(self):
+        self.store.messages.append({"id": 1, "question_order": 1, "role": "candidate", "kind": "answer", "content": "Lists are ordered."})
+        self.ai_replies.append({"intent": "question", "decision": "next", "reply": "Feedback comes in your report. Let's move on."})
+        body = self.turn(question_order=1, message="Is my answer correct? Please explain the answer.").get_json()
+        self.assertEqual(body["action"], "next")
+        self.assertEqual(self.store.submitted[0]["answer"], "Lists are ordered.")
+        kinds = [(m["role"], m["kind"]) for m in self.store.messages]
+        self.assertIn(("candidate", "candidate_question"), kinds)
+
+    def test_repeated_non_answers_after_an_answer_cannot_trap_the_interview(self):
+        self.store.messages += [
+            {"id": 1, "question_order": 1, "role": "candidate", "kind": "answer", "content": "Lists are ordered."},
+            {"id": 2, "question_order": 1, "role": "candidate", "kind": "candidate_question", "content": "Is that right?"},
+            {"id": 3, "question_order": 1, "role": "interviewer", "kind": "clarification", "content": "Why does order matter?"},
+        ]
+        self.ai_replies.append({"intent": "question", "decision": "stay", "reply": "Why does order matter?"})
+        body = self.turn(question_order=1, message="Please tell me the answer.").get_json()
+        self.assertEqual(body["action"], "next")
+        self.assertNotIn("Why does order matter", body["reply"])
+        self.assertEqual(len(self.store.submitted), 1)
+
+    def test_a_question_before_answering_still_stays(self):
+        self.ai_replies.append({"intent": "question", "decision": "next", "reply": "It means the sequence is kept."})
+        body = self.turn(question_order=1, message="What do you mean by ordered?").get_json()
+        self.assertEqual(body["action"], "stay")
+        self.assertEqual(self.store.submitted, [])
+
     def test_messages_endpoint_reports_phase_and_history(self):
         self.store.messages.append({"id": 1, "question_order": 1, "role": "interviewer", "kind": "question", "content": "Main question 1?"})
         body = self.client.get("/api/interview_messages/7").get_json()
         self.assertEqual(body["interview_style"], "conversational")
         self.assertEqual(body["phase"], "question")
         self.assertEqual(body["messages"][0]["content"], "Main question 1?")
+
 
 
 class CombinedAnswerTests(unittest.TestCase):
@@ -210,3 +238,36 @@ class CombinedAnswerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConversationScoringTests(unittest.TestCase):
+    def test_the_final_scorer_gets_the_whole_conversation(self):
+        from ai.answer_evaluation import evaluate_interview
+        seen = {}
+
+        def chat_fn(messages, json_mode=True):
+            seen["system"], seen["user"] = messages[0]["content"], messages[1]["content"]
+            return ('{"overall_score": 7, "technical_accuracy": 7, "communication_clarity": 8, "confidence": 6,'
+                    '"strengths": ["a", "b"], "weaknesses": ["c", "d"], "feedback": "Good."}')
+
+        evaluate_interview("technical", "Python", "beginner",
+                           [{"question": "What is a list?", "answer": "Ordered."}], chat_fn=chat_fn,
+                           conversation=[{"speaker": "Interviewer", "text": "What is a list?"},
+                                         {"speaker": "Candidate", "text": "Ordered."},
+                                         {"speaker": "Interviewer", "text": "Why does order matter?"},
+                                         {"speaker": "Candidate", "text": "Indexes stay stable."}])
+        self.assertIn("CONVERSATIONAL interview", seen["system"])
+        self.assertIn("Candidate: Indexes stay stable.", seen["user"])
+
+    def test_a_standard_interview_prompt_is_unchanged(self):
+        from ai.answer_evaluation import evaluate_interview
+        seen = {}
+
+        def chat_fn(messages, json_mode=True):
+            seen["system"], seen["user"] = messages[0]["content"], messages[1]["content"]
+            return ('{"overall_score": 7, "technical_accuracy": 7, "communication_clarity": 8, "confidence": 6,'
+                    '"strengths": ["a", "b"], "weaknesses": ["c", "d"], "feedback": "Good."}')
+
+        evaluate_interview("technical", "Python", "beginner", [{"question": "Q", "answer": "A"}], chat_fn=chat_fn)
+        self.assertNotIn("CONVERSATIONAL", seen["system"])
+        self.assertNotIn("Full conversation", seen["user"])

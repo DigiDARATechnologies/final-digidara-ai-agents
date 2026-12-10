@@ -67,9 +67,29 @@ test('conversational interview reads out what the interviewer said and keeps the
   expect(screen.getByText('Good start. How is a list different from a tuple?')).toBeInTheDocument();
   expect(screen.getByText('Question 1: Explain a Python list.')).toBeInTheDocument();
   expect(speakNatural).toHaveBeenCalledWith('Good start. How is a list different from a tuple?', expect.anything());
+  expect(screen.getByRole('img', { name: /Alex, HR Interviewer/ })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/your reply/i), { target: { value: 'Tuples are immutable.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('Tuples are immutable.', expect.objectContaining({ timedOut: false })));
+  delete (window as { speechSynthesis?: unknown }).speechSynthesis;
+  delete (window as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+});
+
+test('the interviewer avatar shows it is speaking while its voice plays', async () => {
+  const { speakNatural } = jest.requireMock('../../src/lib/voiceEngine') as { speakNatural: jest.Mock };
+  let finish: (() => void) | undefined;
+  speakNatural.mockImplementationOnce((_text: string, handlers?: { onStart?: () => void; onEnd?: () => void }) => {
+    handlers?.onStart?.();
+    finish = () => handlers?.onEnd?.();
+    return Promise.resolve(true);
+  });
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speaking: false, cancel: jest.fn() } });
+  (window as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance = function SpeechSynthesisUtterance() {};
+  const state: MockInterviewFlowState = { ...live, style: 'conversational', phase: 'question', turn: 3, prompt: 'Tell me more.' };
+  const { container } = render(<MockInterviewPanel state={state} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+  await waitFor(() => expect(container.querySelector('.interviewer-avatar.mood-speaking')).not.toBeNull());
+  act(() => { finish?.(); });
+  await waitFor(() => expect(container.querySelector('.interviewer-avatar.mood-speaking')).toBeNull());
   delete (window as { speechSynthesis?: unknown }).speechSynthesis;
   delete (window as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
 });

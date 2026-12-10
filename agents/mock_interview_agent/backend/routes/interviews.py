@@ -30,6 +30,7 @@ from services.interview_state import (
 )
 from services.focus_tracking import finalize_open_focus_events, focus_summary
 from services import interview_memory
+from services.conversation import conversation_for_scoring
 from services.ai_usage import track_ai_usage
 from services.interview_evaluation_lock import interview_evaluation_lock
 from services.role_interviews import (
@@ -1047,6 +1048,14 @@ def _end_interview_locked(interview_id):
             interview_row, interview_id, rows,
             "The final AI evaluation was deferred because the request was near its time limit.",
         )
+    # A conversational interview is scored on its whole conversation.
+    conversation = None
+    if (interview_row.get("interview_style") or "standard") == "conversational":
+        try:
+            conversation = conversation_for_scoring(interview_id)
+        except Exception:
+            log(logging.WARNING, "conversation_for_scoring_failed",
+                "Could not load the conversation; scoring the answers only", exc_info=True)
     try:
         final_ai_started = time.monotonic()
         for attempt in range(2):
@@ -1059,6 +1068,7 @@ def _end_interview_locked(interview_id):
                     result = groq_client.evaluate_interview(
                         interview_row["round_type"], interview_row["subject"],
                         interview_row["difficulty"], qa_pairs,
+                        **({"conversation": conversation} if conversation else {}),
                     )
                 break
             except (ValueError, json.JSONDecodeError):
