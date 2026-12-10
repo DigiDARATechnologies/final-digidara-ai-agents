@@ -51,6 +51,23 @@ docker compose config --quiet
 
 echo "Ensuring service databases exist..."
 docker compose up -d --wait --wait-timeout 180 mysql
+# On a brand-new volume MySQL first runs a temporary, socket-only server to set
+# the root password, and the healthcheck's `mysqladmin ping` already passes then
+# (ping succeeds even when the password is refused). Wait until the real server
+# accepts the root password over TCP, which the temporary one never does.
+MYSQL_READY=false
+for _ in $(seq 1 36); do
+  if docker compose exec -T mysql sh -c     'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --protocol=tcp -h127.0.0.1 -uroot -e "SELECT 1"'     </dev/null >/dev/null 2>&1; then
+    MYSQL_READY=true
+    break
+  fi
+  sleep 5
+done
+if [ "$MYSQL_READY" = false ]; then
+  echo "MySQL did not accept the root password within 3 minutes."
+  docker compose logs --tail=50 mysql || true
+  exit 1
+fi
 docker compose exec -T mysql sh -c \
   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --protocol=socket -uroot' \
   < docker/mysql-init/01-create-databases.sql

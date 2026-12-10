@@ -42,6 +42,46 @@ def _structure_gate_router(state: ProjectAgentState) -> str:
     return "continue" if nodes.structure_gate_passed(state) else "revise"
 
 
+# MySQL errors that mean "this migration already ran": table exists,
+# duplicate column, duplicate index.
+_ALREADY_APPLIED_ERRORS = {1050, 1060, 1061}
+
+
+def _setup_checkpoint_tables(conn, checkpointer: PyMySQLSaver) -> None:
+    """Create/migrate the checkpoint tables, safely with several workers.
+
+    PyMySQLSaver.setup() is not safe to run concurrently: gunicorn starts 4
+    workers at once, and on a fresh database two of them ran the same
+    `ADD COLUMN task_path` migration, one died with "Duplicate column name",
+    and gunicorn halted the whole agent. It also runs a migration and records
+    its version in two steps, so a worker killed in between leaves a migration
+    applied but unrecorded, and every later start failed the same way.
+
+    So: hold a MySQL named lock while migrating (one worker at a time), and
+    treat "already exists" errors as an applied migration and record it.
+    """
+    migrations = checkpointer.MIGRATIONS
+    with conn.cursor() as cur:
+        cur.execute("SELECT GET_LOCK('capstone_checkpoint_setup', 120)")
+        (got_lock,) = cur.fetchone()
+        if got_lock != 1:
+            raise RuntimeError("Timed out waiting for the checkpoint setup lock")
+        try:
+            cur.execute(migrations[0])
+            cur.execute("SELECT MAX(v) FROM checkpoint_migrations")
+            (version,) = cur.fetchone()
+            version = -1 if version is None else version
+            for v in range(version + 1, len(migrations)):
+                try:
+                    cur.execute(migrations[v])
+                except pymysql.err.MySQLError as e:
+                    if e.args[0] not in _ALREADY_APPLIED_ERRORS:
+                        raise
+                cur.execute("INSERT IGNORE INTO checkpoint_migrations (v) VALUES (%s)", (v,))
+        finally:
+            cur.execute("SELECT RELEASE_LOCK('capstone_checkpoint_setup')")
+
+
 def build_main_graph():
     graph = StateGraph(ProjectAgentState)
 
@@ -82,11 +122,7 @@ def build_main_graph():
     conn.cursor = _cursor_with_reconnect
 
     checkpointer = PyMySQLSaver(conn)
-    try:
-        checkpointer.setup()  # idempotent — creates the checkpoint tables on first run
-    except Exception as e:
-        if "Duplicate key name" not in str(e) and getattr(e, "args", [None])[0] != 1061:
-            raise
+    _setup_checkpoint_tables(conn, checkpointer)
 
     return graph.compile(
         checkpointer=checkpointer,
