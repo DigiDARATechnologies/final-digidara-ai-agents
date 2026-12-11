@@ -30,7 +30,9 @@ export interface UserPayment {
   razorpay_payment_id: string | null; created_at: string | null; paid_at: string | null; tokens: number; points: number;
 }
 export interface UserDetail {
-  user: { id: string; name: string; email: string; mobile: string; is_admin: boolean; google: boolean; created_at: string | null; token_balance: number; points: number; consent_accepted_at: string | null; consent_policy_version: string | null };
+  user: { id: string; name: string; email: string; mobile: string; is_admin: boolean; google: boolean; created_at: string | null; token_balance: number; points: number; consent_accepted_at: string | null; consent_policy_version: string | null; plan?: string; plan_name?: string; plan_expires_at?: string | null };
+  /** Plans the admin can put this user on. */
+  plans?: { id: string; name: string; points: number }[];
   totals: { paid: number; payments: number; paid_payments: number; tokens_bought: number; points_bought: number; conversations: number; messages: number };
   payments: UserPayment[];
   conversations: { id: string; agent_id: string; title: string; messages: number; pinned: boolean; created_at: string | null; updated_at: string | null; deleted: boolean }[];
@@ -132,6 +134,9 @@ async function send<T>(method: string, path: string, body: unknown): Promise<T> 
 /** Gives one user free coins (recorded as a manual, ₹0 payment). */
 export const grantUserCoins = (id: string, coins: number) =>
   send<{ coins: number; points: number }>("POST", `/users/${encodeURIComponent(id)}/coins`, { coins });
+/** Puts one user on a plan for free ("free" ends their plan), optionally with the plan's coins. */
+export const setUserPlan = (id: string, plan: string, giveCoins: boolean) =>
+  send<{ plan: string; plan_name: string; coins: number }>("PUT", `/users/${encodeURIComponent(id)}/plan`, { plan, give_coins: giveCoins });
 export const deleteUser = (id: string, confirmEmail: string) =>
   send<void>("DELETE", `/users/${encodeURIComponent(id)}`, { confirm_email: confirmEmail });
 /** Solved also messages the learner (`message`, or the standard note when empty). */
