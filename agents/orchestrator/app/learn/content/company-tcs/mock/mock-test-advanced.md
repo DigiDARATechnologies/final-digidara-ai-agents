@@ -109,6 +109,6 @@ print(best)
 
 Track the lowest price so far; on each day, the best profit is today's price minus that lowest price. One pass, O(n). If prices only fall, the answer stays 0.
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise more problems at this level in Coding Practice.
 :::

@@ -169,6 +169,6 @@ Successive discounts are **never** simply added. 20% + 10% is 28%, not 30%, beca
 Keep a one-page formula sheet and read it every morning in the last week. Most Cognizant quantitative questions are one formula plus careful arithmetic.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=quant
 Practise these topics with timed questions in the Aptitude Trainer.
 :::

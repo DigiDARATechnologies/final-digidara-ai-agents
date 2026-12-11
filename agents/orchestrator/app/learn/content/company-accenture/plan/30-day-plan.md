@@ -61,7 +61,7 @@ Accenture's tests are long. In Week 3, practise sitting for 90 minutes without a
 Start Week 1 in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise coding problems in Coding Practice.
 :::
 

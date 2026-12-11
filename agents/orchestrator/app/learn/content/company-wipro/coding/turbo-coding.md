@@ -196,6 +196,6 @@ ok[i] is true if the first i characters can be split. It is a classic DP questio
 Turbo interviewers often ask you to improve your solution: "Can you do it in O(n)?" or "Can you reduce the memory?" Know the brute force and the optimal version of every problem above.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise harder problems in Coding Practice.
 :::

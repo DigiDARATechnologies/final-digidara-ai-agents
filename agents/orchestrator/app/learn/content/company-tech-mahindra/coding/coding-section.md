@@ -196,6 +196,6 @@ Precompute the factorials of 0 – 9 once instead of recalculating them for each
 Before submitting, test your code on the sample and on one edge case you make up. Most failed hidden test cases are edge cases.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise easy problems in Coding Practice.
 :::

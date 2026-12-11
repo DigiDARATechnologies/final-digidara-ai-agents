@@ -72,6 +72,6 @@ The exact tasks vary by drive. If your invitation mentions an English or communi
 - If you make a mistake, keep going; stopping and restarting hurts fluency
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=speaking
 Practise reading aloud, speaking and listening with the Communication Coach.
 :::

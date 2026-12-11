@@ -32,6 +32,7 @@ import {
   type WritingTurnResult,
 } from "./communicationApi";
 import { displayRole, easyMediumHard, learnerGoal } from "./learnerContext";
+import { communicationPresetFor, PRACTICE_MENU, PRACTICE_START, practiceWelcome, presetTopic, type PracticeContext } from "./companyPractice";
 import { formatSpeakingTurn } from "./speakingTurn";
 
 export type CommunicationStep =
@@ -78,6 +79,8 @@ export interface CommunicationFlowState {
   gdNewTurns?: GdTurnItem[];
   lastScores?: Record<string, number | null>;
   lastFeedback?: string;
+  /** Company Prep: the box this chat was opened from, until the learner starts or leaves it. */
+  practice?: PracticeContext;
 }
 
 export interface CommunicationFlowMessage {
@@ -386,12 +389,20 @@ function minimalPairPrompt(words: string[], capturedCount: number): string {
   return `Captured word ${capturedCount} of 2. Click the microphone again and pronounce “${nextWord}”, then press Send to receive your score.`;
 }
 
+/** `practice` is set only when a Company Prep lesson opens the chat; without it this is the usual opening. */
 export async function openCommunicationChat(
   user: User,
+  practice?: PracticeContext,
 ): Promise<{ state: CommunicationFlowState; messages: CommunicationFlowMessage[] }> {
   const base = baseState();
   try {
     const { authToken, user: bridgedUser } = await bridgeIdentity(user.name, user.email);
+    if (practice) {
+      return {
+        state: { ...base, authToken, userName: bridgedUser.name, practice },
+        messages: [practiceWelcome(practice, bridgedUser.name.split(" ")[0])],
+      };
+    }
     return {
       state: { ...base, authToken, userName: bridgedUser.name },
       messages: [menuMessage(`Hi ${bridgedUser.name.split(" ")[0]}! What would you like to practice today?`)],
@@ -402,6 +413,16 @@ export async function openCommunicationChat(
       messages: [{ text: `I could not connect to the Communication Coach: ${(error as Error).message}`, options: [{ label: "Try again", value: "retry" }] }],
     };
   }
+}
+
+/** Company Prep: start the box's practice through the usual steps, as if the learner had chosen it. */
+async function startCompanyPractice(state: CommunicationFlowState, practice: PracticeContext) {
+  const preset = communicationPresetFor(practice);
+  const topic = presetTopic(preset, practice);
+  if (preset.mode === "speaking") return handleCommunicationText({ ...state, step: "awaiting_speaking_topic" }, topic);
+  if (preset.mode === "writing") return handleCommunicationText({ ...state, step: "awaiting_writing_topic" }, topic);
+  if (preset.mode === "gd") return handleCommunicationText({ ...state, step: "awaiting_gd_difficulty" }, state.difficulty);
+  return handleCommunicationText({ ...state, step: "awaiting_pronunciation_mode" }, "sentence");
 }
 
 async function showMenu(state: CommunicationFlowState, intro: string) {
@@ -581,6 +602,14 @@ export async function handleCommunicationText(
 ): Promise<{ state: CommunicationFlowState; messages: CommunicationFlowMessage[] }> {
   const trimmed = text.trim();
   const command = trimmed.toLowerCase();
+
+  // Company Prep start: handled once, then the chat is an ordinary Communication chat.
+  if (state.practice) {
+    const practice = state.practice;
+    state = { ...state, practice: undefined };
+    if (command === PRACTICE_START) return startCompanyPractice(state, practice);
+    if (command === PRACTICE_MENU) return showMenu(state, "What would you like to practice today?");
+  }
 
   if (command === "menu" || command === "back_to_menu") return showMenu(state, "What would you like to practice next?");
 

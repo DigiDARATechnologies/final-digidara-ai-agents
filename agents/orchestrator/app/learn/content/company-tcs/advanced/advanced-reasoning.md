@@ -99,6 +99,6 @@ Conclusions: I. Some A are C. II. All C being A is a possibility.
 For any puzzle, make a small table or line of seats on your rough sheet. Fill in the definite facts ("S is in the middle"), then the relative facts ("immediately right of"), and finally the negative facts ("not at an end"). Most puzzles have only one way left at the end.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=advanced-reasoning
 Practise Advanced Logical Reasoning in the Aptitude Trainer.
 :::

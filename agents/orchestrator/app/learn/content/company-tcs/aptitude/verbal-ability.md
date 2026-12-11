@@ -250,10 +250,10 @@ Customer Support Team
 A good email has a subject line, a greeting, a short body (purpose first), a polite closing and your name. Use every given phrase, in the given form, and keep it to 50 – 90 words.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=verbal
 Practise Verbal Ability in the Aptitude Trainer.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Improve your written English and email writing with the Communication Coach.
 :::

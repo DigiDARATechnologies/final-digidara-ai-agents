@@ -184,7 +184,7 @@ def test_me_in_a_request_is_never_a_role(message):
     context = _resolve_search_context(message, profile(), [])
     assert context is not None
     assert "Me" not in context["titles"] and "me" not in context["role_label"].lower().split()
-    assert context["titles"] == ["Data Analyst"]  # falls back to the saved role
+    assert context["titles"] == []  # no role asked: the saved role never narrows the search
 
 
 def test_a_bare_get_me_jobs_goes_to_the_profile_search_not_a_role_named_me():
@@ -199,7 +199,7 @@ def test_me_before_a_real_role_keeps_the_role():
 def test_a_place_described_with_based_is_a_location_never_the_role():
     context = _resolve_search_context("show me a chennai based jobs", profile())
     assert context["locations"] == ["Chennai"]
-    assert context["titles"] == ["Data Analyst"]          # the learner's own role, not "A Chennai Based"
+    assert context["titles"] == []          # no role asked (and never "A Chennai Based")
     assert "chennai" not in " ".join(context["titles"]).lower()
 
 
@@ -218,3 +218,18 @@ def test_no_live_provider_keeps_the_honest_no_results_reply():
     with patch("job_agent.live_search.fetch_live", return_value={"provider": None, "stored": 0, "fetched": 0}):
         result = chat("send machine learning jobs in Madurai", profile(), [])
     assert result["matched_jobs"] == [] and "no close alternatives" in result["reply"]
+
+
+def test_any_asked_role_and_city_filter_even_when_the_saved_ones_differ():
+    # Saved: Data Analyst in Bengaluru (office). Asked: AI Engineer in Chennai.
+    context = _resolve_search_context("show me ai engineer jobs in chennai", profile())
+    assert context["titles"] == ["AI Engineer"]
+    assert context["locations"] == ["Chennai"]
+    assert context["work_mode"] is None  # the saved office mode is not added
+
+
+def test_a_city_alone_searches_every_role_there():
+    context = _resolve_search_context("show me jobs in madurai", profile())
+    assert context["titles"] == []
+    assert context["locations"] == ["Madurai"]
+    assert context["work_mode"] is None

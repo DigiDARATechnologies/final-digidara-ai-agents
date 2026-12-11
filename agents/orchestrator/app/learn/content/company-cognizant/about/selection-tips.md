@@ -41,6 +41,6 @@ Common reasons candidates report for rejection: not clearing one section's cut-o
 Your track is decided from your performance across rounds. A great coding score with a weak interview may still give only GenC; a balanced performance gives you the best chance.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Build coding speed in Coding Practice.
 :::

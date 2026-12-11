@@ -167,6 +167,6 @@ These appear in IBM's older test format and are still good practice for the numb
 For speed in the number games, practise mental arithmetic daily for 10 minutes: times tables, squares, and quick percentages such as 10%, 15% and 25%.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=games,numbers
 Practise number series and quick maths in the Aptitude Trainer.
 :::

@@ -57,6 +57,6 @@ Choose the statement most like you: (a) I prefer clear instructions. (b) I enjoy
 Before the test, think about two or three real situations from your projects, internships or college activities. Remembering how you actually behaved makes your answers honest and consistent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=pressure
 Build self-awareness and confidence with the Communication Coach.
 :::

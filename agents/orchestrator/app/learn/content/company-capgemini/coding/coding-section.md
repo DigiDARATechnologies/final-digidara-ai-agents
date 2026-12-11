@@ -170,6 +170,6 @@ Repeatedly divide by 2 and put each remainder in front. Handle 0 separately, or 
 After the sample passes, test the edge cases yourself: one element, all values equal, zero and negative numbers. Hidden test cases usually include them.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise easy problems in Coding Practice.
 :::

@@ -305,8 +305,10 @@ def test_corrected_location_is_used_when_resume_is_skipped():
         result = chat_with_job_agent("user-1", "skip", history=[
             {"role": "assistant", "content": changed["reply"]},
         ])
-    assert search.call_args.kwargs["location_filter"] == ["Bengaluru"]
-    assert "Bengaluru" in result["reply"]
+    # The corrected city is saved, but the saved city no longer restricts the
+    # jobs shown when the profile is completed.
+    assert json.loads(database.profile["preferred_locations"]) == ["Bengaluru"]
+    assert "location_filter" not in search.call_args.kwargs
     assert "Tiruchirappalli" not in result["reply"]
 
 
@@ -705,17 +707,21 @@ def test_related_roles_are_broader_than_default_matching_and_do_not_change_prefe
     )
     related_job = _portal_job(1, "Data Scientist", "Bengaluru")
     def search(cursor, profile, **kwargs):
-        return ([related_job] if "data scientist" in kwargs.get("title_filter", []) else []), False
+        title_filter = kwargs.get("title_filter")
+        # No role asked: every role is searched. Related roles: the saved role's family.
+        return ([related_job] if title_filter is None or "data scientist" in title_filter else []), False
     with (
         patch("job_agent.chat_service.get_db", return_value=database),
-        patch("job_agent.chat_service._get_top_matched_jobs", side_effect=search),
+        patch("job_agent.chat_service._get_top_matched_jobs", side_effect=search) as searched,
     ):
-        exact = chat_with_job_agent("user-1", "show my matching jobs")
+        unrestricted = chat_with_job_agent("user-1", "show my matching jobs")
+        unrestricted_kwargs = searched.call_args.kwargs
         related = chat_with_job_agent("user-1", "SEARCH_RELATED_ROLES")
-    # No exact AI Engineer job: the closest real opening is shown, labelled as such.
-    assert exact["matched_jobs"] == [related_job]
-    assert "not an exact match" in exact["reply"]
-    assert "related roles in **Bengaluru**" in exact["reply"]
+    # The saved AI Engineer role and Bengaluru city do not hide other jobs.
+    assert unrestricted["matched_jobs"] == [related_job]
+    assert unrestricted_kwargs["title_filter"] is None
+    assert unrestricted_kwargs["strict_titles"] is False
+    assert unrestricted_kwargs["strict_location"] is False
     assert related["matched_jobs"] == [related_job]
     assert json.loads(database.profile["preferred_titles"]) == ["AI Engineer"]
     assert json.loads(database.profile["preferred_locations"]) == ["Bengaluru"]
@@ -738,8 +744,9 @@ def test_resume_skip_automatically_displays_available_matching_jobs():
     assert response["show_jobs"] is True
     assert response["matched_jobs"] == [job]
     assert "AI Engineer" in response["reply"]
-    assert search.call_args.kwargs["strict_titles"] is True
-    assert search.call_args.kwargs["strict_location"] is True
+    # The saved role and city rank the matches but never restrict them.
+    assert not search.call_args.kwargs.get("strict_titles")
+    assert not search.call_args.kwargs.get("strict_location")
 
 
 def test_office_mode_alone_does_not_complete_profile_or_invent_a_city():
@@ -827,7 +834,7 @@ def test_exact_multiturn_conversation_persists_profile_then_executes_three_searc
     assert json.loads(persisted["preferred_locations"]) == ["Thanjavur", "Tiruchirappalli", "Madurai"]
     assert persisted["preferred_work_mode"] == "office"
     assert persisted["profile_completed"] == 1
-    assert "exact-role jobs" in response["reply"].lower()
+    assert "no active jobs" in response["reply"].lower()
     assert response["updated_profile"]["experience_status"] == "experienced"
 
     jobs = {

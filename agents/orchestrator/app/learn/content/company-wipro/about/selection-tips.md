@@ -44,6 +44,6 @@ Practise speaking answers aloud, not just reading them. Record yourself answerin
 Practise a Wipro interview in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=speaking
 Improve your spoken English with the Communication Coach.
 :::

@@ -128,6 +128,6 @@ S: Then the developers designed and built the app.
 Read the questions before the passage. Then you know what to look for and can find the answers faster.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Improve your grammar and vocabulary with the Communication Coach.
 :::

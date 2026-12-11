@@ -5,12 +5,13 @@ import {
 } from "../../lib/learnApi";
 import { outlineOf, parseBlocks } from "../../lib/learnMarkdown";
 import { logoFor } from "./courseLogos";
-import LessonBody from "./LessonBody";
+import LessonBody, { type OpenAgent } from "./LessonBody";
+import { companyOfCourse } from "../../lib/companyPractice";
 import "./Learn.css";
 
 export interface LearningHubProps {
-  /** Opens an agent chat (Practise this). */
-  onOpenAgent?: (agentId: string) => void;
+  /** Opens an agent chat (Practise this); Company Prep lessons also send what to practise. */
+  onOpenAgent?: OpenAgent;
   /** Opens the coin purchase screen. */
   onBuyCoins?: () => void;
   /** Opens the Company Prep page; shows its banner on the hub home. */
@@ -377,9 +378,13 @@ function CoursePage({ course, trackTitle, onHome, onBack, onOpenLesson, rootLabe
 
 function Reader({ course, data, onNavigate, onBack, onToggle, onOpenAgent }: {
   course: CourseOutline; data: LessonData; onNavigate: (lesson: string) => void; onBack: () => void;
-  onToggle: (done: boolean) => void; onOpenAgent?: (id: string) => void;
+  onToggle: (done: boolean) => void; onOpenAgent?: OpenAgent;
 }) {
   const { lesson } = data;
+  const practiceSource = useMemo(() => {
+    const company = companyOfCourse(course.slug);
+    return company ? { ...company, lesson: lesson.title } : undefined;
+  }, [course.slug, lesson.title]);
   const [railOpen, setRailOpen] = useState(false);
   const toc = useMemo(() => (lesson.kind === "qa" ? [] : outlineOf(parseBlocks(lesson.body))), [lesson.body, lesson.kind]);
   const percent = course.lessons ? Math.round((course.completed / course.lessons) * 100) : 0;
@@ -426,7 +431,7 @@ function Reader({ course, data, onNavigate, onBack, onToggle, onOpenAgent }: {
             <ul>{lesson.takeaways.map((t) => <li key={t}>{t}</li>)}</ul>
           </section>
         )}
-        <LessonBody body={lesson.body} kind={lesson.kind} onOpenAgent={onOpenAgent} />
+        <LessonBody body={lesson.body} kind={lesson.kind} onOpenAgent={onOpenAgent} practiceSource={practiceSource} />
         <footer className="lh-lesson-foot">
           <button type="button" className={`btn ${lesson.done ? "btn-outline" : "btn-primary"}`} onClick={() => onToggle(!lesson.done)}>
             {lesson.done ? "✓ Completed (undo)" : "Mark as complete"}

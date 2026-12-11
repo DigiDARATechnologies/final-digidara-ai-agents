@@ -77,6 +77,6 @@ In live coding, never sit silently. Say your brute-force idea first, state its c
 Practise an SP/DSE-level technical interview in the Mock Interview Agent.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise data structure problems in Coding Practice.
 :::

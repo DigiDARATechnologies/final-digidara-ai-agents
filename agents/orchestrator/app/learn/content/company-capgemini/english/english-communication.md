@@ -134,6 +134,6 @@ If an option sounds sensible but the passage does not say it, it is wrong. Compr
 - For open questions, give your **main point, one reason and one example**, then conclude.
 - Use a headset microphone in a quiet room.
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Improve your grammar and spoken English with the Communication Coach.
 :::

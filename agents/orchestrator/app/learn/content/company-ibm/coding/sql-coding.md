@@ -268,6 +268,6 @@ On HackerRank, read the expected output format carefully: column order, sorting 
 A common follow-up: "What is the difference between RANK, DENSE_RANK and ROW_NUMBER?" For salaries 95, 90, 90, 80: ROW_NUMBER gives 1, 2, 3, 4; RANK gives 1, 2, 2, 4; DENSE_RANK gives 1, 2, 2, 3.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=sql
 Practise more query problems in Coding Practice.
 :::

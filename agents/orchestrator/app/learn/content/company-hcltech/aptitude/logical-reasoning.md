@@ -169,6 +169,6 @@ II. x is a multiple of 3.
 **Solution.** If x² is even, x must be even, so I is enough. II allows 3 (odd) or 6 (even). **Statement I alone is sufficient.**
 :::
 
-:::practice aptitude
+:::practice aptitude sets=logical
 Practise reasoning questions in the Aptitude Trainer.
 :::

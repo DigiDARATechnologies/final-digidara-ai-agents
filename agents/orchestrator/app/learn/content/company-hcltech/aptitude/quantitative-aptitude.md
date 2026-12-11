@@ -236,6 +236,6 @@ Find the area of a circle of radius 7 cm, and the volume of a cylinder with radi
 Look at the options before calculating. If they are far apart, round the numbers and estimate; it is faster and safe.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=quant
 Practise these topics with timed questions in the Aptitude Trainer.
 :::

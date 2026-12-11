@@ -58,6 +58,6 @@ Story: "Ravi missed his bus to an interview. A stranger offered him a lift. Ravi
 Do not stop and restart a sentence when you make a small mistake. Keep going smoothly; fluency and clarity are scored, and stopping hurts both.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=speaking
 Practise speaking, reading aloud and retelling with the Communication Coach.
 :::

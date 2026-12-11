@@ -195,6 +195,6 @@ The stack keeps indexes still waiting for a larger value. Each index is pushed a
 | Sorting + scan | intervals, closest pairs | O(n log n) |
 | Dynamic programming | coins, subsequences, paths | O(n × m) |
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise advanced problems in Coding Practice.
 :::

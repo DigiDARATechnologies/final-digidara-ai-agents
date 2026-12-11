@@ -13,7 +13,7 @@
     {
       "id": "aptitude",
       "title": "Aptitude",
-      "blurb": "The quantitative and reasoning topics campus tests ask for, with worked examples."
+      "blurb": "The quantitative, reasoning, verbal, computer and technical topics campus tests ask for, with worked examples."
     },
     {
       "id": "interview",
@@ -123,12 +123,15 @@
     {
       "id": "campus-aptitude",
       "title": "Campus Aptitude Test",
-      "summary": "Everything in a placement aptitude round: quantitative, logical, verbal and data interpretation.",
+      "summary": "Everything in a placement aptitude round: quantitative, logical, verbal, analytical, data interpretation, computer fundamentals and technical aptitude.",
       "courses": [
         "aptitude-quant",
         "aptitude-logical",
         "aptitude-verbal",
+        "aptitude-analytical",
         "aptitude-di",
+        "aptitude-computer",
+        "aptitude-technical",
         "aptitude-practice"
       ]
     },

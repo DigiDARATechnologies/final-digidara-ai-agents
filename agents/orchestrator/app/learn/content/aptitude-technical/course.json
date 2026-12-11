@@ -1,0 +1,103 @@
+{
+  "slug": "aptitude-technical",
+  "title": "Technical Aptitude",
+  "track": "aptitude",
+  "level": "Intermediate",
+  "icon": "TA",
+  "color": "#5f3dc4",
+  "order": 7,
+  "kind": "tutorial",
+  "summary": "Programming, OOP, data structures and algorithms, SQL, system design, and role topics — ML, Power BI and Excel, React and Flask, digital marketing and prompt engineering. For the full deep dive, see the Python, SQL, DSA, React, Flask, Excel and Machine Learning courses.",
+  "outcomes": [
+    "Trace code and predict outputs",
+    "Answer OOP, complexity and DSA questions",
+    "Write SQL joins and understand normalization and ACID",
+    "Explain design patterns, concurrency, system and API design",
+    "Handle role topics: ML, BI, web, marketing and prompt engineering"
+  ],
+  "chapters": [
+    {
+      "id": "programming",
+      "title": "Programming fundamentals",
+      "summary": "Variables, operators, control flow, functions, arrays, tracing and debugging.",
+      "lessons": [
+        "programming-fundamentals-variables-and-operators",
+        "conditionals-and-loops",
+        "functions-and-recursion",
+        "arrays-and-strings",
+        "flowcharts-pseudocode-and-code-tracing",
+        "debugging-and-exception-handling"
+      ]
+    },
+    {
+      "id": "oop",
+      "title": "Object-oriented programming",
+      "summary": "The four pillars, constructors, garbage collection and memory.",
+      "lessons": [
+        "oop-four-pillars",
+        "constructors-destructors-and-memory-management"
+      ]
+    },
+    {
+      "id": "dsa",
+      "title": "Data structures and algorithms",
+      "summary": "Complexity, searching and sorting, linear structures, trees, graphs, greedy, DP and optimization.",
+      "lessons": [
+        "complexity-and-asymptotic-notation",
+        "searching-and-sorting",
+        "stacks-queues-and-linked-lists",
+        "trees-and-hashing",
+        "graph-algorithms",
+        "greedy-and-dynamic-programming",
+        "advanced-data-structures-and-optimization"
+      ]
+    },
+    {
+      "id": "databases",
+      "title": "Databases",
+      "summary": "SQL joins, advanced queries, normalization, keys, ACID and database programming.",
+      "lessons": [
+        "sql-queries-and-joins",
+        "normalization-keys-and-database-programming"
+      ]
+    },
+    {
+      "id": "engineering",
+      "title": "Software engineering",
+      "summary": "Design patterns, concurrency, system design and API design.",
+      "lessons": [
+        "design-patterns-and-concurrency",
+        "system-design-and-api-design"
+      ]
+    },
+    {
+      "id": "data-and-business",
+      "title": "Data, ML and web",
+      "summary": "Machine learning, Power BI and Excel, React and Flask.",
+      "lessons": [
+        "machine-learning-fundamentals",
+        "power-bi-and-excel-data-analysis",
+        "react-and-flask-fundamentals"
+      ]
+    },
+    {
+      "id": "marketing",
+      "title": "Digital marketing",
+      "summary": "SEO, SEM, social, content, email, analytics and campaign budgeting.",
+      "lessons": [
+        "digital-marketing-seo-and-social-media",
+        "marketing-analytics-and-campaign-strategy"
+      ]
+    },
+    {
+      "id": "ai",
+      "title": "Prompt engineering and AI",
+      "summary": "Prompt writing, design patterns, evaluation, RAG and agents.",
+      "lessons": [
+        "prompt-engineering-fundamentals-and-techniques",
+        "prompt-design-patterns-and-advanced-prompting",
+        "llm-evaluation-rag-and-ai-agents"
+      ]
+    }
+  ]
+}

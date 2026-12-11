@@ -177,6 +177,6 @@ BFS explores cells in order of distance, so the first time it reaches the target
 For SuperCoder interviews, be ready to explain the brute-force idea, why it is slow, and how your DP or BFS solution improves it, with time and space complexity.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise harder problems in Coding Practice.
 :::

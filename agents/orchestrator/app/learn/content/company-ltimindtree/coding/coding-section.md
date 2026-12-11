@@ -187,6 +187,6 @@ print(sums.index(max(sums)) + 1, max(sums))
 When asked to write code in an interview, say your approach in one sentence first, write it neatly, and then trace it with the sample input aloud.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise easy problems in Coding Practice.
 :::

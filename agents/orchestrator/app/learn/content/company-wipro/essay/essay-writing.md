@@ -82,6 +82,6 @@ Linking words make an essay easy to follow: **firstly**, **in addition**, **for 
 
 *About 190 words.*
 
-:::practice communication-coach
+:::practice communication-coach focus=essay
 Practise writing and grammar with the Communication Coach.
 :::

@@ -253,6 +253,6 @@ print a
 Before answering, check: does the loop include its end value ("1 to 10" usually does)? Is the division integer? Does the condition use `>` or `>=`? These three details decide most pseudocode answers.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=tracing
 Build your tracing skill by solving small problems in Coding Practice.
 :::

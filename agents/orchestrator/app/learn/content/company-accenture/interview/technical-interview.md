@@ -89,6 +89,6 @@ If you do not know an answer, say "I'm not sure, but I think..." and reason it o
 Practise an Accenture technical round in the Mock Interview Agent.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=oop
 Practise interview coding questions in Coding Practice.
 :::

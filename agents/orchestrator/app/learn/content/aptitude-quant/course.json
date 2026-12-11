@@ -11,7 +11,8 @@
   "outcomes": [
     "Solve percentage, ratio and average problems quickly",
     "Handle profit and loss and interest",
-    "Work out time and work, speed and distance"
+    "Work out time and work, speed and distance",
+    "Tackle advanced topics: coordinate geometry, functions, sets and optimization"
   ],
   "chapters": [
     {
@@ -20,6 +21,7 @@
       "summary": "",
       "lessons": [
         "percentages",
+        "fractions-and-decimals",
         "ratio-and-proportion",
         "averages",
         "number-system-and-divisibility",
@@ -33,7 +35,8 @@
       "summary": "",
       "lessons": [
         "profit-and-loss",
-        "interest"
+        "interest",
+        "discounts"
       ]
     },
     {
@@ -80,6 +83,23 @@
         "numbers-and-chain-rule",
         "races-and-circular-tracks",
         "triangles-polygons-and-circles"
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": "Advanced quantitative",
+      "summary": "Coordinate geometry, functions, sets, optimization and advanced versions of the core topics.",
+      "lessons": [
+        "coordinate-geometry",
+        "functions-and-graphs",
+        "set-theory",
+        "optimization",
+        "advanced-probability",
+        "advanced-permutations-and-combinations",
+        "complex-mixtures",
+        "advanced-mensuration",
+        "advanced-time-and-work",
+        "advanced-time-speed-distance"
       ]
     }
   ]

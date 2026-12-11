@@ -113,6 +113,6 @@ If you do not know an answer, say so and explain how you would find out. Guessin
 Practise a Wipro technical round in the Mock Interview Agent.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=oop
 Practise the coding questions asked in interviews in Coding Practice.
 :::

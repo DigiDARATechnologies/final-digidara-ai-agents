@@ -181,6 +181,6 @@ II. x² = 16
 **Solution.** I gives x = 4. II gives x = 4 or −4, so it is not enough alone. **Statement I alone is sufficient.**
 :::
 
-:::practice aptitude
+:::practice aptitude sets=logical
 Practise reasoning questions in the Aptitude Trainer.
 :::

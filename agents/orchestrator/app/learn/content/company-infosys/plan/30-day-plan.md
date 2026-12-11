@@ -67,7 +67,7 @@ Infosys sections each have a cut-off. In week 3, spend most of your time on your
 Start Week 1 in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 SP/DSE track: practise coding problems in Coding Practice.
 :::
 

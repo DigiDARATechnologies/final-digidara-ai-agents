@@ -117,6 +117,6 @@ Read the passage and answer the questions.
 In comprehension, answer only from the passage, not from your own opinion. If an option sounds true but the passage does not say it, it is wrong.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Improve your grammar and spoken English with the Communication Coach.
 :::

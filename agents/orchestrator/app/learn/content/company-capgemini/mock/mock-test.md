@@ -237,6 +237,6 @@ The inner loop finds where each run ends; the run length is `j - i`. A single ch
 Take more timed tests in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise more coding problems in Coding Practice.
 :::

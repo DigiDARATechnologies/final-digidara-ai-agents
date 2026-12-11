@@ -139,6 +139,6 @@ The second solution adds `None` at the end so that the last run is printed insid
 Take more timed tests in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise more coding problems in Coding Practice.
 :::

@@ -101,6 +101,6 @@ If you do not know an answer, say so honestly and explain how you would find out
 Practise a Tech Mahindra technical round in the Mock Interview Agent.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=oop
 Practise interview coding questions in Coding Practice.
 :::

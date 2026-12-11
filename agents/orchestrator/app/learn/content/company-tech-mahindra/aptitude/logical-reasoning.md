@@ -161,6 +161,6 @@ II. Sita is 20 years old.
 **Solution.** Neither statement alone is enough, but together they give 25. **Both statements together are needed.**
 :::
 
-:::practice aptitude
+:::practice aptitude sets=logical
 Practise reasoning questions in the Aptitude Trainer.
 :::

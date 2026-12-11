@@ -277,6 +277,6 @@ Assumption: I. People want whiter teeth.
 For seating puzzles, place the fixed facts first (an end seat, the middle), then the "immediately next to" facts, and only then the "not" facts.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=reasoning
 Practise Logical Reasoning in the Aptitude Trainer.
 :::

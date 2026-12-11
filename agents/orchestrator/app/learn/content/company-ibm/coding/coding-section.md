@@ -158,6 +158,6 @@ Expected sum n(n + 1)/2 minus the actual sum. In C or Java, use a long for large
 After the sample tests pass, try your own edge cases with HackerRank's custom input: one element, all values equal, zero and very large values.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise easy problems in Coding Practice.
 :::

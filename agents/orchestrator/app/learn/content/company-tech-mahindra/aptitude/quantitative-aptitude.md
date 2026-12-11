@@ -243,6 +243,6 @@ A company has 120 employees in department A, 80 in B and 200 in C. What share of
 Since you cannot go back, do not spend more than 90 seconds on one question. Make your best choice and move on.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=quant
 Practise these topics with timed questions in the Aptitude Trainer.
 :::

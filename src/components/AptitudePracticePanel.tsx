@@ -3,6 +3,7 @@ import { RETRY_START_TEST, type AptitudeFlowState } from "../lib/aptitudeFlow";
 import { getMixedTestConfig, saveMixedTestConfig, type MixedTestCategory, type MixedTestConfig } from "../lib/aptitudeApi";
 import { renderMessageText } from "../lib/messageText";
 import { learnerGoal, learnerLevel } from "../lib/learnerContext";
+import { aptitudeSetsFor, PRACTICE_MENU, PRACTICE_START } from "../lib/companyPractice";
 
 const LEVEL_DIFFICULTY = { beginner: "Easy", medium: "Medium", hard: "Hard", professional: "Professional" } as const;
 
@@ -84,7 +85,7 @@ function ExitTestControl({ onExit, pending = false }: { onExit: () => void; pend
   </>;
 }
 
-export default function AptitudePracticePanel({ state, onChoose, onExpire, hintPending = false, exitPending = false }: { state: AptitudeFlowState; onChoose: (value: string) => void; onExpire: () => void; hintPending?: boolean; exitPending?: boolean }) {
+export default function AptitudePracticePanel({ state, onChoose, onExpire, hintPending = false, exitPending = false }: { state: AptitudeFlowState; onChoose: (value: string, label?: string) => void; onExpire: () => void; hintPending?: boolean; exitPending?: boolean }) {
   const [config, setConfig] = useState<MixedTestConfig | null>(null);
   const [draft, setDraft] = useState<MixedTestCategory[]>([]);
   const [loading, setLoading] = useState(false);
@@ -196,6 +197,17 @@ export default function AptitudePracticePanel({ state, onChoose, onExpire, hintP
       </div>
       </section>
     </div>;
+  }
+
+  // Opened from a Company Prep lesson: that company's sections first.
+  if (state.step === "awaiting_mode" && state.practice) {
+    const { companyName } = state.practice;
+    const sets = aptitudeSetsFor(state.practice);
+    return <section className="aptitude-practice-panel" aria-label={`${companyName} aptitude practice`}>
+      <div className="aptitude-panel-heading"><span className="aptitude-panel-eyebrow">{companyName.toUpperCase()} PREP</span><h2>{sets.length === 1 ? sets[0].label : `Practise the ${companyName} aptitude sections`}</h2><p>10 questions at your level ({LEVEL_DIFFICULTY[learnerLevel("aptitude_agent")]}), on the topics {companyName} tests.</p></div>
+      <div className="aptitude-category-grid">{sets.map((set) => <button type="button" key={set.id} onClick={() => onChoose(`${PRACTICE_START}:${set.id}`, set.label)}><span>{CATEGORY_ICONS[set.category]}</span><strong>{set.label}</strong><small>{set.topics.slice(0, 5).join(" · ")}{set.topics.length > 5 ? " …" : ""}</small><em>10 questions · {set.category}</em></button>)}</div>
+      <div className="aptitude-panel-actions"><span>Want a Mixed Test or another category?</span><button type="button" onClick={() => onChoose(PRACTICE_MENU, "Choose something else")}>Choose something else</button></div>
+    </section>;
   }
 
   if (state.step === "awaiting_mode") {

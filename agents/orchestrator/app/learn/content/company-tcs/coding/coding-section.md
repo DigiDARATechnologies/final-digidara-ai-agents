@@ -189,6 +189,6 @@ This is **Kadane's algorithm**: at each step either extend the current run or st
 - Avoid nested loops over large inputs when a single pass works.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Solve more array and string problems in Coding Practice.
 :::

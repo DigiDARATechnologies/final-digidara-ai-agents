@@ -73,6 +73,6 @@ Do not try random answers to "test" a game. Wrong answers usually lower your sco
 The best preparation is short daily practice: 15 minutes of logic grids, digit puzzles and memory games for two weeks. The next lesson has practice questions for the digit, switch, grid and pattern games.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=games
 Practise logical reasoning in the Aptitude Trainer.
 :::

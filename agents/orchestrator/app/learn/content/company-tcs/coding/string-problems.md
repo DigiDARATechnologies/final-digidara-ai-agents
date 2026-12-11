@@ -127,6 +127,6 @@ print(max(words, key=len))
 Edge cases to test for every string problem: an empty line, one character, all characters the same, uppercase and lowercase mixed, and extra spaces between words.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=strings
 Solve more string problems in Coding Practice.
 :::

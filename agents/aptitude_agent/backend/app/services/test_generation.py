@@ -351,7 +351,7 @@ def build_slots(category=None,seed=None,category_counts=None,technical_language=
     return slots
 
 
-def build_category_slots(category,level,topics=None,seed=None,technical_language=None,rigor=None,technical_role=None,technical_skills=()):
+def build_category_slots(category,level,topics=None,seed=None,technical_language=None,rigor=None,technical_role=None,technical_skills=(),keep_topics=False):
     if category not in CATEGORIES:raise ValueError("Choose a valid aptitude category")
     if level not in CATEGORY_LEVELS:raise ValueError("Choose Beginner, Intermediate or Advanced")
     # Explicit topics are already a history-aware attempt schedule selected by
@@ -366,7 +366,9 @@ def build_category_slots(category,level,topics=None,seed=None,technical_language
         topics=(list(topics) if topics is not None else select_weighted_topic_names(
             topic_definitions_for(category),[],CATEGORY_PRACTICE_QUESTION_COUNT,_topic_rng(seed),
         ))
-    if category == "Technical Aptitude" and technical_role and technical_skills:
+    # keep_topics: a Company Prep lesson chose these topics (e.g. Pseudocode),
+    # so the saved-skill schedule below must not replace them.
+    if category == "Technical Aptitude" and technical_role and technical_skills and not keep_topics:
         skill_topics = list(role_skill_topics_for_level(technical_role, technical_skills, level))
         if skill_topics:
             # Always construct the category schedule from the saved-skill

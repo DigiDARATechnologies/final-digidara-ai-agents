@@ -144,6 +144,6 @@ Assume A1 = 10, A2 = 20, A3 = 30, A4 = "N/A" (text), and B1 = 45.
 Open Excel and type the formulas in the table above yourself. Five minutes of practice makes these answers stick far better than reading.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=ms-office
 Practise more application and computer basics questions in the Aptitude Trainer.
 :::

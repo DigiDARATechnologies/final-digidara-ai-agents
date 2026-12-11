@@ -86,6 +86,6 @@ For puzzles and DSA questions, think out loud. Say your first idea, even if it i
 Practise a Digital or Prime-level technical interview in the Mock Interview Agent.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=oop
 Practise data structure problems in Coding Practice.
 :::

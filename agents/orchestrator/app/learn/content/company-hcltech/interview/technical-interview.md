@@ -107,6 +107,6 @@ HCLTech technical interviews are often short. Answer in two or three sentences, 
 Practise an HCLTech technical round in the Mock Interview Agent.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=oop
 Practise interview coding questions in Coding Practice.
 :::

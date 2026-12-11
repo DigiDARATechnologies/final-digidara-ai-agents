@@ -59,6 +59,6 @@ Vague answers without examples are the most common weakness in IBM HR rounds. Fo
 Practise an IBM HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Build confidence in spoken answers with the Communication Coach.
 :::

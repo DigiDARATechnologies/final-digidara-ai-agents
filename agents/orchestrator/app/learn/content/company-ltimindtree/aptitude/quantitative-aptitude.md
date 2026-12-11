@@ -210,6 +210,6 @@ A cuboid is 10 cm × 8 cm × 6 cm. Find its volume and total surface area.
 Check your answer against the question once: did it ask for the larger number, the original price or the total? Many wrong answers solve the right equation for the wrong value.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=quant
 Practise these topics with timed questions in the Aptitude Trainer.
 :::

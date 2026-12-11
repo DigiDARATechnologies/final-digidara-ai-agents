@@ -65,6 +65,6 @@ Keep answers to about one minute. Long, rambling answers in the HR part are repo
 Practise an Accenture HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Build confidence in spoken English with the Communication Coach.
 :::

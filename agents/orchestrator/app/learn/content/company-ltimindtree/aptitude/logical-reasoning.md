@@ -166,6 +166,6 @@ II. n is divisible by 2.
 **Solution.** Neither alone is enough, but together n is divisible by both 2 and 3, so by 6. **Both statements together are needed.**
 :::
 
-:::practice aptitude
+:::practice aptitude sets=logical
 Practise reasoning questions in the Aptitude Trainer.
 :::

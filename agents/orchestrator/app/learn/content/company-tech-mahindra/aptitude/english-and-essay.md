@@ -122,6 +122,6 @@ About **10 – 15 questions in about 15 minutes** (as reported). The questions b
 Avoid informal language ("gonna", "u", "lots of stuff") and very long sentences. Short, correct sentences score better than complex ones with mistakes.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=essay
 Practise grammar and writing with the Communication Coach.
 :::

@@ -216,6 +216,6 @@ Stop as soon as the running total reaches the need. If the loop ends, the food w
 Read the function's return type and the "if no answer" rule before coding. Many Accenture test cases check exactly those edge cases.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise easy problems in Coding Practice.
 :::

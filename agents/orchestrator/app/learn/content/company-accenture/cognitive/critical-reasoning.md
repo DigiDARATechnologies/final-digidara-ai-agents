@@ -161,6 +161,6 @@ II. Road traffic in the city centre fell.
 In argument questions, look for the option that gives **another explanation** (weakens) or **direct evidence** (strengthens). Options that are true but unrelated are distractors.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=critical
 Practise reasoning and problem-solving questions in the Aptitude Trainer.
 :::

@@ -202,6 +202,6 @@ Find the odd one out: Mercury, Venus, Moon, Mars
 - Clock angle = |30H − 5.5M|
 :::
 
-:::practice aptitude
+:::practice aptitude sets=reasoning
 Practise Logical Reasoning in the Aptitude Trainer.
 :::

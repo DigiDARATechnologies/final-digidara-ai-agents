@@ -124,6 +124,6 @@ Read the passage and answer the questions.
 Do not choose an answer just because it is true in real life. Choose it only if the passage says it or clearly implies it.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Improve your grammar and vocabulary with the Communication Coach.
 :::

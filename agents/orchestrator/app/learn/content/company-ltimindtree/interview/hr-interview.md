@@ -65,6 +65,6 @@ Do not call the company only by its old name without knowing about the rename. S
 Practise an LTM HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Build confidence in spoken English with the Communication Coach.
 :::

@@ -68,7 +68,7 @@ Keep an error notebook from Day 1. Every wrong answer goes in it with the correc
 Start Week 1 in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise coding problems in Coding Practice.
 :::
 

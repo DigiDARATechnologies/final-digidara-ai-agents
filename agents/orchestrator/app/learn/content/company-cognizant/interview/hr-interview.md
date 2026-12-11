@@ -68,6 +68,6 @@ Saying "no" to relocation or shifts without a genuine reason is one of the most 
 Practise a Cognizant HR round in the Mock Interview Agent.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=hr
 Build confidence in spoken answers with the Communication Coach.
 :::

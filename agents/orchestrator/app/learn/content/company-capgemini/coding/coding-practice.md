@@ -167,6 +167,6 @@ Sort by start. If the next interval starts before the current one ends, extend i
 In the Senior Analyst interview, you may be asked to explain or improve one of your solutions. Know the brute-force idea, the faster idea and the complexity of both for every problem above.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise medium problems in Coding Practice.
 :::

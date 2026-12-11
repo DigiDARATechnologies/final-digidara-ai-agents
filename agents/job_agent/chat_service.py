@@ -364,7 +364,9 @@ def _role_scope(requested_titles: List[str], profile: Dict[str, Any]) -> List[st
     roles. Any job shown must fit them, whether or not the message said "jobs":
     the model can choose to show jobs too, and without this a Data Analyst with
     Python skills was shown Python Developer jobs."""
-    return list(requested_titles or profile.get("preferred_titles") or [])
+    # Only a role the learner asked for limits the jobs shown. A saved target
+    # role ranks matching jobs higher (score_job) but never hides other roles.
+    return list(requested_titles or [])
 
 
 # Words employers use for the same thing in a title.
@@ -2904,41 +2906,27 @@ def _handle_onboarding_step(
         profile["onboarding_step"] = "completed"
         profile["profile_completed"] = 1
 
-        preferred_locations = profile.get("preferred_locations") or []
-        preferred_mode = profile.get("preferred_work_mode") or None
-        preferred_titles = profile.get("preferred_titles") or []
+        # The saved role/city only rank the first matches (score_job and the
+        # soft location ordering in _get_top_matched_jobs); nothing is hidden.
         matched_jobs, _ = _get_top_matched_jobs(
             cursor,
             profile,
             user_id=user_id,
             limit=6,
-            location_filter=preferred_locations or None,
-            strict_location=bool(preferred_locations or preferred_mode),
-            work_mode_filter=preferred_mode,
-            title_filter=preferred_titles or None,
-            strict_titles=bool(preferred_titles),
         )
         user_name = profile.get("full_name") or "there"
         if not matched_jobs:
-            location_text = ", ".join(preferred_locations)
-            role_text = ", ".join(preferred_titles)
-            scope_parts = [part for part in (role_text, location_text or preferred_mode) if part]
-            scope_text = f" for **{' in '.join(scope_parts)}**" if scope_parts else ""
             return {
                 "reply": (
-                    f"Your profile is complete, {user_name}. I couldn’t find any active exact-role jobs{scope_text} "
-                    "in the SkillDARA portal right now. I won’t substitute jobs from other locations or unrelated roles."
+                    f"Your profile is complete, {user_name}. There are no active jobs "
+                    "in the SkillDARA portal right now. Ask me for any role or city and I'll search again."
                 ),
                 "show_jobs": True,
-                "suggested_actions": [
-                    {"label": "Search related roles", "value": "SEARCH_RELATED_ROLES"},
-                    {"label": "Search other locations", "value": "SEARCH_OTHER_LOCATIONS"},
-                    {"label": "Search Remote jobs", "value": "SEARCH_REMOTE_JOBS"},
-                ],
+                "suggested_actions": [],
                 "matched_jobs": [],
                 "updated_profile": _build_profile_response_dict(profile, ["profile completed"]),
             }
-        intro = f"🎉 All set, {user_name}! Your profile is complete.\n\nHere are your exact-role matches based on your skills and preferences:"
+        intro = f"🎉 All set, {user_name}! Your profile is complete.\n\nHere are the jobs that best match your skills and preferences:"
         formatted_reply = format_job_listings_markdown(matched_jobs[:4], intro=intro)
         return {
             "reply": formatted_reply,
@@ -3043,9 +3031,11 @@ def _resolve_search_context(message: str, profile: Dict[str, Any], history=None)
     if re.search(r"\b(?:what|which)\s+(?:is|are)\s+my\b", text):
         return None
     inherited = previous if (followup or action or re.search(r"\b(?:more|next)\b", text)) else {}
-    resolved_titles = titles or list(inherited.get("titles", profile.get("preferred_titles")) or [])
-    resolved_locations = locations or list(inherited.get("locations", profile.get("preferred_locations")) or [])
-    resolved_mode = mode or (None if locations else inherited.get("work_mode", profile.get("preferred_work_mode")) or None)
+    # Follow-ups keep what the learner asked earlier in this conversation;
+    # the saved profile role/city/work mode never narrows a search.
+    resolved_titles = titles or list(inherited.get("titles") or [])
+    resolved_locations = locations or list(inherited.get("locations") or [])
+    resolved_mode = mode or (None if locations else inherited.get("work_mode") or None)
     if mode == "remote" and not locations:
         resolved_locations = ["Remote"]
     more = bool(inherited and re.search(r"\b(?:more|next)\b", text) and not (titles or locations or mode))
@@ -3276,16 +3266,18 @@ def _chat_with_job_agent(
 
         requested_locations = explicit_locs
         requested_mode = explicit_work_mode
-        if search_requested and not requested_locations and (
-            preferred_location_reference or profile.get("preferred_locations")
-        ):
+        # No saved restriction: a search is limited only by the role, city or
+        # work mode named in the message. The saved city/work mode is used only
+        # when the learner explicitly asks for "my preferred location"; the
+        # saved role only as the base of an explicit "related roles" search.
+        if search_requested and not requested_locations and preferred_location_reference:
             requested_locations = list(profile.get("preferred_locations") or [])
         if remote_search:
             requested_locations = ["Remote"]
             requested_mode = "remote"
-        elif search_requested and not requested_mode and not explicit_locs:
+        elif search_requested and not requested_mode and not explicit_locs and preferred_location_reference:
             requested_mode = profile.get("preferred_work_mode") or None
-        requested_titles = explicit_titles or (list(profile.get("preferred_titles") or []) if search_requested else [])
+        requested_titles = explicit_titles or (list(profile.get("preferred_titles") or []) if related_search else [])
         search_role_labels = list(requested_titles)
         if related_search and requested_titles:
             related_titles = set()

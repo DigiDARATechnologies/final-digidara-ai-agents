@@ -12,7 +12,8 @@
     "Find the pattern in a series",
     "Decode letter and number codes",
     "Solve blood-relation and direction puzzles",
-    "Judge syllogism conclusions"
+    "Judge syllogism conclusions",
+    "Solve advanced puzzles, truth-teller problems and constraint-based questions"
   ],
   "chapters": [
     {
@@ -73,6 +74,34 @@
         "mathematical-operations-and-inequalities",
         "cause-effect-and-assertion-reason",
         "puzzles-and-brain-teasers"
+      ]
+    },
+    {
+      "id": "reasoning-skills",
+      "title": "Intermediate reasoning",
+      "summary": "Series completion, sequences, input–output, grids, assumptions, selection rules, truth-tellers and decisions.",
+      "lessons": [
+        "series-completion",
+        "logical-sequence",
+        "input-output",
+        "grid-puzzles-and-grid-shifting",
+        "assumptions-and-courses-of-action",
+        "matrix-and-selection-criteria",
+        "truth-teller-problems",
+        "decision-making"
+      ]
+    },
+    {
+      "id": "advanced-reasoning",
+      "title": "Advanced reasoning",
+      "summary": "Binary logic, constraint puzzles, networks, advanced data sufficiency, complex seating and critical reasoning.",
+      "lessons": [
+        "binary-logic-and-logical-deductions",
+        "constraint-and-multi-condition-puzzles",
+        "network-logic",
+        "advanced-data-sufficiency",
+        "complex-seating-and-advanced-puzzles",
+        "advanced-cause-effect-and-critical-reasoning"
       ]
     }
   ]

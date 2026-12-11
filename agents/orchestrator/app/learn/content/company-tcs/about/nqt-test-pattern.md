@@ -60,6 +60,6 @@ Each section is timed separately. When a section's timer ends you move on automa
 In coding, a solution that passes all test cases is worth much more than two half-finished ones. Finish one completely before you touch the other.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=numerical,reasoning,verbal
 Take a timed aptitude test in the Aptitude Trainer to build your speed.
 :::

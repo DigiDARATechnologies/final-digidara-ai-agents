@@ -1,5 +1,6 @@
 import type { ChatOption, User } from "../types";
 import { beginnerToAdvanced, displayRole, learnerGoal, learnerLevel } from "./learnerContext";
+import { aptitudeSetsFor, PRACTICE_MENU, PRACTICE_START, practiceWelcome, type PracticeContext } from "./companyPractice";
 import { abandonAptitudeTest, createAptitudeTest, ensureAptitudeSession, getAptitudeQuestion, getMixedTestConfig, saveMixedTestConfig, getAptitudeResults, requestAptitudeHint, submitAptitudeAnswer, skipAptitudeQuestion, downloadAptitudeReport, type AptitudeQuestion } from "./aptitudeApi";
 
 export type AptitudeStep = "awaiting_mode" | "awaiting_category" | "awaiting_level" | "awaiting_language" | "awaiting_question" | "awaiting_next_question" | "completed";
@@ -13,7 +14,11 @@ export function exitScoreText(result: { answered_count?: number; correct_count?:
   return `Test exited. ${score}\n\nYou can start a new Category or Mixed Test.`;
 }
 
-export interface AptitudeFlowState { step: AptitudeStep; mode?: "mixed" | "category_practice"; category?: string; level?: "Beginner" | "Intermediate" | "Advanced"; technicalLanguage?: TechnicalLanguage; sessionToken?: string; testId?: string; question?: AptitudeQuestion; score?: number; totalQuestions?: number; hintsRemaining?: number; hintText?: string; hintError?: string; startError?: string; tokenInterrupted?: boolean; }
+export interface AptitudeFlowState { step: AptitudeStep; mode?: "mixed" | "category_practice"; category?: string; level?: "Beginner" | "Intermediate" | "Advanced"; technicalLanguage?: TechnicalLanguage; sessionToken?: string; testId?: string; question?: AptitudeQuestion; score?: number; totalQuestions?: number; hintsRemaining?: number; hintText?: string; hintError?: string; startError?: string; tokenInterrupted?: boolean;
+  /** Company Prep: the lesson's topics for Category Practice (sent only when set). */
+  topics?: string[];
+  /** Company Prep: the box this chat was opened from, until the learner picks a start. */
+  practice?: PracticeContext; }
 export interface AptitudeFlowMessage { text: string; options?: ChatOption[]; }
 const categories = ["Quantitative Aptitude", "Logical Reasoning", "Verbal Ability", "Analytical Reasoning", "Computer Fundamentals", "Technical Aptitude"];
 const categoryOptions = categories.map((value) => ({ label: value, value }));
@@ -155,7 +160,7 @@ async function startTest(state: AptitudeFlowState, user?: User) {
     learner_level: learnerLevel("aptitude_agent"),
     ...(goal ? { target_role: goal.targetRole, target_skills: goal.skills } : {}),
   };
-  if (state.mode === "category_practice") Object.assign(payload, { category: state.category, level: state.level });
+  if (state.mode === "category_practice") Object.assign(payload, { category: state.category, level: state.level, ...(state.topics?.length ? { topics: state.topics } : {}) });
   const created = await createAptitudeTest(state.sessionToken!, payload);
   const question = await getAptitudeQuestion(state.sessionToken!, created.test_id);
   return { state: { ...state, step: "awaiting_question" as const, testId: created.test_id, question, totalQuestions: question.total_questions, hintsRemaining: question.hints_remaining, startError: undefined }, messages: [questionMessage(question)] };
@@ -176,14 +181,32 @@ async function startTestWithRetry(state: AptitudeFlowState, user?: User) {
   }
 }
 
-export async function openAptitudeChat(user: User) {
+/** Company Prep: start the set the learner picked, or show the usual menu. */
+async function handleCompanyPractice(state: AptitudeFlowState, practice: PracticeContext, value: string, user?: User) {
+  const setId = value.slice(PRACTICE_START.length + 1);
+  const set = aptitudeSetsFor(practice).find((item) => item.id === setId);
+  if (!set) return { state: { ...state, practice }, messages: [practiceWelcome(practice)] };
+  return await startTestWithRetry({ ...state, mode: "category_practice", category: set.category, level: learnerPracticeLevel(), topics: set.topics }, user);
+}
+
+/** `practice` is set only when a Company Prep lesson opens the chat; without it this is the usual opening. */
+export async function openAptitudeChat(user: User, practice?: PracticeContext) {
   const state = createInitialAptitudeState();
-  try { const { sessionToken } = await ensureAptitudeSession(user); localStorage.setItem(`digidara_aptitude_token_${user.email.toLowerCase()}`, sessionToken); return { state: { ...state, sessionToken }, messages: [initialAptitudeMessage(user)] }; }
+  try { const { sessionToken } = await ensureAptitudeSession(user); localStorage.setItem(`digidara_aptitude_token_${user.email.toLowerCase()}`, sessionToken);
+    if (practice) return { state: { ...state, sessionToken, practice }, messages: [practiceWelcome(practice, user.name.split(" ")[0])] };
+    return { state: { ...state, sessionToken }, messages: [initialAptitudeMessage(user)] }; }
   catch (error) { return { state, messages: [{ text: `I could not connect to Aptitude: ${(error as Error).message}`, options: [{ label: "Try again", value: "retry" }] }] }; }
 }
 
 export async function handleAptitudeText(state: AptitudeFlowState, text: string, user?: User): Promise<{ state: AptitudeFlowState; messages: AptitudeFlowMessage[] }> {
   const value = text.trim();
+  // Company Prep start: handled once, then the chat is an ordinary Aptitude chat.
+  if (state.practice) {
+    const practice = state.practice;
+    state = { ...state, practice: undefined };
+    if (value.startsWith(`${PRACTICE_START}:`)) return await handleCompanyPractice(state, practice, value, user);
+    if (value === PRACTICE_MENU) return { state, messages: [user ? initialAptitudeMessage(user) : { text: "What would you like to practice?", options: MODE_OPTIONS }] };
+  }
   try {
     // Reuses the already-chosen mode/category/level/language on `state` -- the student
     // never has to reconfigure the test just because generation failed once.

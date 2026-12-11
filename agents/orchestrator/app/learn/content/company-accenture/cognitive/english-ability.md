@@ -105,6 +105,6 @@ S: Human agents could then focus on complex problems.
 For "not given" or "except" questions, check each option against the passage and cross out those it mentions. The one left is the answer.
 :::
 
-:::practice communication-coach
+:::practice communication-coach focus=writing
 Improve your grammar and vocabulary with the Communication Coach.
 :::

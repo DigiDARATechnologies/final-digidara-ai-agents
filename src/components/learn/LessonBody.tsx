@@ -1,14 +1,24 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
 import { findAgent } from "../../data/agents";
 import { highlight } from "../../lib/learnHighlight";
 import { parseBlocks, parseQa, renderInline, type Block } from "../../lib/learnMarkdown";
+import { parsePracticeArg, practiceContextFor, practiceLabel, type PracticeContext } from "../../lib/companyPractice";
+
+/** Opens an agent from a "Practise this" box; a Company Prep lesson also sends what to practise. */
+export type OpenAgent = (agentId: string, practice?: PracticeContext) => void;
+
+/** The company course a lesson belongs to: its practice boxes open the agent on the lesson's topics. */
+export interface PracticeSource { company: string; companyName: string; lesson?: string }
+const PracticeSourceContext = createContext<PracticeSource | undefined>(undefined);
 
 export interface LessonBodyProps {
   body: string;
   kind: string;
   /** Opens an agent from a "Practise this" box. Without it the box is text only. */
-  onOpenAgent?: (agentId: string) => void;
+  onOpenAgent?: OpenAgent;
+  /** Set for Company Prep lessons only. */
+  practiceSource?: PracticeSource;
 }
 
 const CALLOUTS: Record<string, { icon: string; label: string }> = {
@@ -44,23 +54,30 @@ function CodeBox({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-function Callout({ block, onOpenAgent }: { block: Extract<Block, { t: "callout" }>; onOpenAgent?: (id: string) => void }) {
+function Callout({ block, onOpenAgent }: { block: Extract<Block, { t: "callout" }>; onOpenAgent?: OpenAgent }) {
+  const source = useContext(PracticeSourceContext);
   const known = CALLOUTS[block.kind];
   const meta = known ?? CALLOUTS.note;
-  const agent = block.kind === "practice" ? findAgent(block.arg) : undefined;
+  // ":::practice <agent> key=value ...": the settings matter only in Company Prep.
+  const practiceArg = block.kind === "practice" ? parsePracticeArg(block.arg) : undefined;
+  const agent = practiceArg ? findAgent(practiceArg.agentId) : undefined;
+  const practice = agent && practiceArg ? practiceContextFor(agent.kind, practiceArg.settings, source) : undefined;
   const title = block.kind === "example" && block.arg ? block.arg : meta.label;
   return (
     <aside className={`lh-callout kind-${known ? block.kind : "note"}`}>
       <header><span aria-hidden="true">{meta.icon}</span><b>{block.kind === "example" ? `${meta.label}: ${title}` : title}</b></header>
       <div className="lh-callout-body"><Blocks blocks={block.blocks} onOpenAgent={onOpenAgent} /></div>
       {agent && onOpenAgent && (
-        <button type="button" className="lh-callout-action" onClick={() => onOpenAgent(agent.id)}>Open {agent.name} →</button>
+        <div className="lh-callout-actions">
+          <button type="button" className="lh-callout-action" onClick={() => onOpenAgent(agent.id, practice)}>Open {agent.name} →</button>
+          {practice && <small className="lh-callout-hint">Starts on {practiceLabel(practice)}</small>}
+        </div>
       )}
     </aside>
   );
 }
 
-export function Blocks({ blocks, onOpenAgent }: { blocks: Block[]; onOpenAgent?: (id: string) => void }): ReactNode {
+export function Blocks({ blocks, onOpenAgent }: { blocks: Block[]; onOpenAgent?: OpenAgent }): ReactNode {
   return (
     <>
       {blocks.map((block, index) => {
@@ -102,7 +119,7 @@ export function Blocks({ blocks, onOpenAgent }: { blocks: Block[]; onOpenAgent?:
 const LEVEL_LABEL: Record<string, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
 
 /** Interview questions: each one a card that opens to its answer, with a filter by level. */
-function QaList({ body, onOpenAgent }: { body: string; onOpenAgent?: (id: string) => void }) {
+function QaList({ body, onOpenAgent }: { body: string; onOpenAgent?: OpenAgent }) {
   const qa = parseQa(parseBlocks(body));
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState<Set<string>>(() => new Set(qa.items.slice(0, 1).map((q) => q.id)));
@@ -149,7 +166,12 @@ function QaList({ body, onOpenAgent }: { body: string; onOpenAgent?: (id: string
   );
 }
 
-export default function LessonBody({ body, kind, onOpenAgent }: LessonBodyProps) {
-  if (kind === "qa") return <QaList key={body} body={body} onOpenAgent={onOpenAgent} />;
-  return <div className="lh-prose"><Blocks blocks={parseBlocks(body)} onOpenAgent={onOpenAgent} /></div>;
+export default function LessonBody({ body, kind, onOpenAgent, practiceSource }: LessonBodyProps) {
+  return (
+    <PracticeSourceContext.Provider value={practiceSource}>
+      {kind === "qa"
+        ? <QaList key={body} body={body} onOpenAgent={onOpenAgent} />
+        : <div className="lh-prose"><Blocks blocks={parseBlocks(body)} onOpenAgent={onOpenAgent} /></div>}
+    </PracticeSourceContext.Provider>
+  );
 }

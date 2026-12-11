@@ -37,6 +37,6 @@ Common reasons candidates report for rejection: failing the coding test's hidden
 - **Projects** that use cloud, APIs or data show the skills IBM teams use.
 - **Curiosity**: asking a thoughtful question at the end of the interview, such as about the technologies your team uses, leaves a good impression.
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Build coding speed in Coding Practice.
 :::

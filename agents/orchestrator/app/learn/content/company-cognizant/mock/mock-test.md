@@ -190,6 +190,6 @@ Check every starting position. Using `s.count(t)` would give 2 for `aaaa` and `a
 Take more timed tests in the Aptitude Trainer.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Practise more coding problems in Coding Practice.
 :::

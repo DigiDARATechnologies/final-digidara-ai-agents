@@ -49,6 +49,6 @@ Candidates report that every stage can eliminate you, and the online assessment 
 - Training on the technologies of your team, often including IBM's own learning platforms and digital badges
 - Joining dates can take several months; keep checking your email
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Start coding practice in Coding Practice.
 :::

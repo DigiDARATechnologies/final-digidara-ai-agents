@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import CareerPlanPanel from "./CareerPlanPanel";
 import Leaderboard from "./Leaderboard";
+import HiringVisibility from "./hire/HiringVisibility";
 import LearnerProfileForm, { cleanProfileText, type ProfileInput } from "./LearnerProfileForm";
 import MemoryPanel from "./MemoryPanel";
 import SkillsInput, { uniqueSkills } from "./SkillsInput";
@@ -447,6 +448,8 @@ export default function ReadinessView({ summary, onSummaryChange, onBack, onToas
         {error && <p className="form-error" role="alert">{error}</p>}
 
         <Leaderboard onToast={onToast} compact />
+
+        <HiringVisibility onToast={onToast} />
 
         <CareerPlanPanel onToast={onToast} />
 

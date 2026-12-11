@@ -280,7 +280,7 @@ describe("Job Agent flow", () => {
     expect(result.messages[0].options?.some((option) => option.value.startsWith("open:javascript:"))).toBe(false);
   });
 
-  test("Show me more jobs requests the next strict location page and appends it", async () => {
+  test("Show me more jobs requests the next page, unrestricted by the saved city and work mode, and appends it", async () => {
     const first = sampleJob();
     const second = sampleJob({ id: 2, title: "Python Developer" });
     jest.mocked(getJobFeed).mockResolvedValue({
@@ -289,13 +289,18 @@ describe("Job Agent flow", () => {
     const state = {
       ...browsingState([first]),
       preferredLocations: ["Chennai"],
+      preferredWorkMode: "office",
       feedOffset: 1,
       hasMore: true,
     };
 
     const result = await handleJobFetchText(state, "Show me more jobs");
 
-    expect(getJobFeed).toHaveBeenCalledWith(expect.objectContaining({ location: "Chennai", limit: 5, offset: 1 }));
+    expect(getJobFeed).toHaveBeenCalledWith(expect.objectContaining({ limit: 5, offset: 1 }));
+    // The saved city and work mode rank jobs on the server; they never restrict the feed.
+    const sentFilters = jest.mocked(getJobFeed).mock.calls.at(-1)?.[0] ?? {};
+    expect(sentFilters).not.toHaveProperty("location");
+    expect(sentFilters).not.toHaveProperty("work_mode");
     expect(result.state.feed.map((job) => job.id)).toEqual([1, 2]);
     expect(result.state.hasMore).toBe(false);
   });

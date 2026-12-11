@@ -172,6 +172,6 @@ print(prev[len(b)])
 DP checklist: (1) what does dp[i] or dp[i][j] mean? (2) what is the base case? (3) how does a state depend on smaller ones? (4) where is the final answer? Write these four lines before any code.
 :::
 
-:::practice leetcode
+:::practice leetcode focus=advanced
 Practise greedy and DP problems in Coding Practice.
 :::

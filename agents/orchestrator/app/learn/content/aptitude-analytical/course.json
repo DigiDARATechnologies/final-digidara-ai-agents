@@ -1,0 +1,57 @@
+{
+  "slug": "aptitude-analytical",
+  "title": "Analytical Reasoning",
+  "track": "aptitude",
+  "level": "Intermediate",
+  "icon": "AR",
+  "color": "#2b8a3e",
+  "order": 4,
+  "kind": "tutorial",
+  "summary": "Find structure in information: patterns, tables, rules, caselets, schedules, optimization, inference and scenarios.",
+  "outcomes": [
+    "Spot patterns and classify items by rules",
+    "Read tables and charts and analyse trends",
+    "Solve caselets, schedules and matrix problems",
+    "Optimise resources and decisions under constraints",
+    "Draw sound inferences and test hypotheses"
+  ],
+  "chapters": [
+    {
+      "id": "foundations",
+      "title": "Beginner",
+      "summary": "Patterns, tables, rules, caselets, sets and puzzles.",
+      "lessons": [
+        "pattern-recognition-and-sequence-analysis",
+        "tables-and-simple-data-analysis",
+        "classification-and-rule-matching",
+        "basic-caselets-and-simple-arrangements",
+        "set-analysis-and-relationships",
+        "logical-puzzles-and-critical-thinking"
+      ]
+    },
+    {
+      "id": "intermediate",
+      "title": "Intermediate",
+      "summary": "Charts and trends, conditional rules, scheduling, matrices and caselets.",
+      "lessons": [
+        "charts-trends-and-data-analysis",
+        "conditional-reasoning-and-decision-tables",
+        "scheduling-and-ranking-analysis",
+        "matrix-reasoning",
+        "intermediate-and-advanced-caselets"
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": "Advanced",
+      "summary": "Multi-source data, optimization, inference, networks and scenarios.",
+      "lessons": [
+        "multi-source-and-complex-data-analysis",
+        "constraint-optimization-and-resource-allocation",
+        "analytical-inference-and-hypothesis-testing",
+        "network-and-flow-analysis",
+        "scenario-and-probabilistic-analysis"
+      ]
+    }
+  ]
+}

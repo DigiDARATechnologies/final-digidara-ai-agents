@@ -225,6 +225,6 @@ Print c
 A loop that doubles or halves its counter runs about log₂(n) times, not n times. This is a favourite trap.
 :::
 
-:::practice aptitude
+:::practice aptitude sets=pseudocode
 Practise more code-tracing questions in the Aptitude Trainer.
 :::

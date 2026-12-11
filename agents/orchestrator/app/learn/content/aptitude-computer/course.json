@@ -1,0 +1,60 @@
+{
+  "slug": "aptitude-computer",
+  "title": "Computer Fundamentals",
+  "track": "aptitude",
+  "level": "Beginner",
+  "icon": "CF",
+  "color": "#1c7ed6",
+  "order": 6,
+  "kind": "tutorial",
+  "summary": "Hardware, memory, operating systems, networking, databases, cloud and security — the computer science questions in campus and technical aptitude tests.",
+  "outcomes": [
+    "Explain hardware, memory and data units",
+    "Convert between number systems",
+    "Solve CPU scheduling and page replacement questions",
+    "Understand OSI/TCP-IP, IP addressing and protocols",
+    "Answer database, cloud and security questions"
+  ],
+  "chapters": [
+    {
+      "id": "beginner",
+      "title": "Beginner",
+      "summary": "Hardware, memory, software, number systems, networks, databases and security basics.",
+      "lessons": [
+        "computer-basics-hardware-and-io",
+        "memory-storage-and-data-units",
+        "software-operating-systems-and-file-systems",
+        "number-systems-and-conversions",
+        "internet-networking-topologies-and-devices",
+        "database-and-cybersecurity-basics"
+      ]
+    },
+    {
+      "id": "intermediate",
+      "title": "Intermediate",
+      "summary": "Processes, memory, architecture, protocols, IP addressing, SQL, cloud and SDLC.",
+      "lessons": [
+        "processes-threads-and-cpu-scheduling",
+        "memory-management-and-virtual-memory",
+        "computer-architecture-and-memory-hierarchy",
+        "osi-tcp-ip-and-protocols",
+        "ip-addressing-and-ip-vs-mac",
+        "relational-databases-and-sql-fundamentals",
+        "cloud-web-and-virtualization",
+        "sdlc-and-system-software-architecture"
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": "Advanced",
+      "summary": "OS internals, transactions, distributed systems, security and advanced networking.",
+      "lessons": [
+        "os-internals-concurrency-and-deadlocks",
+        "transactions-indexing-and-query-optimization",
+        "distributed-systems-performance-and-scalability",
+        "cryptography-and-system-security",
+        "advanced-networking"
+      ]
+    }
+  ]
+}

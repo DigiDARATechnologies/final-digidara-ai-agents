@@ -185,6 +185,6 @@ print(max(a[0] * a[1], a[-1] * a[-2]))
 
 Two large negatives can give the biggest product, so compare the two smallest and the two largest.
 
-:::practice leetcode
+:::practice leetcode focus=basics
 Solve more easy and medium problems in Coding Practice.
 :::
