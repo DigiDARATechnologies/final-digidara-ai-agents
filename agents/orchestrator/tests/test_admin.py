@@ -284,6 +284,32 @@ def test_the_admin_gives_one_user_coins(api, seeded, database):
     assert api.post("/platform-admin/users/ravi/coins", headers=bearer("boss"), json={"coins": 0}).status_code == 422
 
 
+def test_the_admin_changes_one_users_plan(api, seeded, database):
+    before = api.get("/platform-admin/users/ravi", headers=bearer("boss")).json()["user"]["points"]
+    done = api.put("/platform-admin/users/ravi/plan", headers=bearer("boss"), json={"plan": "standard", "give_coins": True})
+    assert done.status_code == 200 and done.json()["plan_name"] == "Standard" and done.json()["coins"] == 500
+    body = api.get("/platform-admin/users/ravi", headers=bearer("boss")).json()
+    assert body["user"]["plan"] == "standard" and round(body["user"]["points"] - before, 2) == 500
+    assert {"id": "lifetime", "name": "SkillDARA AI Agents", "points": 3000} in body["plans"]
+    # Lifetime without its coins: the plan changes, the balance does not.
+    with database() as s:       # MySQL DATETIME has no fractions: keep the rows' order clear
+        s.query(Payment).filter_by(user_id="ravi", plan_id="standard").update({"paid_at": NOW - timedelta(minutes=2)})
+        s.commit()
+    assert api.put("/platform-admin/users/ravi/plan", headers=bearer("boss"), json={"plan": "lifetime", "give_coins": False}).status_code == 200
+    body = api.get("/platform-admin/users/ravi", headers=bearer("boss")).json()
+    assert body["user"]["plan"] == "lifetime" and round(body["user"]["points"] - before, 2) == 500
+    # Back to Free: the older plan payments stay, a new row ends the plan.
+    with database() as s:
+        s.query(Payment).filter_by(user_id="ravi", plan_id="lifetime").update({"paid_at": NOW - timedelta(minutes=1)})
+        s.commit()
+    assert api.put("/platform-admin/users/ravi/plan", headers=bearer("boss"), json={"plan": "free"}).json()["plan_name"] == "Free"
+    body = api.get("/platform-admin/users/ravi", headers=bearer("boss")).json()
+    assert body["user"]["plan"] == "free" and {"standard", "lifetime", "admin_free"} <= {p["plan_id"] for p in body["payments"]}
+    assert api.put("/platform-admin/users/ravi/plan", headers=bearer("boss"), json={"plan": "gold"}).status_code == 400
+    assert api.put("/platform-admin/users/ravi/plan", headers=bearer("asha"), json={"plan": "basic"}).status_code == 403
+    assert api.put("/platform-admin/users/nobody/plan", headers=bearer("boss"), json={"plan": "basic"}).status_code == 404
+
+
 # --- deleting a user (platform admin) ------------------------------------------
 
 @pytest.fixture
