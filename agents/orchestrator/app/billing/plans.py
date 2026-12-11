@@ -307,6 +307,8 @@ def payment_label(plan_id: str) -> str:
         return "Coins from your organization"
     if plan_id == "admin_coins":
         return "Coins from SkillDARA"
+    if plan_id == ADMIN_FREE_PLAN:
+        return "Moved to the Free plan by SkillDARA"
     if plan_id == "org_licence":
         return "College seat licence"
     if plan_id in PLANS:
@@ -332,6 +334,12 @@ def plan_name(plan_id: str) -> str:
     return "Free"
 
 
+# A paid Rs 0 row a platform admin records to end someone's plan: the
+# newest paid payments are read first, so it stops the older plan counting
+# without deleting that payment.
+ADMIN_FREE_PLAN = "admin_free"
+
+
 def active_plan(paid_payments, now: datetime | None = None) -> tuple[str, datetime | None]:
     """The user's current plan from their paid payments, newest first.
 
@@ -340,6 +348,8 @@ def active_plan(paid_payments, now: datetime | None = None) -> tuple[str, dateti
     """
     now = now or datetime.utcnow()
     for payment in paid_payments:
+        if payment.plan_id == ADMIN_FREE_PLAN:
+            return "free", None
         days = plan_period_days(payment.plan_id)
         if days is None or payment.paid_at is None:
             continue

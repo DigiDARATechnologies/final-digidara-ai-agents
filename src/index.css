@@ -2967,6 +2967,9 @@ html body .pv-avatar{ box-shadow:0 0 0 5px rgba(255,255,255,.9), 0 22px 44px -16
 }
 .admin-user-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
 .admin-user-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.admin-plan-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0 4px;font-size:13px;}
+.admin-plan-row select{padding:6px 10px;border-radius:8px;border:1px solid #d5d9e8;font-size:13px;}
+.admin-plan-row label{display:flex;gap:6px;align-items:center;}
 
 /* On a college's own subdomain: its logo and name at the top of the sidebar (Sidebar college prop) */
 .brand-college{ display:flex; align-items:center; gap:10px; min-width:0; }

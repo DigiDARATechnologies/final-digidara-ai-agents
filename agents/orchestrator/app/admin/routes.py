@@ -254,12 +254,15 @@ def user_detail(user_id: str, _admin: str = Depends(require_admin)) -> dict:
             row["uses"] += 1
             row["tokens"] += int(event.tokens or 0)
         paid = [p for p in payments if p.status == "paid"]
+        current_plan, plan_expires = active_plan(sorted(paid, key=lambda p: p.paid_at or p.created_at, reverse=True))
         return {
             "user": {
                 "id": user.id, "name": user.name, "email": user.email, "mobile": user.mobile or "", "is_admin": bool(user.is_admin),
                 "google": bool(user.google_id), "created_at": _iso(user.created_at), "token_balance": user.token_balance, "points": _user_points(user),
                 "consent_accepted_at": _iso(user.consent_accepted_at), "consent_policy_version": user.consent_policy_version,
+                "plan": current_plan, "plan_name": plan_name(current_plan), "plan_expires_at": _iso(plan_expires),
             },
+            "plans": [{"id": key, "name": plan["name"], "points": plan["points"]} for key, plan in PLANS.items()],
             "totals": {
                 "paid": _rupees(sum(p.amount for p in paid)), "payments": len(payments), "paid_payments": len(paid),
                 "tokens_bought": sum(credited_tokens(p) for p in paid),
@@ -367,6 +370,45 @@ def grant_user_coins(user_id: str, req: AdminGrantCoinsIn, admin_id: str = Depen
         session.commit()
         logger.warning("platform admin %s gave %d coins to user %s", admin_id, req.coins, user_id)
         return {"coins": req.coins, "points": _user_points(user)}
+    finally:
+        session.close()
+
+
+class AdminSetPlanIn(BaseModel):
+    plan: str = Field(min_length=1, max_length=32)       # a key of PLANS, or "free"
+    give_coins: bool = True                               # also credit the plan's coins
+
+
+@router.put("/users/{user_id}/plan")
+def set_user_plan(user_id: str, req: AdminSetPlanIn, admin_id: str = Depends(require_admin)) -> dict:
+    """Platform admin: put one user on a plan for free (a paid Rs 0 payment of
+    that plan, with its coins unless give_coins is off), or back on Free (an
+    "admin_free" row that ends the current plan). Nothing is deleted: the
+    newest paid row decides the plan, as for a real purchase."""
+    import uuid
+
+    from app.auth.service import add_credit
+    from app.billing.plans import ADMIN_FREE_PLAN
+
+    if req.plan != "free" and req.plan not in PLANS:
+        raise HTTPException(400, "Unknown plan.")
+    session = get_session()
+    try:
+        user = session.get(User, user_id, with_for_update=True)
+        if user is None:
+            raise HTTPException(404, "User not found.")
+        plan = PLANS.get(req.plan)
+        give = plan is not None and req.give_coins
+        tokens = int(plan["tokens"]) if give else 0
+        points = float(plan["points"]) if give else 0.0
+        session.add(Payment(user_id=user_id, plan_id=req.plan if plan else ADMIN_FREE_PLAN, amount=0, currency="INR",
+                            razorpay_order_id=f"manual_admin_{uuid.uuid4().hex}", razorpay_payment_id=None,
+                            status="paid", paid_at=datetime.utcnow(), credited_tokens=tokens, credited_points=points))
+        if give:
+            add_credit(user, tokens, points)
+        session.commit()
+        logger.warning("platform admin %s set user %s to plan %s (coins %s)", admin_id, user_id, req.plan, points)
+        return {"plan": req.plan, "plan_name": plan_name(req.plan) if plan else "Free", "coins": points}
     finally:
         session.close()
 
