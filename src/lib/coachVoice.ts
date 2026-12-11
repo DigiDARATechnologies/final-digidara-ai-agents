@@ -45,7 +45,7 @@ export interface CoachSpeechOptions {
   rate?: number;
   pitch?: number;
   volume?: number;
-  voiceName?: "nova" | "shimmer" | "alloy";
+  voiceName?: "nova" | "shimmer" | "alloy" | "onyx" | "echo" | "fable";
   speakerGender?: "male" | "female";
   authToken?: string;
   preferNeural?: boolean;
@@ -90,8 +90,8 @@ function pickGenderedVoice(gender?: "male" | "female"): SpeechSynthesisVoice | n
 
 /** Fallback: Play through calibrated Phase 1 browser voice. */
 export function playBrowserCoachSpeech(text: string, options: CoachSpeechOptions = {}): boolean {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    options.onEnd?.();
+  if (typeof window === "undefined" || !window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
+    (options.onError ?? options.onEnd)?.();
     return false;
   }
 
@@ -110,7 +110,7 @@ export function playBrowserCoachSpeech(text: string, options: CoachSpeechOptions
 
   utterance.onstart = () => options.onStart?.();
   utterance.onend = () => options.onEnd?.();
-  utterance.onerror = () => options.onEnd?.();
+  utterance.onerror = () => (options.onError ?? options.onEnd)?.();
 
   window.speechSynthesis.speak(utterance);
   return true;
@@ -136,24 +136,53 @@ export async function playCoachSpeech(text: string, options: CoachSpeechOptions 
 
   let naturalStarted = false;
   let naturalEnded = false;
-  const spoken = await speakNatural(formatted, {
-    onStart: () => {
-      naturalStarted = true;
-      options.onStart?.();
-    },
-    onEnd: () => {
-      naturalEnded = true;
-      if (naturalStarted) onEnd?.();
-    },
-  });
+  let ended = false;
+  const fireEndOnce = () => {
+    if (ended || mySession !== coachSpeechSession) return;
+    ended = true;
+    onEnd?.();
+  };
+
+  let spoken = false;
+  try {
+    spoken = await speakNatural(formatted, {
+      voice: options.voiceName,
+      speed: options.rate,
+      skipBrowserFallback: Boolean(options.speakerGender),
+      onStart: () => {
+        if (mySession !== coachSpeechSession) return;
+        naturalStarted = true;
+        options.onStart?.();
+      },
+      onEnd: () => {
+        naturalEnded = true;
+        if (naturalStarted) fireEndOnce();
+      },
+    });
+  } catch {
+    spoken = false;
+  }
 
   if (mySession !== coachSpeechSession) return;
   if (spoken) {
-    if (!naturalEnded) onEnd?.();
+    // speakNatural() resolves true when the first chunk starts playing;
+    // do not fire onEnd here unless playback somehow already ended without onStart.
+    if (naturalEnded && !naturalStarted) fireEndOnce();
     return;
   }
 
-  playBrowserCoachSpeech(text, options);
+  playBrowserCoachSpeech(text, {
+    ...options,
+    onStart: () => {
+      if (mySession === coachSpeechSession) options.onStart?.();
+    },
+    onEnd: fireEndOnce,
+    onError: () => {
+      if (ended || mySession !== coachSpeechSession) return;
+      ended = true;
+      (options.onError ?? options.onEnd)?.();
+    },
+  });
 }
 
 /** Compatibility helper for existing SpeechSynthesisUtterance references. */

@@ -19,6 +19,19 @@ test('without a correction only the other parts are shown', () => {
   expect(parsed).toEqual({ ...turn, better: '' });
 });
 
+test('statement-only turns without a next question format, parse, and speak cleanly', () => {
+  const statementTurn = {
+    said: 'Tell me something interesting.',
+    better: '',
+    comment: 'Octopuses have three hearts and two stop beating when they swim.',
+    next: '',
+  };
+  const formatted = formatSpeakingTurn(statementTurn);
+  expect(formatted).not.toContain('Next question:');
+  expect(parseSpeakingTurn(formatted)).toEqual(statementTurn);
+  expect(speakingTurnSpeech(statementTurn)).toBe('Octopuses have three hearts and two stop beating when they swim.');
+});
+
 test('other messages are not speaking turns', () => {
   expect(parseSpeakingTurn('Tell me about yourself.')).toBeNull();
 });

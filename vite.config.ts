@@ -1,10 +1,48 @@
-import { defineConfig } from 'vite'
+import fs from 'node:fs'
+import path from 'node:path'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
+function vadDevAssetsPlugin(): Plugin {
+  const mimeTypes: Record<string, string> = {
+    '.mjs': 'application/javascript; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.wasm': 'application/wasm',
+    '.onnx': 'application/octet-stream',
+  }
+  return {
+    name: 'vad-dev-assets',
+    configureServer(server) {
+      server.middlewares.use('/vad', (req, res, next) => {
+        const cleanPath = (req.url || '').split('?')[0].replace(/^\/+/, '')
+        const ext = path.extname(cleanPath)
+        if (!cleanPath || cleanPath.includes('..') || !mimeTypes[ext]) {
+          next()
+          return
+        }
+        const filePath = path.resolve(process.cwd(), 'public', 'vad', cleanPath)
+        if (!fs.existsSync(filePath)) {
+          next()
+          return
+        }
+        res.setHeader('Content-Type', mimeTypes[ext])
+        fs.createReadStream(filePath).pipe(res)
+      })
+    },
+  }
+}
+
+const appBase = process.env.VITE_BASE_URL || '/'
+
 // https://vite.dev/config/
 export default defineConfig({
+  base: appBase,
+  define: {
+    __APP_BASE_URL__: JSON.stringify(appBase),
+  },
   plugins: [
+    vadDevAssetsPlugin(),
     react(),
     // Makes the site installable ("Add to Home Screen"). It adds no app feature or screen.
     VitePWA({

@@ -1,4 +1,5 @@
 import { autoChatTitle, nextChatTitle, type AgentStates } from "./lib/chatTitles";
+import { GdCustomTopicPanel } from "./components/GdCustomTopicPanel";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Logo } from "./components/Logo";
 import type { Agent, Chat, ChatMessage, ChatOption, User, View } from "./types";
@@ -2705,7 +2706,15 @@ export default function App() {
                     ? liveProctoredPanel
                     : isCodeForgeChat && codeforgeProctorRefId
                       ? liveProctoredPanel
-                      : undefined}
+                      : isCommunicationChat && communicationState?.step === "awaiting_gd_custom_topic"
+                        ? (
+                            <GdCustomTopicPanel
+                              disabled={typing}
+                              onStartDiscussion={(topic) => sendMessage(topic)}
+                              onBack={() => sendMessage("gd_back_to_topics")}
+                            />
+                          )
+                        : undefined}
                 connectorQuickActions={connectorQuickActions}
                 onConnectorQuickAction={sendMessage}
                 dailyChallengeStatus={isCommunicationChat ? dailyChallengeStatus : undefined}

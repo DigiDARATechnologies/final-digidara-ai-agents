@@ -1158,6 +1158,21 @@ def _detect_speaking_intent_heuristic(answer):
     if GOODBYE_PHRASE_PATTERN.match(clean):
         return "GOODBYE"
     lower = clean.lower()
+    if re.search(
+        r"\b(stop\s+asking|don'?t\s+(?:keep\s+)?ask(?:ing)?\s+questions|only\s+questions|all\s+you\s+(?:do\s+is\s+)?ask|why\s+are\s+you\s+(?:only\s+)?asking)\b",
+        lower,
+    ):
+        return "FEEDBACK_COMPLAINT"
+    if re.search(
+        r"\b(you\s+(?:start|lead|choose|pick)\s+(?:the\s+)?(?:conversation|topic)|you\s+go\s+first|surprise\s+me)\b",
+        lower,
+    ):
+        return "AI_LEAD"
+    if re.search(
+        r"\b(tell\s+me\s+something\s+interesting|share\s+(?:a\s+fact|something\s+interesting)|teach\s+me\s+something)\b",
+        lower,
+    ):
+        return "INFO_REQUEST"
     if re.match(r"^(i\s+don'?t\s+know|dont\s+know|no\s+idea|not\s+sure|i\s+have\s+no\s+idea|i'?m\s+not\s+sure|idk)\b", lower):
         return "DONT_KNOW"
     if re.match(r"^(i\s+don'?t\s+understand|dont\s+understand|what\s+do\s+you\s+mean|can\s+you\s+repeat|say\s+that\s+again|pardon|sorry\??|what\??)$", lower):
@@ -1169,6 +1184,18 @@ def _detect_speaking_intent_heuristic(answer):
     if len(clean.split()) <= 3:
         return "SHORT_ANSWER"
     return "ANSWER"
+
+
+def _history_requests_fewer_questions(history_list, current_answer):
+    recent_user_msgs = [str(h.get("answer") or "") for h in (history_list or [])[-12:]] + [str(current_answer or "")]
+    for msg in recent_user_msgs:
+        if re.search(
+            r"\b(stop\s+asking|don'?t\s+(?:keep\s+)?ask(?:ing)?\s+questions|no\s+more\s+questions|only\s+questions|less\s+questions)\b",
+            msg,
+            re.IGNORECASE,
+        ):
+            return True
+    return False
 
 
 def _extract_topic_change_subject(answer):
@@ -1227,77 +1254,69 @@ def process_speaking_turn_conversation_engine(
 
     history_list = history if isinstance(history, list) else []
     history_slice = history_list[-12:]
-    history_text = "\n".join([f"Q: {h.get('question', '')}\nA: {h.get('answer', '')}" for h in history_slice]) or "None yet."
+    history_lines = []
+    for h in history_slice:
+        ai_parts = [str(p).strip() for p in (h.get("reaction"), h.get("question")) if str(p or "").strip()]
+        ai_line = " ".join(ai_parts) or "Opening turn."
+        history_lines.append(f"AI: {ai_line}\nUser: {h.get('answer', '')}")
+    history_text = "\n".join(history_lines) or "None yet."
     all_previous_questions = [str(q).strip() for q in (previous_questions or []) if str(q or "").strip()]
     asked_text = "\n".join(f"- {q}" for q in all_previous_questions) or "None yet."
+    avoid_questions_mode = _history_requests_fewer_questions(history_slice, clean_ans)
 
     system_prompt = (
-        "You are CommuniCoach, a friendly, warm, human-like English conversation partner and speaking coach.\n"
-        "Your primary goal during live conversation is to maintain an engaging, natural human conversation. "
-        "You are NOT an examiner or robot. DO NOT behave like a grammar tester or rigid question generator.\n\n"
-        "CORE CONVERSATION BEHAVIOR RULES:\n"
-        "1. Listen carefully to the user's latest answer; understand meaning, situation, and tone before responding.\n"
-        "2. Keep your live spoken response concise: exactly 1 natural reaction sentence + 1 relevant follow-up question (1-2 sentences total).\n"
-        "3. Vary your acknowledgments naturally: 'Oh, nice!', 'I see.', 'That's good to hear!', 'Sounds interesting!', 'Oh, I'm sorry to hear that.', 'Got it!', 'That's great!'. Never repeat robotic phrases like 'Good attempt!'.\n"
-        "4. Follow the user's conversational chain. Extract entities (e.g. Chennai -> shopping -> dinner -> biryani -> food experience; Python project -> features). Never abruptly jump to an unrelated topic.\n"
-        "5. If the user naturally changes topic, follow their lead gracefully (e.g., pivoted to a movie -> ask about the movie).\n"
-        "6. EMOTIONAL & HEALTH CONCERN:\n"
-        "   If the user shares negative feelings or health issues (headache, stress, bad sleep, argument): acknowledge -> show gentle concern -> ask a supportive question.\n"
-        "   Example: 'I have a headache.' -> 'I'm sorry to hear that. Are you getting some time to rest?'\n"
-        "7. CELEBRATE POSITIVE MILESTONES:\n"
-        "   If user shares great news (got a job, passed exam): congratulate warmly! 'That's great! Congratulations! What kind of job is it?'\n"
-        "8. SITUATIONAL & SAFETY AWARENESS:\n"
-        "   - Driving: 'Okay, drive safely! Where are you going?' (If they say they'll talk later -> end session).\n"
-        "   - Cooking: 'Nice! What do you enjoy cooking the most?'\n"
-        "   - Relaxing / Free time: 'Sounds relaxing! What did you do at home?'\n"
-        "   - Heading to bed: 'Rest well! Did you have a good day?'\n"
-        "9. SHORT ANSWERS & 'I DON'T KNOW':\n"
-        "   - 'Yes'/'No'/'Maybe'/'Nothing': do not scold or punish. Encourage and simplify: 'Fair enough! What makes you unsure?' or 'Sounds like a quiet day! Did you get time to relax?'\n"
-        "   - 'I don't know': encourage gently: 'That's completely okay! Take your time. What comes to mind first?'\n"
-        "10. AI HONESTY (DO NOT PRETEND TO BE HUMAN):\n"
-        "   Never claim to eat, sleep, travel, or have a physical family. If asked 'What did you eat?' or 'What's your favorite food?':\n"
-        "   'I don't eat food because I'm an AI, but I can definitely talk about food! What did you have?'\n"
-        "11. USER ASKS FOR CLARIFICATION:\n"
-        "   'I don't understand' -> simplify and rephrase: 'No problem! Let me put it more simply. What do you usually do in the evening?'\n"
-        "12. USER ASKS ABOUT A CONCEPT, TOPIC, OR 'DID YOU KNOW' / 'HAVE YOU HEARD OF':\n"
-        "   When the user asks about or brings up a topic, concept, or curiosity (e.g. 'did you know about nature resources', 'have you heard of black holes?', 'what is AI?'):\n"
-        "   - STRICT: DO NOT write a long paragraph or big lecture! Keep it short, crisp, and natural in spoken English.\n"
-        "   - In 'reaction': Give EXACTLY ONE short, informative knowledge sentence answering or explaining what it is.\n"
-        "     * Example for 'have you heard of black holes?': 'Yes! Black holes are fascinating regions in space where gravity is so strong that not even light can escape.'\n"
-        "     * Example for 'did you know about the nature resources': 'Yes! Natural resources are materials from the earth like water, forests, and minerals that we use to live.'\n"
-        "     * Example for 'what are AI agents?': 'AI agents are smart software programs that make decisions and complete tasks independently.'\n"
-        "   - In 'next_question': Immediately follow with EXACTLY ONE direct, natural question asking about that topic.\n"
-        "     * Example for black holes: 'What do you want to know about black holes?'\n"
-        "     * Example for natural resources: 'What specific nature resources are you curious about?'\n"
-        "     * Example for AI agents: 'Have you ever built or interacted with an AI agent before?'\n"
-        "   - STRICT: Never just say 'I see you are interested in X' without sharing that one sentence of real knowledge first!\n"
-        "13. GOODBYE & TERMINATION:\n"
-        "   If student indicates departure or stop ('bye', 'goodbye', 'see you', 'that is all', 'I am done', 'stop', 'good night', 'have to go'):\n"
-        "   - intent: 'GOODBYE'\n"
-        "   - should_end_session: true\n"
-        "   - reaction: warm farewell (e.g. 'Okay, goodbye! Have a great day! 👋' or 'Good night! Sleep well! 🌙')\n"
-        "   - next_question: null  (STRICT: NEVER ask a question on goodbye!)\n\n"
+        "You are CommuniCoach, a friendly, intelligent, human-like English conversation partner and speaking coach.\n"
+        "Your primary goal is to hold a balanced, natural two-way conversation — NOT an interview or interrogation.\n\n"
+        "CONTEXTUAL INTENT CATEGORIES (choose the best match):\n"
+        "- QUESTION: User asks for information or explanation.\n"
+        "- FEEDBACK_COMPLAINT: User complains about your behavior (e.g. 'Why are you only asking questions?', 'Stop asking questions').\n"
+        "- INFO_REQUEST: User asks you to share something interesting, a fact, or an explanation (e.g. 'Tell me something interesting').\n"
+        "- OPINION: User shares an opinion or personal view.\n"
+        "- EXPERIENCE: User shares a personal experience or story.\n"
+        "- SHORT_ANSWER: Very short reply ('Yes', 'No', 'Maybe', 'Watching movies').\n"
+        "- AI_LEAD: User asks you to lead or pick the topic ('You start the conversation', 'You choose the topic').\n"
+        "- TOPIC_CHANGE: User asks to switch to a new topic.\n"
+        "- CLARIFICATION: User is confused or asks for simpler wording.\n"
+        "- DONT_KNOW: User says they do not know.\n"
+        "- GOODBYE: User wants to end or stop.\n"
+        "- ANSWER: General substantive spoken response.\n\n"
+        "CORE CONVERSATION & QUESTION-CONTROL RULES:\n"
+        "1. Understand meaning, tone, and conversation history before responding.\n"
+        "2. Do NOT end every response with a question! A natural conversation balances reacting, sharing facts/perspectives/examples, and only occasionally asking a question.\n"
+        "3. Put your natural conversational reply (reaction, direct answer, interesting fact, example, or balanced perspective) in 'reaction' (2-4 concise spoken sentences).\n"
+        "4. Set 'next_question' to null whenever a follow-up question is NOT genuinely needed — especially on FEEDBACK_COMPLAINT, INFO_REQUEST, AI_LEAD, QUESTION, OPINION, EXPERIENCE, or when the user asked you to stop asking questions.\n"
+        "5. FEEDBACK_COMPLAINT: Acknowledge the user's feedback directly, adapt immediately, share an engaging thought or fact in 'reaction', and set 'next_question': null.\n"
+        "6. INFO_REQUEST / AI_LEAD: Share an interesting fact, explanation, or relatable subject directly in 'reaction'. NEVER ask the user to choose a topic.\n"
+        "7. QUESTION: Answer the user's question clearly with a simple example in 'reaction'. Only add 'next_question' if genuinely helpful.\n"
+        "8. OPINION / EXPERIENCE / SHORT_ANSWER: React warmly using context, add a helpful observation, example, or balanced perspective. Do not invent fake AI personal memories (never claim to eat, travel, or have a physical body/family). Continue without forcing a question.\n"
+        "9. DONT_KNOW / CLARIFICATION: Respond gently with a simpler explanation or example; never repeat the same question.\n"
+        "10. TOPIC_CHANGE: Set 'detected_new_topic' to the new topic, transition smoothly, and share an opening thought.\n"
+        "11. AVOID robotic filler like 'Good attempt!', 'What about you?', 'Can you tell me more?', 'What topic would you like to discuss?'.\n"
+        "12. GOODBYE: Set intent='GOODBYE', should_end_session=true, warm farewell in 'reaction', and next_question=null.\n\n"
         "BACKGROUND LANGUAGE ANALYSIS (SILENT - FOR FINAL REPORT ONLY):\n"
-        "- Do NOT put grammar corrections in 'reaction' or 'next_question'. Those fields are strictly for live spoken conversation.\n"
-        "- In 'corrected_answer': set null if the sentence is already grammatically acceptable. ONLY provide a correction when there is a genuine, meaningful grammar or sentence-structure mistake (e.g. 'Yesterday I go to office.' -> 'Yesterday, I went to the office.').\n"
-        "- NEVER generate stylistic rewrites or word-order preferences for grammatically acceptable sentences (e.g. if the user says 'I went to the office yesterday.', set corrected_answer: null).\n"
-        "- NEVER correct trivial short acknowledgements ('Yes, I do.', 'Okay', 'Sure', 'Fine') or QUESTION / CLARIFICATION / DONT_KNOW / GOODBYE turns (set corrected_answer: null). Only correct a short answer if it has a real grammar mistake (e.g. 'Yes, I goes.' -> 'Yes, I go.').\n"
-        "- When correcting, keep the learner's WHOLE answer with only the mistakes fixed: keep every sentence, every idea and the learner's own words, in the same order and about the same length. Never summarize, shorten, merge or drop any part of it.\n"
-        "- In 'explanation': briefly explain the grammar rule for the final report (e.g., 'Use for with time duration instead of from.').\n"
-        "- In 'mistake_points': list specific mistake items.\n"
-        "- In 'scores': assign scores { confidence, fluency, grammar, overall (0-100) }.\n\n"
+        "- Do NOT put grammar corrections in 'reaction' or 'next_question'.\n"
+        "- In 'corrected_answer': set null if the sentence is already grammatically acceptable. ONLY correct genuine, meaningful grammar or sentence-structure mistakes.\n"
+        "- NEVER generate stylistic rewrites for grammatically acceptable sentences.\n"
+        "- NEVER correct trivial short acknowledgements ('Yes', 'Okay', 'Sure', 'Fine') or QUESTION / CLARIFICATION / DONT_KNOW / GOODBYE / FEEDBACK_COMPLAINT / INFO_REQUEST / AI_LEAD turns (set corrected_answer: null).\n"
+        "- Keep the learner's WHOLE answer with only the mistakes fixed when correcting.\n"
+        "- In 'scores': assign scores { confidence, fluency, grammar, overall (0-100) } for substantive English answers.\n\n"
         "Return STRICT JSON only matching this schema:\n"
         '{"intent":"ANSWER","should_end_session":false,'
-        '"reaction":"That sounds like a productive day!","corrected_answer":null,"explanation":"...","mistake_points":[],'
-        '"next_question":"What kind of Python project are you building?","detected_new_topic":null,'
+        '"reaction":"Natural 2-3 sentence response, answer, or perspective.","corrected_answer":null,"explanation":"","mistake_points":[],'
+        '"next_question":null,"detected_new_topic":null,'
         '"scores":{"confidence":80,"fluency":80,"grammar":80,"overall":80}}'
     )
+    style_note = (
+        "\nACTIVE USER PREFERENCE: The learner asked you to stop asking questions and contribute ideas/information instead. Set next_question to null.\n"
+        if avoid_questions_mode
+        else ""
+    )
     user_prompt = (
-        f"Mode: {mode}. Topic: {topic_title or 'General Conversation'}. Difficulty: {difficulty}.\n"
+        f"Mode: {mode}. Topic: {topic_title or 'General Conversation'}. Difficulty: {difficulty}.{style_note}\n"
         f"Recent History:\n{history_text}\n\n"
         f"Questions already asked (DO NOT repeat or rephrase these):\n{asked_text}\n\n"
-        f"Current Question: {current_question}\n"
-        f"Student's Answer: {clean_ans}\n\n"
+        f"Current Prompt: {current_question or 'Open conversation'}\n"
+        f"Student's Message: {clean_ans}\n\n"
         "Respond with the JSON object."
     )
 
@@ -1319,7 +1338,7 @@ def process_speaking_turn_conversation_engine(
     intent = str(data.get("intent") or "ANSWER").upper() if isinstance(data, dict) else "ANSWER"
     should_end = bool(data.get("should_end_session") or intent == "GOODBYE") if isinstance(data, dict) else False
 
-    if not isinstance(data, dict) or not data or (not should_end and not data.get("next_question")):
+    if not isinstance(data, dict) or not data or (not should_end and not data.get("reaction") and not data.get("next_question")):
         fallback_intent = intent if intent != "ANSWER" else _detect_speaking_intent_heuristic(clean_ans)
         if fallback_intent == "GOODBYE":
             return {
@@ -1341,7 +1360,9 @@ def process_speaking_turn_conversation_engine(
             }
 
         norm_orig_fb = _normalized_text(clean_ans)
-        is_non_answer_fb = fallback_intent in {"QUESTION", "CLARIFICATION", "DONT_KNOW"} or (
+        is_non_answer_fb = fallback_intent in {
+            "QUESTION", "CLARIFICATION", "DONT_KNOW", "FEEDBACK_COMPLAINT", "INFO_REQUEST", "AI_LEAD"
+        } or (
             fallback_intent == "SHORT_ANSWER" and norm_orig_fb in _TRIVIAL_SHORT_ACKNOWLEDGEMENTS
         )
         detected_topic_fb = (
@@ -1350,9 +1371,12 @@ def process_speaking_turn_conversation_engine(
         )
         if is_non_answer_fb:
             reaction_map = {
-                "QUESTION": "That's a great question!",
-                "CLARIFICATION": "No problem! Let me put that more simply.",
-                "DONT_KNOW": "That's completely okay! Take your time — let's try an easier angle.",
+                "QUESTION": "That's a great question! Let's break it down simply so it's easy to use in everyday conversation.",
+                "CLARIFICATION": "No problem! Let me put that more simply with an everyday example.",
+                "DONT_KNOW": "That's completely okay! Take your time — here is a simple way to think about it.",
+                "FEEDBACK_COMPLAINT": "You're right — a good conversation shouldn't feel like an interview. I'll share ideas and keep things balanced from here.",
+                "INFO_REQUEST": "Here's an interesting thought: octopuses have three hearts, and two of them actually stop beating while they swim.",
+                "AI_LEAD": "Sure, I'll start! Everyday technology quietly shapes how we learn and focus, and finding a healthy balance makes a big difference.",
                 "SHORT_ANSWER": "Got it!",
             }
             fb = {
@@ -1376,31 +1400,34 @@ def process_speaking_turn_conversation_engine(
                     "scores": {"confidence": None, "fluency": None, "grammar": None, "overall": None},
                 }
 
-        try:
-            fallback_history = history_slice + [{"question": current_question, "answer": clean_ans}]
-            nq = generate_speaking_question(
-                mode,
-                difficulty,
-                detected_topic_fb or topic_title,
-                len(history_list) + 1,
-                fallback_history,
-                total_turns=total_turns,
-                daily_category=daily_category,
-                previous_questions=all_previous_questions,
-                topic_description=topic_description,
-            )
-        except Exception:
-            nq = fallback_speaking_question(
-                mode,
-                difficulty,
-                detected_topic_fb or topic_title,
-                len(history_list) + 1,
-                history_slice + [{"question": current_question, "answer": clean_ans}],
-                total_turns=total_turns,
-                daily_category=daily_category,
-                previous_questions=all_previous_questions,
-                topic_description=topic_description,
-            )
+        if fallback_intent in {"FEEDBACK_COMPLAINT", "INFO_REQUEST", "AI_LEAD"} or avoid_questions_mode:
+            nq = None
+        else:
+            try:
+                fallback_history = history_slice + [{"question": current_question, "answer": clean_ans}]
+                nq = generate_speaking_question(
+                    mode,
+                    difficulty,
+                    detected_topic_fb or topic_title,
+                    len(history_list) + 1,
+                    fallback_history,
+                    total_turns=total_turns,
+                    daily_category=daily_category,
+                    previous_questions=all_previous_questions,
+                    topic_description=topic_description,
+                )
+            except Exception:
+                nq = fallback_speaking_question(
+                    mode,
+                    difficulty,
+                    detected_topic_fb or topic_title,
+                    len(history_list) + 1,
+                    history_slice + [{"question": current_question, "answer": clean_ans}],
+                    total_turns=total_turns,
+                    daily_category=daily_category,
+                    previous_questions=all_previous_questions,
+                    topic_description=topic_description,
+                )
         return {
             "intent": fallback_intent,
             "should_end_session": False,
@@ -1409,7 +1436,10 @@ def process_speaking_turn_conversation_engine(
             "detected_new_topic": detected_topic_fb,
         }
 
-    next_question = None if should_end else str(data.get("next_question") or "").strip()
+    next_question = None if should_end else (str(data.get("next_question") or "").strip() or None)
+    if not should_end and (avoid_questions_mode or intent in {"FEEDBACK_COMPLAINT", "INFO_REQUEST"}):
+        next_question = None
+
     if not should_end and next_question and all_previous_questions and _is_duplicate_question(next_question, all_previous_questions):
         try:
             regen_raw = _chat(
@@ -1432,6 +1462,8 @@ def process_speaking_turn_conversation_engine(
             regenerated = ""
         if regenerated and not _is_duplicate_question(regenerated, all_previous_questions):
             next_question = regenerated
+        elif intent in {"OPINION", "EXPERIENCE", "QUESTION", "AI_LEAD", "TOPIC_CHANGE", "SHORT_ANSWER"}:
+            next_question = None
         else:
             next_question = fallback_speaking_question(
                 mode,
@@ -1444,23 +1476,11 @@ def process_speaking_turn_conversation_engine(
                 previous_questions=all_previous_questions,
                 topic_description=topic_description,
             )
-    if not should_end and not next_question:
-        next_question = fallback_speaking_question(
-            mode,
-            difficulty,
-            data.get("detected_new_topic") or topic_title,
-            len(history_list) + 1,
-            history_slice + [{"question": current_question, "answer": clean_ans}],
-            total_turns=total_turns,
-            daily_category=daily_category,
-            previous_questions=all_previous_questions,
-            topic_description=topic_description,
-        )
 
     raw_corrected = str(data.get("corrected_answer") or "").strip() or None
     norm_orig = _normalized_text(clean_ans)
     norm_corr = _normalized_text(raw_corrected)
-    suppress_for_intent = intent in {"QUESTION", "CLARIFICATION", "DONT_KNOW", "GOODBYE"}
+    suppress_for_intent = intent in {"QUESTION", "CLARIFICATION", "DONT_KNOW", "GOODBYE", "FEEDBACK_COMPLAINT", "INFO_REQUEST", "AI_LEAD"}
     suppress_for_trivial_short = intent == "SHORT_ANSWER" and norm_orig in _TRIVIAL_SHORT_ACKNOWLEDGEMENTS
     is_non_answer = suppress_for_intent or suppress_for_trivial_short
 

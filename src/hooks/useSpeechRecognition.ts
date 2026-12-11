@@ -11,7 +11,7 @@ import {
   microphoneErrorMessage,
   preferredRecordingType,
 } from "../lib/voiceCapture";
-import { analyserReader, VoiceDetector } from "../lib/voiceActivity";
+import { analyserReader, VoiceDetector, type VoiceDetectorOptions } from "../lib/voiceActivity";
 import { acquireMicrophone } from "../lib/micWarm";
 import { isEnglishNoticeEcho, isEnglishText, SPEAK_ENGLISH_MESSAGE } from "../lib/englishOnly";
 
@@ -74,6 +74,12 @@ type VoiceCaptureOptions = {
   onPreviewError?: (error: unknown) => void;
   /** Opt in to preserving multilingual recognition for a section that accepts it. */
   allowNonEnglish?: boolean;
+  /** Optional getUserMedia constraints override (e.g. Speaking Practice disables AGC). */
+  microphoneConstraints?: MediaStreamConstraints;
+  /** Optional VoiceDetector tuning for this capture session. */
+  vadOptions?: VoiceDetectorOptions;
+  /** Route recording through a Web Audio high-pass + smooth VAD noise gate when available. */
+  noiseGate?: boolean;
 };
 
 /** Sends a recorded answer to the server and resolves with its transcript. */
@@ -89,6 +95,11 @@ const PREVIEW_INTERVAL_MS = 2_000;
 const END_PREVIEW_QUIET_MS = 450;
 const MAX_PREVIEWS = 40;
 const DEFAULT_SILENCE_MS = 7000;
+const NOISE_GATE_HIGHPASS_HZ = 100;
+const NOISE_GATE_FLOOR_GAIN = 0.08;
+const NOISE_GATE_HOLD_MS = 450;
+const NOISE_GATE_ATTACK_S = 0.015;
+const NOISE_GATE_RELEASE_S = 0.12;
 
 declare global {
   interface Window {
@@ -234,17 +245,76 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
       setError("");
       setListening(true);
 
-      void acquireMicrophone().then((stream) => {
+      void acquireMicrophone(options.microphoneConstraints).then(async (stream) => {
         if (session !== recordSessionRef.current) {
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
+        const AudioContextCtor = window.AudioContext
+          || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        let audioContext: AudioContext | null = null;
+        let analyser: AnalyserNode | null = null;
+        let gateNode: GainNode | null = null;
+        let recordStream: MediaStream = stream;
+        let processedDestination: MediaStreamAudioDestinationNode | null = null;
+
+        if (AudioContextCtor) {
+          try {
+            audioContext = new AudioContextCtor();
+            if (audioContext.state !== "running") {
+              await Promise.race([
+                audioContext.resume?.().catch(() => undefined) ?? Promise.resolve(),
+                new Promise<void>((resolve) => window.setTimeout(resolve, 150)),
+              ]);
+            }
+            if (session !== recordSessionRef.current) {
+              stream.getTracks().forEach((track) => track.stop());
+              if (audioContext.state !== "closed") void audioContext.close();
+              return;
+            }
+            const source = audioContext.createMediaStreamSource(stream);
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 1024;
+            if (
+              options.noiseGate
+              && audioContext.state === "running"
+              && typeof audioContext.createBiquadFilter === "function"
+              && typeof audioContext.createGain === "function"
+              && typeof audioContext.createMediaStreamDestination === "function"
+            ) {
+              const highpass = audioContext.createBiquadFilter();
+              highpass.type = "highpass";
+              highpass.frequency.value = NOISE_GATE_HIGHPASS_HZ;
+              highpass.Q.value = 0.707;
+              gateNode = audioContext.createGain();
+              gateNode.gain.value = NOISE_GATE_FLOOR_GAIN;
+              processedDestination = audioContext.createMediaStreamDestination();
+              source.connect(highpass);
+              highpass.connect(analyser);
+              analyser.connect(gateNode);
+              gateNode.connect(processedDestination);
+              if (processedDestination.stream?.getAudioTracks?.().length) {
+                recordStream = processedDestination.stream;
+              }
+            } else {
+              source.connect(analyser);
+            }
+          } catch {
+            // Fall back cleanly to the raw microphone stream.
+            recordStream = stream;
+            analyser = null;
+            gateNode = null;
+          }
+        }
+
         const type = preferredRecordingType();
         let recorder: MediaRecorder;
         try {
-          recorder = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+          recorder = type ? new MediaRecorder(recordStream, { mimeType: type }) : new MediaRecorder(recordStream);
         } catch (recorderError) {
+          if (recordStream !== stream) recordStream.getTracks().forEach((track) => track.stop());
           stream.getTracks().forEach((track) => track.stop());
+          if (audioContext && audioContext.state !== "closed") void audioContext.close();
           setListening(false);
           setError(microphoneErrorMessage(recorderError));
           return;
@@ -255,7 +325,6 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
         };
 
         let animationFrame: number | undefined;
-        let audioContext: AudioContext | null = null;
         let finished = false;
         const maxTimer = window.setTimeout(() => finish(true), MAX_RECORDING_MS);
         // A phone can create the level meter suspended when recording did not
@@ -291,6 +360,7 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
           window.clearTimeout(maxTimer);
           if (animationFrame !== undefined) window.cancelAnimationFrame(animationFrame);
           options.onAudioLevel?.(0);
+          if (recordStream !== stream) recordStream.getTracks().forEach((track) => track.stop());
           stream.getTracks().forEach((track) => track.stop());
           if (audioContext && audioContext.state !== "closed") void audioContext.close();
         };
@@ -376,21 +446,31 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
         }
         finishRecordingRef.current = finish;
 
-        const AudioContextCtor = window.AudioContext
-          || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioContextCtor) {
+        if (audioContext && analyser) {
           try {
-            audioContext = new AudioContextCtor();
-            // A phone may create it suspended when this did not start from a tap.
-            void audioContext.resume?.();
-            const analyser = audioContext.createAnalyser();
-            analyser.fftSize = 1024;
-            audioContext.createMediaStreamSource(stream).connect(analyser);
             // Speech, not a fan or background noise (lib/voiceActivity.ts).
-            const read = analyserReader(analyser, new VoiceDetector());
+            const read = analyserReader(analyser, new VoiceDetector(options.vadOptions));
             const silenceMs = options.silenceMs ?? DEFAULT_SILENCE_MS;
+            let gateOpen = false;
+            const setGate = (open: boolean) => {
+              if (!gateNode || !audioContext || gateOpen === open) return;
+              gateOpen = open;
+              const target = open ? 1 : NOISE_GATE_FLOOR_GAIN;
+              const tc = open ? NOISE_GATE_ATTACK_S : NOISE_GATE_RELEASE_S;
+              if (typeof gateNode.gain.setTargetAtTime === "function") {
+                gateNode.gain.setTargetAtTime(target, audioContext.currentTime, tc);
+              } else {
+                gateNode.gain.value = target;
+              }
+            };
             const measure = () => {
               if (finished) return;
+              if (!meterRunning()) {
+                // Never attenuate audio to 0.08 while the AudioContext is suspended.
+                setGate(true);
+                animationFrame = window.requestAnimationFrame(measure);
+                return;
+              }
               const { rms, speaking } = read();
               options.onAudioLevel?.(Math.min(1, Math.max(0, (rms - 0.012) * 8.5)));
               const now = performance.now();
@@ -398,27 +478,33 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
                 speechDetected = true;
                 lastLoudAt = now;
                 quietSince = 0;
+                setGate(true);
                 reportCountdown(null);
                 options.onVoiceDetected?.();
                 if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel();
-              } else if (speechDetected && options.autoStopOnSilence) {
-                if (!quietSince) quietSince = now;
-                // Went quiet: take the live transcript now, ready for the answer.
-                if (options.finalFromPreview && now - quietSince >= END_PREVIEW_QUIET_MS && endPreviewFor !== lastLoudAt) {
-                  endPreviewFor = lastLoudAt;
-                  previewNow?.();
+              } else if (speechDetected) {
+                if (now - lastLoudAt >= NOISE_GATE_HOLD_MS) setGate(false);
+                if (options.autoStopOnSilence) {
+                  if (!quietSince) quietSince = now;
+                  // Went quiet: take the live transcript now, ready for the answer.
+                  if (options.finalFromPreview && now - quietSince >= END_PREVIEW_QUIET_MS && endPreviewFor !== lastLoudAt) {
+                    endPreviewFor = lastLoudAt;
+                    previewNow?.();
+                  }
+                  const remaining = silenceMs - (now - quietSince);
+                  if (remaining <= 0) {
+                    finish(true);
+                    return;
+                  }
+                  reportCountdown(remaining <= 3000 ? Math.ceil(remaining / 1000) : null);
                 }
-                const remaining = silenceMs - (now - quietSince);
-                if (remaining <= 0) {
-                  finish(true);
-                  return;
-                }
-                reportCountdown(remaining <= 3000 ? Math.ceil(remaining / 1000) : null);
               }
               animationFrame = window.requestAnimationFrame(measure);
             };
             measure();
           } catch {
+            // Keep the gate open so audio is never stuck attenuated on meter failure.
+            if (gateNode) gateNode.gain.value = 1;
             // No level meter or auto-stop, but recording still works: the
             // student taps the microphone to finish.
           }

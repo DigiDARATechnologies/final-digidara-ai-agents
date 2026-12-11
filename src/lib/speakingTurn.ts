@@ -18,17 +18,18 @@ const NEXT = "❓ Next question:";
 const unquote = (value: string) => value.trim().replace(/^[“"]+|[”"]+$/g, "").trim();
 
 export function formatSpeakingTurn(turn: SpeakingTurn): string {
+  const nextLine = turn.next.trim() ? `${NEXT} ${turn.next}` : "";
   return [
     turn.said ? `${SAID} “${turn.said}”` : "",
     turn.better ? `${BETTER} “${turn.better}”` : "",
     turn.comment ? `${COMMENT} ${turn.comment}` : "",
-    `${NEXT} ${turn.next}`,
+    nextLine,
   ].filter(Boolean).join("\n\n");
 }
 
 /** The four parts of a formatted turn, or null for any other message. */
 export function parseSpeakingTurn(text: string): SpeakingTurn | null {
-  if (!text.includes(NEXT)) return null;
+  if (!text.includes(NEXT) && !text.includes(COMMENT) && !text.includes(SAID)) return null;
   const part = (label: string) => {
     const start = text.indexOf(label);
     if (start < 0) return "";

@@ -2497,6 +2497,11 @@ a{ color:var(--accent3); }
 .gd-mic-btn.listening{background:linear-gradient(135deg,#dc2626,#ea580c);animation:speakingPulse 1.15s ease-in-out infinite}
 .gd-transcript-drawer{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:12px;border:1px solid var(--border,#e2e8f0);background:var(--surface-2,#f8fafc);max-height:240px;overflow-y:auto;font-size:13px;line-height:1.45}
 .gd-transcript-item{color:var(--text,#334155)}
+.gd-custom-topic-panel{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:14px;border:1px solid var(--border,#e2e8f0);background:var(--surface,#fff);margin-bottom:10px}
+.gd-custom-topic-label{font-size:13px;font-weight:600;color:var(--text,#1e293b)}
+.gd-custom-topic-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.gd-custom-topic-input{flex:1 1 240px;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--border,#cbd5e1);background:var(--surface-2,#f8fafc);color:var(--text,#1e293b);font-size:14px}
+.gd-custom-topic-error{margin:0;font-size:12px;color:#dc2626;font-weight:500}
 .mock-interview-away{margin:12px 0 0;padding:11px 13px;border-radius:11px;border:1px solid var(--err);background:rgba(248,113,113,.12);color:var(--canvas-text);font-size:13px;line-height:1.5}.mock-interview-away strong{display:block;font-size:15px;margin-bottom:2px}
 .mock-interview-silence-hint{margin:10px 0 0;font-size:12px;font-weight:700;color:var(--canvas-text-dim)}
 
