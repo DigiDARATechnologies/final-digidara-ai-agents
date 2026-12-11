@@ -2966,6 +2966,7 @@ html body .pv-avatar{ box-shadow:0 0 0 5px rgba(255,255,255,.9), 0 22px 44px -16
   .home-disclaimer{ margin:18px 0 0; }
 }
 .admin-user-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.admin-user-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
 
 /* On a college's own subdomain: its logo and name at the top of the sidebar (Sidebar college prop) */
 .brand-college{ display:flex; align-items:center; gap:10px; min-width:0; }

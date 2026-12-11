@@ -338,6 +338,39 @@ def delete_user_account(user_id: str, req: AdminDeleteUserIn, admin_id: str = De
     return Response(status_code=204)
 
 
+class AdminGrantCoinsIn(BaseModel):
+    coins: int = Field(ge=1, le=100_000)
+
+
+@router.post("/users/{user_id}/coins")
+def grant_user_coins(user_id: str, req: AdminGrantCoinsIn, admin_id: str = Depends(require_admin)) -> dict:
+    """Platform admin: give one user coins for free. Recorded as a paid,
+    zero-rupee payment (plan "admin_coins", order id manual_admin_...), so it
+    shows as a manual grant in the admin's payments and in the learner's
+    billing history. A coin is worth the same fixed tokens as an
+    organization's coins."""
+    import uuid
+
+    from app.auth.service import add_credit
+    from app.organizations.coins import TOKENS_PER_COIN
+
+    session = get_session()
+    try:
+        user = session.get(User, user_id, with_for_update=True)
+        if user is None:
+            raise HTTPException(404, "User not found.")
+        tokens = int(req.coins * TOKENS_PER_COIN)
+        session.add(Payment(user_id=user_id, plan_id="admin_coins", amount=0, currency="INR",
+                            razorpay_order_id=f"manual_admin_{uuid.uuid4().hex}", razorpay_payment_id=None,
+                            status="paid", paid_at=datetime.utcnow(), credited_tokens=tokens, credited_points=float(req.coins)))
+        add_credit(user, tokens, req.coins)
+        session.commit()
+        logger.warning("platform admin %s gave %d coins to user %s", admin_id, req.coins, user_id)
+        return {"coins": req.coins, "points": _user_points(user)}
+    finally:
+        session.close()
+
+
 @router.get("/users/{user_id}/conversations/{conversation_id}")
 def conversation_messages(user_id: str, conversation_id: str, admin_id: str = Depends(require_admin)) -> dict:
     session = get_session()

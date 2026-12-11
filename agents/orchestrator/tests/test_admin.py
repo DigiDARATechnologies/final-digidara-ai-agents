@@ -269,6 +269,21 @@ def test_a_users_page_shows_every_coin_spent_even_without_chats(api, seeded, dat
     assert body["usage_by_agent"][0]["tokens"] == 6000 and body["usage_by_agent"][0]["points"] > 0
 
 
+def test_the_admin_gives_one_user_coins(api, seeded, database):
+    before = api.get("/platform-admin/users/ravi", headers=bearer("boss")).json()["user"]["points"]
+    done = api.post("/platform-admin/users/ravi/coins", headers=bearer("boss"), json={"coins": 50})
+    assert done.status_code == 200 and done.json()["coins"] == 50
+    body = api.get("/platform-admin/users/ravi", headers=bearer("boss")).json()
+    assert round(body["user"]["points"] - before, 2) == 50
+    grant = next(p for p in body["payments"] if p["plan_id"] == "admin_coins")
+    assert grant["label"] == "Coins from SkillDARA" and grant["amount"] == 0 and grant["points"] == 50 and grant["status"] == "paid"
+    assert grant["razorpay_order_id"].startswith("manual_admin_")
+    # Only a platform admin, a real user and a sensible amount.
+    assert api.post("/platform-admin/users/ravi/coins", headers=bearer("asha"), json={"coins": 50}).status_code == 403
+    assert api.post("/platform-admin/users/nobody/coins", headers=bearer("boss"), json={"coins": 50}).status_code == 404
+    assert api.post("/platform-admin/users/ravi/coins", headers=bearer("boss"), json={"coins": 0}).status_code == 422
+
+
 # --- deleting a user (platform admin) ------------------------------------------
 
 @pytest.fixture
