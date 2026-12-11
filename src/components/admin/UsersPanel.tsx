@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { deleteUser, fetchConversation, fetchUserDetail, fetchUsers } from "../../lib/adminApi";
+import { deleteUser, fetchConversation, grantUserCoins, fetchUserDetail, fetchUsers } from "../../lib/adminApi";
 import { agentLabel, formatDate, formatMoney, formatNumber, PAYMENT_BADGE } from "./adminFormat";
 import { formatPoints } from "../../lib/points";
 import { useLoad } from "./useLoad";
@@ -37,8 +37,10 @@ function Conversation({ userId, conversationId, onClose }: { userId: string; con
 }
 
 function UserDetail({ userId, onBack, onDeleted }: { userId: string; onBack: () => void; onDeleted: (email: string) => void }) {
-  const { data, error, loading } = useLoad(() => fetchUserDetail(userId), [userId]);
+  const { data, error, loading, reload } = useLoad(() => fetchUserDetail(userId), [userId]);
   const [open, setOpen] = useState<string | null>(null);
+  const [granting, setGranting] = useState(false);
+  const [grantNote, setGrantNote] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
 
@@ -62,6 +64,28 @@ function UserDetail({ userId, onBack, onDeleted }: { userId: string; onBack: () 
       setDeleting(false);
     }
   }
+  async function addCoins(name: string) {
+    const typed = window.prompt(`How many coins do you want to give ${name}? (1 to 100000)\n\nThey are free for the user and show in their billing history as "Coins from SkillDARA".`);
+    if (typed === null) return;
+    const coins = Number(typed.trim());
+    if (!Number.isInteger(coins) || coins < 1 || coins > 100000) {
+      setGrantNote("");
+      setDeleteError("Enter a whole number of coins from 1 to 100000.");
+      return;
+    }
+    setGranting(true);
+    setDeleteError("");
+    setGrantNote("");
+    try {
+      await grantUserCoins(userId, coins);
+      setGrantNote(`${formatPoints(coins)} coins added to ${name}.`);
+      reload();
+    } catch (err) {
+      setDeleteError((err as Error).message);
+    } finally {
+      setGranting(false);
+    }
+  }
   if (loading && !data) return <p className="admin-loading">Loading this user…</p>;
   if (error) return <div className="admin-section"><button className="btn btn-outline btn-sm admin-back-btn" onClick={onBack}>← All users</button><div className="admin-error">{error}</div></div>;
   if (!data) return null;
@@ -75,13 +99,19 @@ function UserDetail({ userId, onBack, onDeleted }: { userId: string; onBack: () 
           <p>{user.email}{user.mobile ? ` · ${user.mobile}` : ""} · {user.google ? "Google sign-in" : "Email and password"}</p>
           <small>Joined {formatDate(user.created_at)}{user.consent_accepted_at ? ` · consent ${formatDate(user.consent_accepted_at)} (policy ${user.consent_policy_version ?? "?"})` : ""}</small>
         </div>
+        <div className="admin-user-actions">
+        <button type="button" className="btn btn-primary btn-sm" disabled={granting} onClick={() => void addCoins(user.name)}>
+          {granting ? "Adding…" : "+ Add coins"}
+        </button>
         {!user.is_admin && (
           <button type="button" className="btn btn-outline btn-sm btn-danger" disabled={deleting} onClick={() => void remove(user.name, user.email)}>
             {deleting ? "Deleting…" : "Delete user"}
           </button>
         )}
+        </div>
       </div>
       {deleteError && <div className="admin-error" role="alert">{deleteError}</div>}
+      {grantNote && <div className="admin-success" role="status">{grantNote}</div>}
       <div className="admin-kpis">
         <div className="admin-kpi"><span>Paid so far</span><strong>{formatMoney(totals.paid)}</strong><small>{totals.paid_payments} of {totals.payments} payments paid</small></div>
         <div className="admin-kpi"><span>Coins balance</span><strong>{formatPoints(user.points)}</strong><small>{formatPoints(totals.points_bought)} bought</small></div>

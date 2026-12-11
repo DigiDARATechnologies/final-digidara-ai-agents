@@ -129,6 +129,9 @@ async function send<T>(method: string, path: string, body: unknown): Promise<T> 
   return response.json();
 }
 /** Erases the account as its owner's own deletion does; `confirmEmail` must be the account's email. */
+/** Gives one user free coins (recorded as a manual, ₹0 payment). */
+export const grantUserCoins = (id: string, coins: number) =>
+  send<{ coins: number; points: number }>("POST", `/users/${encodeURIComponent(id)}/coins`, { coins });
 export const deleteUser = (id: string, confirmEmail: string) =>
   send<void>("DELETE", `/users/${encodeURIComponent(id)}`, { confirm_email: confirmEmail });
 /** Solved also messages the learner (`message`, or the standard note when empty). */
