@@ -191,10 +191,34 @@ function deduplicateReaction(reaction: string, nextQuestion: string): string {
 function speakingCoachReply(answer: string, feedback: SpeakingTurnResult["feedback"], nextQuestion: string): string {
   const rawReaction = String(feedback?.reaction || "You're doing well!").trim();
   const reaction = deduplicateReaction(rawReaction, nextQuestion);
-  const corrected = String(feedback?.corrected_answer || "").trim();
-  const hasCorrection = Boolean(corrected && normalizedSentence(corrected) !== normalizedSentence(answer));
+  const severity = String(feedback?.severity || "").trim().toLowerCase();
+  const rawCorrected = String(feedback?.corrected_answer || "").trim();
+  const rawBetter = String(feedback?.better_natural_answer || rawCorrected || "").trim();
+
+  let better = "";
+  let corrected = "";
+  if (severity === "none" || severity === "minor") {
+    better = "";
+    corrected = "";
+  } else if (severity === "major") {
+    if (rawCorrected && normalizedSentence(rawCorrected) !== normalizedSentence(answer)) {
+      corrected = rawCorrected;
+    }
+  } else {
+    const candidate = rawBetter || rawCorrected;
+    if (candidate && normalizedSentence(candidate) !== normalizedSentence(answer)) {
+      better = candidate;
+    }
+  }
+
   // Shown as separate parts in Speaking Practice (lib/speakingTurn.ts).
-  return formatSpeakingTurn({ said: answer.trim(), better: hasCorrection ? corrected : "", comment: reaction, next: nextQuestion });
+  return formatSpeakingTurn({
+    said: answer.trim(),
+    better,
+    ...(corrected ? { corrected } : {}),
+    comment: reaction,
+    next: nextQuestion,
+  });
 }
 
 

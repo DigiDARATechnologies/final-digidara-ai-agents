@@ -468,6 +468,14 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
               if (!meterRunning()) {
                 // Never attenuate audio to 0.08 while the AudioContext is suspended.
                 setGate(true);
+                if (options.autoStopOnSilence && speechDetected && quietSince) {
+                  const remaining = silenceMs - (performance.now() - quietSince);
+                  if (remaining <= 0) {
+                    finish(true);
+                    return;
+                  }
+                  reportCountdown(remaining <= 3000 ? Math.ceil(remaining / 1000) : null);
+                }
                 animationFrame = window.requestAnimationFrame(measure);
                 return;
               }
@@ -560,7 +568,16 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
             if (!finished && previewCount < MAX_PREVIEWS && chunks.length) takePreview(true);
           };
           previewTimer = window.setInterval(() => {
-            if (finished || inFlight || previewCount >= MAX_PREVIEWS) return;
+            if (finished) return;
+            if (!meterRunning() && options.autoStopOnSilence && speechDetected && quietSince) {
+              const remaining = (options.silenceMs ?? DEFAULT_SILENCE_MS) - (performance.now() - quietSince);
+              if (remaining <= 0) {
+                finish(true);
+                return;
+              }
+              reportCountdown(remaining <= 3000 ? Math.ceil(remaining / 1000) : null);
+            }
+            if (inFlight || previewCount >= MAX_PREVIEWS) return;
             if (!speechDetected && meterRunning()) return;
             if (Date.now() - lastPreviewAt < PREVIEW_INTERVAL_MS || chunks.length <= previewChunks) return;
             takePreview(false);

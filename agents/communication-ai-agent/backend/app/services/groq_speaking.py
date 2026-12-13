@@ -592,6 +592,16 @@ def _empty_scores(mode):
     }
 
 
+_VALID_SEVERITIES = {"none", "minor", "medium", "major"}
+
+
+def _normalize_severity(value, *, has_correction=False, default_when_corrected="medium"):
+    text = str(value or "").strip().lower()
+    if text in _VALID_SEVERITIES:
+        return text
+    return default_when_corrected if has_correction else "none"
+
+
 def _normalize_score(value):
     if value is None:
         return None
@@ -615,6 +625,7 @@ def _fallback_feedback(mode, answer, reason="invalid_response"):
         "unclear_phrases": [],
         "correction_available": False,
         "corrected_answer": None,
+        "severity": "none",
         "explanation": message,
         "mistakes": [],
         "vocabulary_suggestions": [],
@@ -708,20 +719,38 @@ def _normalize_feedback(data, mode, answer):
         explanation = mistake_points[0]
     corrected_answer_changed = _correction_changes_visible_answer(answer, corrected_answer)
 
-    if has_errors:
+    raw_severity = str(data.get("severity") or "").strip().lower()
+    severity = _normalize_severity(
+        data.get("severity"),
+        has_correction=bool(has_errors and corrected_answer),
+    )
+
+    if raw_severity in {"none", "minor"}:
+        has_errors = False
+        corrected_answer = None
+        better_natural_answer = None
+        corrected_answer_changed = False
+        normalized_mistakes = []
+        mistake_points = []
+        explanation = "No grammatical correction was needed."
+    elif has_errors:
         invalid_correction = (
             not corrected_answer
             or not corrected_answer_changed
             or _contains_completion_command(corrected_answer)
-            or not normalized_mistakes
-            or not explanation
+            or (severity != "major" and (not normalized_mistakes or not explanation))
         )
         if invalid_correction:
             return _fallback_feedback(mode, answer, reason="invalid_response")
+        if severity == "major":
+            better_natural_answer = None
+            explanation = ""
+            mistake_points = []
     else:
         corrected_answer = corrected_answer or None
         if corrected_answer and _normalized_text(corrected_answer) == _normalized_text(answer):
             corrected_answer = None
+            severity = "none"
         explanation = explanation or "No grammatical correction was needed."
 
     correction_available = data.get("correction_available")
@@ -748,6 +777,7 @@ def _normalize_feedback(data, mode, answer):
         "transcript_clear": transcript_clear,
         "unclear_phrases": [str(item).strip() for item in unclear_phrases if str(item).strip()][:3],
         "correction_available": True,
+        "severity": severity,
         "corrected_answer": corrected_answer,
         "explanation": explanation,
         "mistake_points": mistake_points,
@@ -956,9 +986,11 @@ def evaluate_speaking_answer(mode, difficulty, topic_title, question, answer):
         "Exclude voice completion commands such as 'I am done', 'that's all'. "
         "Explain mistakes in simple learner-friendly English as short, scannable bullet points. Provide a complete corrected sentence and a natural conversational alternative when a correction is available. "
         "Return a top-level 'mistake_points' JSON array with 2-4 short strings. Each bullet must be under 15 words. "
+        "Classify severity as: 'none' (grammatically correct and natural), 'minor' (small grammar, vocabulary, or naturalness issue where meaning is completely clear; do not show a correction — corrected_answer: null), 'medium' (noticeable grammar, tense, agreement, or sentence-structure issue where meaning is still understandable; return a natural improved sentence), or 'major' (seriously incorrect, confusing, or difficult to understand; return only corrected_answer with explanation '' and mistake_points []). "
+        "Do not classify a response as 'none' just because the meaning can be understood. Evaluate meaningful ANSWER responses even when short, without inventing mistakes in grammatically acceptable short answers.\n"
         "Respond with STRICT JSON only, matching this schema exactly:\n"
         '{"reaction":"That sounds like a nice outing!","appreciation":"Good attempt.","status":"Needs Improvement","original_answer":"...",'
-        '"has_errors":true,"transcript_clear":true,"unclear_phrases":[],"correction_available":true,'
+        '"has_errors":true,"severity":"medium","transcript_clear":true,"unclear_phrases":[],"correction_available":true,'
         '"source":"groq","fallback_reason":null,'
         '"corrected_answer":"...","explanation":"...","mistake_points":["short bullet 1","short bullet 2"],'
         '"mistakes":[{"incorrect":"...","correct":"...","type":"Verb Tense","mistake_points":["short bullet"],'
@@ -1241,6 +1273,7 @@ def process_speaking_turn_conversation_engine(
                 "reaction": farewell,
                 "appreciation": "Thank you for practicing today!",
                 "corrected_answer": None,
+                "severity": "none",
                 "explanation": "",
                 "mistake_points": [],
                 "has_errors": False,
@@ -1293,16 +1326,36 @@ def process_speaking_turn_conversation_engine(
         "10. TOPIC_CHANGE: Set 'detected_new_topic' to the new topic, transition smoothly, and share an opening thought.\n"
         "11. AVOID robotic filler like 'Good attempt!', 'What about you?', 'Can you tell me more?', 'What topic would you like to discuss?'.\n"
         "12. GOODBYE: Set intent='GOODBYE', should_end_session=true, warm farewell in 'reaction', and next_question=null.\n\n"
-        "BACKGROUND LANGUAGE ANALYSIS (SILENT - FOR FINAL REPORT ONLY):\n"
-        "- Do NOT put grammar corrections in 'reaction' or 'next_question'.\n"
-        "- In 'corrected_answer': set null if the sentence is already grammatically acceptable. ONLY correct genuine, meaningful grammar or sentence-structure mistakes.\n"
+        "LANGUAGE ANALYSIS (FOR TURN FEEDBACK & FINAL REPORT):\n"
+        "- Do NOT put grammar corrections in 'reaction' or 'next_question'. Silent background evaluation does NOT mean skipping grammar evaluation, even during playful or role-play topics.\n"
+        "- SENTENCE-BY-SENTENCE ANALYSIS (complete this check for every sentence BEFORE choosing 'severity'):\n"
+        "  1. Read the complete student answer from start to finish.\n"
+        "  2. Evaluate every sentence independently.\n"
+        "  3. Check each sentence for meaningful grammar, tense, verb forms, subject-verb agreement, articles, prepositions, and sentence-structure mistakes.\n"
+        "  4. Identify unnatural phrasing where it affects natural English.\n"
+        "  5. Do NOT automatically assign severity='none' just because the meaning is understandable or the topic is playful.\n"
+        "  6. Correct all meaningful errors while preserving the original meaning and sentence order — never invent ideas or fix only one clause while leaving later errors uncorrected.\n"
+        "- Evaluate meaningful ANSWER responses even when they are short, without inventing mistakes in grammatically acceptable sentences or valid conversational fragments.\n"
+        "- Classify 'severity' accurately as one of: 'none', 'minor', 'medium', or 'major':\n"
+        "  * 'none': No meaningful grammar correction required; all sentences are grammatically acceptable and natural. Set corrected_answer: null, better_natural_answer: null.\n"
+        "  * 'minor': Very small, harmless mistakes where meaning is completely clear (e.g. 'I am having two brothers'). No correction displayed: set corrected_answer: null, better_natural_answer: null.\n"
+        "  * 'medium': Meaningful grammar mistakes (tense, verb, agreement, articles, prepositions) or unnatural phrasing where meaning is still understandable (e.g. 'Yesterday I go to office.', 'My life is full, fully happy.', 'Colors, flavors, transport to different place.'). Provide the complete natural corrected answer in corrected_answer and better_natural_answer.\n"
+        "  * 'major': Seriously broken grammar or sentence structure, missing essential grammatical elements, or confusing wording (e.g. 'I didn't went there because I was not know.', 'I think will be the historical events.', 'And this please have some emotions also.'). Provide only the complete corrected answer in corrected_answer, and set better_natural_answer: null, explanation: '', mistake_points: [].\n"
+        "- Severity classification examples (preserve valid conversational fragments):\n"
+        "  * \"Everything.\" -> none\n"
+        "  * \"Some good, some bad.\" -> none\n"
+        "  * \"Okay, okay.\" -> none\n"
+        "  * \"My life is full, fully happy.\" -> medium\n"
+        "  * \"Colors, flavors, transport to different place.\" -> medium\n"
+        "  * \"I think will be the historical events.\" -> major\n"
+        "  * \"So what did you feel connected with the food? And this please have some emotions also.\" -> major\n"
         "- NEVER generate stylistic rewrites for grammatically acceptable sentences.\n"
-        "- NEVER correct trivial short acknowledgements ('Yes', 'Okay', 'Sure', 'Fine') or QUESTION / CLARIFICATION / DONT_KNOW / GOODBYE / FEEDBACK_COMPLAINT / INFO_REQUEST / AI_LEAD turns (set corrected_answer: null).\n"
-        "- Keep the learner's WHOLE answer with only the mistakes fixed when correcting.\n"
+        "- NEVER correct trivial short acknowledgements ('Yes', 'Okay', 'Sure', 'Fine') or QUESTION / CLARIFICATION / DONT_KNOW / GOODBYE / FEEDBACK_COMPLAINT / INFO_REQUEST / AI_LEAD turns (set severity: 'none', corrected_answer: null).\n"
+        "- Keep the learner's WHOLE answer with all mistakes fixed when correcting.\n"
         "- In 'scores': assign scores { confidence, fluency, grammar, overall (0-100) } for substantive English answers.\n\n"
         "Return STRICT JSON only matching this schema:\n"
         '{"intent":"ANSWER","should_end_session":false,'
-        '"reaction":"Natural 2-3 sentence response, answer, or perspective.","corrected_answer":null,"explanation":"","mistake_points":[],'
+        '"reaction":"Natural 2-3 sentence response, answer, or perspective.","severity":"none|minor|medium|major","corrected_answer":null,"better_natural_answer":null,"explanation":"","mistake_points":[],'
         '"next_question":null,"detected_new_topic":null,'
         '"scores":{"confidence":80,"fluency":80,"grammar":80,"overall":80}}'
     )
@@ -1348,6 +1401,7 @@ def process_speaking_turn_conversation_engine(
                     "reaction": "Okay! Goodbye! Have a great day!",
                     "appreciation": "Thank you for practicing today!",
                     "corrected_answer": None,
+                    "severity": "none",
                     "explanation": "",
                     "mistake_points": [],
                     "has_errors": False,
@@ -1383,6 +1437,7 @@ def process_speaking_turn_conversation_engine(
                 "reaction": (data.get("reaction") if isinstance(data, dict) else None) or reaction_map.get(fallback_intent, "Thanks for sharing that."),
                 "appreciation": "Good effort.",
                 "corrected_answer": None,
+                "severity": "none",
                 "explanation": "",
                 "mistake_points": [],
                 "has_errors": False,
@@ -1478,6 +1533,9 @@ def process_speaking_turn_conversation_engine(
             )
 
     raw_corrected = str(data.get("corrected_answer") or "").strip() or None
+    raw_better = str(data.get("better_natural_answer") or "").strip() or None
+    if not raw_corrected and raw_better:
+        raw_corrected = raw_better
     norm_orig = _normalized_text(clean_ans)
     norm_corr = _normalized_text(raw_corrected)
     suppress_for_intent = intent in {"QUESTION", "CLARIFICATION", "DONT_KNOW", "GOODBYE", "FEEDBACK_COMPLAINT", "INFO_REQUEST", "AI_LEAD"}
@@ -1507,7 +1565,7 @@ def process_speaking_turn_conversation_engine(
         and corr_words
         and not (orig_words & corr_words)
     )
-    if (
+    invalid_or_suppressed = (
         not raw_corrected
         or suppress_for_intent
         or suppress_for_trivial_short
@@ -1515,19 +1573,34 @@ def process_speaking_turn_conversation_engine(
         or norm_corr == norm_orig
         or _contains_completion_command(raw_corrected)
         or hallucinated_correction
-    ):
+    )
+    if is_non_answer or should_end or invalid_or_suppressed:
+        severity = "none"
+    else:
+        severity = _normalize_severity(data.get("severity"), has_correction=bool(raw_corrected))
+
+    if severity in {"none", "minor"} or invalid_or_suppressed:
         corrected_answer = None
+        better_natural_answer = None
+        explanation = ""
+        mistake_points = []
+    elif severity == "major":
+        corrected_answer = raw_corrected
+        better_natural_answer = None
         explanation = ""
         mistake_points = []
     else:
         corrected_answer = raw_corrected
+        better_natural_answer = raw_better or raw_corrected
         explanation = data.get("explanation") or ""
         mistake_points = data.get("mistake_points") if isinstance(data.get("mistake_points"), list) else []
 
     feedback = {
         "reaction": data.get("reaction") or ("Okay! Goodbye! Have a great day! 😊" if should_end else "Thank you for sharing that."),
         "appreciation": data.get("reaction") or "Good effort.",
+        "severity": severity,
         "corrected_answer": corrected_answer,
+        "better_natural_answer": better_natural_answer,
         "explanation": explanation,
         "mistake_points": mistake_points,
         "has_errors": bool(corrected_answer),
