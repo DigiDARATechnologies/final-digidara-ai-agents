@@ -149,7 +149,9 @@ class TechnicalAlwaysFails(ScriptedProvider):
         return {"questions": items}, {"input_tokens": 100, "output_tokens": 200, "total_tokens": 300, "model": "test-model"}
 
 
-def test_questions_that_can_never_be_written_do_not_stop_the_test(app, client, auth_headers, monkeypatch):
+def test_too_many_unwritable_source_grounded_questions_fail_without_saving_partial_test(
+    app, client, auth_headers, monkeypatch
+):
     monkeypatch.setattr("backend.app.services.test_generation.json_completion", TechnicalAlwaysFails())
     monkeypatch.setitem(app.config, "OPENAI_API_KEY", "test-key")
     monkeypatch.setitem(app.config, "ALLOW_DEMO_QUESTIONS", False)
@@ -158,8 +160,12 @@ def test_questions_that_can_never_be_written_do_not_stop_the_test(app, client, a
 
     created = client.post("/api/aptitude/tests", headers=auth_headers, json={"mode": "mixed"})
 
-    assert created.status_code == 201, created.get_json()
+    # The fixture supplies Learning Hub sources. More invalid slots than the
+    # configured partial-test allowance must fail safely instead of inserting
+    # generic questions into this source-grounded assessment.
+    assert created.status_code == 503, created.get_json()
+    assert created.get_json()["code"] == "generation_failed"
     with app.app_context():
-        questions = AptitudeTestQuestion.query.filter_by(test_id=created.get_json()["test_id"]).all()
-        assert len(questions) == 21 and len({q.question_text for q in questions}) == 21
-        assert not [q for q in questions if q.category == "Technical Aptitude"]
+        test = AptitudeTest.query.one()
+        assert test.status == "failed"
+        assert AptitudeTestQuestion.query.filter_by(test_id=test.id).count() == 0
