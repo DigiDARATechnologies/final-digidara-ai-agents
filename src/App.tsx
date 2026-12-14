@@ -2534,9 +2534,7 @@ export default function App() {
                   ? liveProctoredPanel
                   : capstoneVivaLive && capstoneState
                     ? liveProctoredPanel
-                    : isCodeForgeChat && codeforgeProctorRefId
-                      ? liveProctoredPanel
-                      : isCommunicationChat && communicationState?.step === "awaiting_gd_custom_topic"
+                    : isCommunicationChat && communicationState?.step === "awaiting_gd_custom_topic"
                         ? (
                             <GdCustomTopicPanel
                               disabled={typing}
