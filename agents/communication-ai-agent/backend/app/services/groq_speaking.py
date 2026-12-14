@@ -174,7 +174,7 @@ def transcribe_speaking_audio(audio_bytes, filename="speaking-answer.webm", cont
                 timeout=httpx.Timeout(45.0, connect=12.0),
             )
             last_exc = None
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError) as exc:
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.WriteTimeout, httpx.RemoteProtocolError) as exc:
             last_exc = exc
             if attempt >= 2:
                 raise
