@@ -1,6 +1,9 @@
 ---
 title: Caselets and mixed graphs
 summary: Solve data given in a paragraph (caselet), and questions that combine a table with a chart.
+agent_category: Analytical Reasoning
+agent_topic:
+- Intermediate Caselets
 takeaways:
 - A caselet hides a table in text: extract the numbers first
 - For mixed graphs, find the link between the two sources

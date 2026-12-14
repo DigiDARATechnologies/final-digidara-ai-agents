@@ -27,7 +27,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json();
 }
 
-export type AccessReason = "admin" | "college" | "coins" | "no_purchase" | "no_coins";
+export type AccessReason = "admin" | "college" | "coins" | "test" | "no_purchase" | "no_coins";
 export interface Access { unlocked: boolean; reason: AccessReason }
 
 export type CourseStatus = "live" | "soon";
@@ -40,7 +40,7 @@ export interface LearningPath { id: string; title: string; summary: string; cour
 export interface Catalog { access: Access; tracks: Track[]; paths: LearningPath[] }
 
 export interface OutlineLesson { id: string; title: string; minutes: number; kind: string; done: boolean }
-export interface OutlineChapter { id: string; title: string; summary: string; lessons: OutlineLesson[] }
+export interface OutlineChapter { id: string; title: string; summary: string; lessons: OutlineLesson[]; agent_category?: string; agent_topics?: string[] }
 export interface CourseOutline extends Omit<CourseSummary, "chapters"> { outcomes: string[]; chapters: OutlineChapter[] }
 
 export interface LessonRef { id: string; title: string; chapter_title: string }
@@ -48,6 +48,7 @@ export interface LessonData {
   course: { slug: string; title: string; track: string; color: string };
   lesson: {
     id: string; chapter: string; chapter_title: string; title: string; summary: string; takeaways: string[];
+    agent_category?: string; agent_topic?: string;
     kind: string; minutes: number; body: string; done: boolean; number: number; of: number;
   };
   previous: LessonRef | null;

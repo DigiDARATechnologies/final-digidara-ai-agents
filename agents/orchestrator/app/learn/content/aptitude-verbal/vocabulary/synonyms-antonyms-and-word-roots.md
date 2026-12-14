@@ -1,6 +1,10 @@
 ---
 title: Synonyms, antonyms and word roots
 summary: Build vocabulary with word families, roots, prefixes and suffixes, and the most useful exam words.
+agent_category: Verbal Ability
+agent_topic:
+- Synonyms
+- Antonyms
 takeaways:
 - Learn words in groups with their opposites
 - Roots, prefixes and suffixes help you guess unknown words

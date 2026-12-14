@@ -1,6 +1,9 @@
 ---
 title: Mixtures and alligation
 summary: Mix two items to reach a target price or strength using the alligation rule, and handle replacement problems.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Mixtures & Alligations
 takeaways:
 - Alligation gives the ratio of the cheaper to the dearer quantity
 - Cheaper : dearer = (dearer - mean) : (mean - cheaper)

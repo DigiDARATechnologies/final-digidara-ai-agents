@@ -1,6 +1,9 @@
 ---
 title: Blood relations
 summary: Work out who is related to whom, using relation terms and a small family tree.
+agent_category: Logical Reasoning
+agent_topic:
+- Blood Relations
 takeaways:
 - Learn the standard relation words first
 - Draw a small tree; use a symbol for each person

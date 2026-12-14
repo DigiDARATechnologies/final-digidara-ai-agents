@@ -1,6 +1,9 @@
 ---
 title: Percentages
 summary: Find a percentage of a number, a percentage change, successive changes, and work backwards from a percentage.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Percentages
 takeaways:
 - Percent means out of 100: x% of y is x times y divided by 100
 - Percentage change is change divided by the original value

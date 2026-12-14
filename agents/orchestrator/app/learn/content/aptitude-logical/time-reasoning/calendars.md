@@ -1,6 +1,9 @@
 ---
 title: Calendars and days of the week
 summary: Find the day of the week for any date using odd days, and handle leap years.
+agent_category: Logical Reasoning
+agent_topic:
+- Calendar Basics
 takeaways:
 - Odd days are the remainder when days are divided by 7
 - An ordinary year has 1 odd day, a leap year has 2

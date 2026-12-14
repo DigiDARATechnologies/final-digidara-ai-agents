@@ -1,6 +1,12 @@
 ---
 title: Searching and sorting algorithms
 summary: Linear and binary search, the main sorting algorithms with their complexities and stability, and advanced topics — binary search on answers, quickselect, counting and radix sort, and lower bounds.
+agent_category: Technical Aptitude
+agent_topic:
+- Searching Algorithms
+- Sorting Algorithms
+- Searching & Sorting Algorithms
+- Advanced Searching & Sorting Algorithms
 takeaways:
 - Binary search needs sorted data and runs in O(log n)
 - Merge sort is stable and always O(n log n); quicksort is fastest on average but O(n²) worst case

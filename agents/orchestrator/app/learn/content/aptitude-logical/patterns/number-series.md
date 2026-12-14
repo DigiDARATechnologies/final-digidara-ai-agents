@@ -1,6 +1,9 @@
 ---
 title: Number series
 summary: Find the rule behind a series by looking at differences, multiples, squares, alternating patterns and primes.
+agent_category: Logical Reasoning
+agent_topic:
+- Number Series
 takeaways:
 - Check the differences first, then the ratios
 - Look for squares, cubes, primes and Fibonacci

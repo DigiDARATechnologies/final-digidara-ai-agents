@@ -1,6 +1,9 @@
 ---
 title: Puzzles and brain teasers
 summary: Classic logic puzzles that test careful thinking: weighing balls, crossing a river, ropes and switches.
+agent_category: Logical Reasoning
+agent_topic:
+- Logical Puzzles
 takeaways:
 - Break the puzzle into small, testable steps
 - Use a table or diagram, not memory

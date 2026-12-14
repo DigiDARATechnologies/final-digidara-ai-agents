@@ -1,6 +1,12 @@
 ---
 title: OOP basics and the four pillars
 summary: Classes and objects, then encapsulation, abstraction, inheritance and polymorphism — with overloading versus overriding, abstract classes versus interfaces, and the advanced points interviewers ask about.
+agent_category: Technical Aptitude
+agent_topic:
+- Object-Oriented Basics
+- Object-Oriented Programming
+- OOP Four Pillars
+- Advanced OOP Four Pillars
 takeaways:
 - A class is a blueprint; an object is an instance of it
 - Encapsulation hides data; abstraction hides complexity

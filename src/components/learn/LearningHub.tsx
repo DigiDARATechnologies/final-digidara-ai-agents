@@ -10,7 +10,7 @@ import { companyOfCourse } from "../../lib/companyPractice";
 import "./Learn.css";
 
 export interface LearningHubProps {
-  /** Opens an agent chat (Practise this); Company Prep lessons also send what to practise. */
+  /** Opens an agent chat (Practise this); Company Prep and lesson context are both supported. */
   onOpenAgent?: OpenAgent;
   /** Opens the coin purchase screen. */
   onBuyCoins?: () => void;
@@ -18,6 +18,7 @@ export interface LearningHubProps {
   onOpenCompanyPrep?: () => void;
   /** Start on this course instead of the hub home (Company Prep opens a company this way). */
   initialCourse?: string;
+  initialLesson?: string;
   /** Leaving a course that was opened with initialCourse: back to the page that opened it. */
   onExitCourse?: () => void;
   /** The first breadcrumb when opened from another page, e.g. "Company Prep". */
@@ -385,6 +386,8 @@ function Reader({ course, data, onNavigate, onBack, onToggle, onOpenAgent }: {
     const company = companyOfCourse(course.slug);
     return company ? { ...company, lesson: lesson.title } : undefined;
   }, [course.slug, lesson.title]);
+  const currentChapter = course.chapters.find((chapter) => chapter.id === lesson.chapter);
+  const chapterComplete = Boolean(currentChapter?.lessons.length && currentChapter.lessons.every((item) => item.done));
   const [railOpen, setRailOpen] = useState(false);
   const toc = useMemo(() => (lesson.kind === "qa" ? [] : outlineOf(parseBlocks(lesson.body))), [lesson.body, lesson.kind]);
   const percent = course.lessons ? Math.round((course.completed / course.lessons) * 100) : 0;
@@ -431,7 +434,26 @@ function Reader({ course, data, onNavigate, onBack, onToggle, onOpenAgent }: {
             <ul>{lesson.takeaways.map((t) => <li key={t}>{t}</li>)}</ul>
           </section>
         )}
-        <LessonBody body={lesson.body} kind={lesson.kind} onOpenAgent={onOpenAgent} practiceSource={practiceSource} />
+        <LessonBody body={lesson.body} kind={lesson.kind} onOpenAgent={onOpenAgent} practiceSource={practiceSource}
+          contextualLesson={{ course: data.course.slug, lesson: lesson.id, title: lesson.title, category: lesson.agent_category, topic: lesson.agent_topic, completed: lesson.done }} />
+        {lesson.agent_category && lesson.agent_topic && currentChapter?.agent_category && currentChapter.agent_topics?.length && onOpenAgent && (
+          <aside className="lh-callout kind-practice" aria-label="Practise this chapter">
+            <header><span aria-hidden="true">▶</span><b>Practise this chapter</b></header>
+            <div className="lh-callout-body"><p>Practise questions across all lessons in this chapter in the Aptitude Trainer to build speed.</p></div>
+            <div className="lh-callout-actions">
+              {chapterComplete ? (
+                <button type="button" className="lh-callout-action" onClick={() => onOpenAgent("aptitude", {
+                  course: data.course.slug, chapter: currentChapter.id, title: currentChapter.title,
+                  category: currentChapter.agent_category!, topics: currentChapter.agent_topics!, returnLesson: lesson.id,
+                })}>
+                  Practice Full Chapter →
+                </button>
+              ) : (
+                <small className="lh-callout-hint">Complete all lessons in this chapter to unlock chapter practice.</small>
+              )}
+            </div>
+          </aside>
+        )}
         <footer className="lh-lesson-foot">
           <button type="button" className={`btn ${lesson.done ? "btn-outline" : "btn-primary"}`} onClick={() => onToggle(!lesson.done)}>
             {lesson.done ? "✓ Completed (undo)" : "Mark as complete"}
@@ -453,8 +475,8 @@ function Reader({ course, data, onNavigate, onBack, onToggle, onOpenAgent }: {
   );
 }
 
-export default function LearningHub({ onOpenAgent, onBuyCoins, onOpenCompanyPrep, initialCourse, onExitCourse, rootLabel }: LearningHubProps) {
-  const [route, setRoute] = useState<Route>(initialCourse ? { view: "course", course: initialCourse } : { view: "home" });
+export default function LearningHub({ onOpenAgent, onBuyCoins, onOpenCompanyPrep, initialCourse, initialLesson, onExitCourse, rootLabel }: LearningHubProps) {
+  const [route, setRoute] = useState<Route>(initialCourse && initialLesson ? { view: "lesson", course: initialCourse, lesson: initialLesson } : initialCourse ? { view: "course", course: initialCourse } : { view: "home" });
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [outline, setOutline] = useState<CourseOutline | null>(null);
   const [lesson, setLesson] = useState<LessonData | null>(null);

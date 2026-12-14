@@ -1,6 +1,10 @@
 ---
 title: Conditional statements and loops
 summary: if–elif–else, switch, for and while loops, break and continue, nested loops, and counting how many times a loop body runs.
+agent_category: Technical Aptitude
+agent_topic:
+- Conditional Statements
+- Loops
 takeaways:
 - Only the first true branch of an if–elif chain runs
 - range(a, b, s) stops before b

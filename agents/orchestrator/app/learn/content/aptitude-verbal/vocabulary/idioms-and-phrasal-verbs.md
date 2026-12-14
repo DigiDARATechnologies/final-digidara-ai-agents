@@ -1,6 +1,9 @@
 ---
 title: Idioms and phrasal verbs
 summary: Learn the most common idioms and phrasal verbs, with meaning and an example sentence.
+agent_category: Verbal Ability
+agent_topic:
+- Idioms & Phrases
 takeaways:
 - An idiom's meaning is not the sum of its words
 - A phrasal verb is a verb plus a small word (up, off, out) with a new meaning

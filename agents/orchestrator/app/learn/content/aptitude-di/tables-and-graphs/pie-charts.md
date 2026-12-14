@@ -1,6 +1,9 @@
 ---
 title: Pie charts
 summary: Convert between percentages, angles and amounts in a pie chart, and compare two pie charts.
+agent_category: Analytical Reasoning
+agent_topic:
+- Visual Data Interpretation
 takeaways:
 - The whole circle is 360 degrees = 100 percent
 - 1 percent = 3.6 degrees

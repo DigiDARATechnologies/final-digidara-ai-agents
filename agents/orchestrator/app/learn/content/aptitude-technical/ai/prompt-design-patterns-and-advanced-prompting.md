@@ -1,6 +1,10 @@
 ---
 title: Prompt design patterns and advanced prompt engineering
 summary: Reusable prompt patterns (persona, template, few-shot, chain of thought, self-check, decomposition, prompt chaining), system prompts, structured output, tool use and defending against prompt injection.
+agent_category: Technical Aptitude
+agent_topic:
+- Prompt Design Patterns
+- Advanced Prompt Engineering
 takeaways:
 - Patterns are reusable shapes: pick the one that fits the task
 - Break complex tasks into a chain of smaller prompts with checked outputs

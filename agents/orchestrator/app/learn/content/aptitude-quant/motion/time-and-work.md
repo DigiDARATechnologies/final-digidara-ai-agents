@@ -1,6 +1,9 @@
 ---
 title: Time and work
 summary: Combine workers, find a missing worker's time, and solve pipes and cisterns with the one-day rate method.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Time & Work
 takeaways:
 - If someone finishes in n days, they do 1/n of the work each day
 - Add rates when people work together

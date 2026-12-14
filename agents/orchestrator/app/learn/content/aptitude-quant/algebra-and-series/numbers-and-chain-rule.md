@@ -1,6 +1,9 @@
 ---
 title: Problems on numbers and the chain rule
 summary: Translate number puzzles into equations, and solve direct and inverse proportion problems with the chain rule.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Number Systems
 takeaways:
 - Let the unknown be x and turn each sentence into an equation
 - Direct proportion: more of one means more of the other. Inverse: more of one means less of the other

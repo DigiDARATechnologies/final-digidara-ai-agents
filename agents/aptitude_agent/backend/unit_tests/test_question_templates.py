@@ -62,13 +62,14 @@ class Provider:
         return ({"questions": self.responses[len(self.asked_for) - 1]}, dict(USAGE))
 
 
-def run(monkeypatch, provider, attempts):
+def run(monkeypatch, provider, attempts, **kwargs):
     monkeypatch.setattr(test_generation, "json_completion", provider)
     app = Flask(__name__)
     app.config.update(OPENAI_API_KEY="test-key", OPENAI_MODEL="gpt-test", ALLOW_DEMO_QUESTIONS=False)
     with app.app_context():
         return test_generation.generate_questions(
             [dict(SLOT), dict(SLOT)], allow_demo_fallback=False, max_validation_attempts=attempts,
+            **kwargs,
         )[0]
 
 
@@ -79,7 +80,12 @@ def test_a_reused_template_is_replaced_keeping_the_other_question(monkeypatch):
     assert provider.asked_for == [2, 1]
 
 
-def test_a_template_that_will_not_go_away_never_fails_the_test(monkeypatch):
-    provider = Provider([good(TEA), good(CHOCOLATE)], [good(CHOCOLATE)])
-    questions = run(monkeypatch, provider, attempts=2)
-    assert [question["question"] for question in questions] == [TEA, CHOCOLATE]
+def test_a_template_repeat_inside_the_test_is_never_relaxed(monkeypatch):
+    provider = Provider(
+        [good(TEA), good(CHOCOLATE)],
+        [good(CHOCOLATE)],
+        [good(CHOCOLATE)],
+    )
+    with pytest.raises(ValueError, match="reuses one problem"):
+        run(monkeypatch, provider, attempts=3, _rescue=False)
+    assert provider.asked_for == [2, 1, 1]

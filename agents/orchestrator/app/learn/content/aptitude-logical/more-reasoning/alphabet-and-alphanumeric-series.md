@@ -1,6 +1,9 @@
 ---
 title: Alphabet and alphanumeric series
 summary: Use letter positions, opposite letters and mixed number-letter patterns.
+agent_category: Logical Reasoning
+agent_topic:
+- Alphabet Series
 takeaways:
 - Learn the positions A = 1 to Z = 26
 - The letter opposite to position p (from the other end) has position 27 - p

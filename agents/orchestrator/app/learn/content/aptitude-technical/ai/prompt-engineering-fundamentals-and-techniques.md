@@ -1,6 +1,10 @@
 ---
 title: Prompt engineering fundamentals and writing techniques
 summary: How large language models read prompts, the parts of a good prompt (role, task, context, format, constraints), and practical techniques — clear instructions, examples, step-by-step reasoning and iteration.
+agent_category: Technical Aptitude
+agent_topic:
+- Prompt Engineering Fundamentals
+- Prompt Writing Techniques
 takeaways:
 - Be specific: say the task, the audience, the format and the length
 - Give context and examples; the model cannot read your mind

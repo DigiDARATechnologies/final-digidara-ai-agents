@@ -1,6 +1,13 @@
 ---
 title: Digital marketing, SEO, SEM, social, content and email
 summary: The digital marketing funnel and channels, SEO basics (on-page, off-page, technical), SEO versus SEM and paid search terms, social media marketing, content marketing and email marketing metrics.
+agent_category: Technical Aptitude
+agent_topic:
+- Digital Marketing Fundamentals
+- SEO Basics
+- SEO & SEM
+- Social Media Marketing
+- Content & Email Marketing
 takeaways:
 - Funnel: awareness → consideration → conversion → retention
 - SEO earns free (organic) traffic slowly; SEM/PPC buys traffic immediately

@@ -1,6 +1,9 @@
 ---
 title: HCF and LCM
 summary: Find the highest common factor and the lowest common multiple, and use them in word problems on bells, tiles and remainders.
+agent_category: Quantitative Aptitude
+agent_topic:
+- LCM & HCF
 takeaways:
 - HCF x LCM = product of the two numbers
 - Use HCF for splitting into equal parts, LCM for events that repeat together

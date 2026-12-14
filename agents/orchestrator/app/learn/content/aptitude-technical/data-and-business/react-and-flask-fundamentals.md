@@ -1,6 +1,10 @@
 ---
 title: React and Flask fundamentals
 summary: React components, JSX, props, state and hooks (useState, useEffect), lists and keys; Flask routes, request handling, templates, JSON APIs and how a React front end talks to a Flask back end.
+agent_category: Technical Aptitude
+agent_topic:
+- React Fundamentals
+- Flask Web Development
 takeaways:
 - React re-renders a component when its state or props change
 - useEffect runs side effects (fetching data) after render; its dependency array controls when

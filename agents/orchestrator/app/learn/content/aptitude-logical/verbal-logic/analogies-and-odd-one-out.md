@@ -1,6 +1,10 @@
 ---
 title: Analogies and odd one out
 summary: Find the relationship in a pair and apply it, and spot the item that does not belong, for words, numbers and letters.
+agent_category: Logical Reasoning
+agent_topic:
+- Analogy
+- Odd One Out
 takeaways:
 - First name the relationship in the example pair, then apply the same one
 - Common relations: part and whole, tool and user, category, degree, cause and effect

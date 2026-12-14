@@ -6,6 +6,7 @@ from flask_migrate import upgrade
 from backend.app import create_app
 from backend.app.config import Config
 from backend.app.extensions import db
+from backend.app.topic_config import CATEGORY_TOPIC_CONFIG
 
 
 TEST_DATABASE_URL=os.getenv("TEST_DATABASE_URL","")
@@ -57,13 +58,33 @@ def app():
     if not TEST_DATABASE_URL:
         pytest.skip("Set TEST_DATABASE_URL to a dedicated MySQL schema ending in _test")
     app=create_app(TestConfig)
+    # The production gateway adds these server-owned source records before it
+    # signs create_test. Direct Flask route tests mimic that trusted boundary.
+    @app.before_request
+    def add_test_learning_hub_sources():
+        from flask import request
+        if request.method != "POST" or request.path != "/api/aptitude/tests":
+            return
+        payload=request.get_json(silent=True)
+        if not isinstance(payload,dict) or "aptitude_sources" in payload:
+            return
+        payload["aptitude_sources"]=[
+            {"agent_category":category,"agent_topic":item["name"],"title":f"Learning Hub: {item['name']}",
+             "takeaways":[f"Study the core principles and examples of {item['name']}."],"formulas":"","example":""}
+            for category,levels in CATEGORY_TOPIC_CONFIG.items()
+            for items in levels.values() for item in items
+        ]
+        payload.setdefault("studied_topics",[])
     with app.app_context():
         upgrade(directory=str(Path(__file__).resolve().parents[1]/"migrations"))
     yield app
 
 
 @pytest.fixture(autouse=True)
-def clean_mysql(app):
+def clean_mysql(request):
+    if not TEST_DATABASE_URL:
+        return
+    app=request.getfixturevalue("app")
     with app.app_context():
         db.session.execute(db.text("SET FOREIGN_KEY_CHECKS=0"))
         for table in reversed(db.metadata.sorted_tables):

@@ -1,6 +1,9 @@
 ---
 title: Discounts and marked price
 summary: Marked price, discount, successive discounts and 'buy x get y free' offers, and how to find the marked price for a target profit.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Discounts
 takeaways:
 - Discount is always a percentage of the marked price, not the cost price
 - Two successive discounts a% and b% equal one discount of a + b − ab/100 per cent

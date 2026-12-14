@@ -1,6 +1,9 @@
 ---
 title: Triangles, polygons and circles
 summary: Use angle properties, Pythagoras, similar triangles and circle facts to solve geometry questions.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Geometry
 takeaways:
 - Angles of a triangle add to 180 degrees; of an n-sided polygon to (n - 2) x 180
 - Pythagoras: hypotenuse squared = sum of squares of the other two sides

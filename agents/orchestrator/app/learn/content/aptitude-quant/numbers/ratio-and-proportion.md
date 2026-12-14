@@ -1,6 +1,9 @@
 ---
 title: Ratio and proportion
 summary: Share a quantity in a ratio, combine ratios, solve direct and inverse proportion, and mix with alligation.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Ratio & Proportion
 takeaways:
 - Add the ratio parts, then divide the total by that number
 - Direct proportion: both rise together; inverse: one rises as the other falls

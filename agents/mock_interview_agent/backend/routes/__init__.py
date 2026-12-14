@@ -4,6 +4,7 @@
 def register_blueprints(app):
     from routes.answers import answers_bp
     from routes.analytics import analytics_bp
+    from routes.conversation import conversation_bp
     from routes.dashboard import dashboard_bp
     from routes.history import history_bp
     from routes.interviews import interviews_bp
@@ -14,6 +15,7 @@ def register_blueprints(app):
     for blueprint in (
         answers_bp,
         analytics_bp,
+        conversation_bp,
         interviews_bp,
         dashboard_bp,
         profile_bp,

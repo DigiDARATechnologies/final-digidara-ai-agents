@@ -5,11 +5,36 @@ jest.mock('../../src/lib/aptitudeApi', () => ({
   submitAptitudeAnswer: jest.fn(), downloadAptitudeReport: jest.fn(),
   skipAptitudeQuestion: jest.fn(),
 }));
-import { createInitialAptitudeState, handleAptitudeText, type AptitudeFlowState } from '../../src/lib/aptitudeFlow';
+import { createInitialAptitudeState, handleAptitudeText, openAptitudeChat, START_CONTEXTUAL_LESSON, type AptitudeFlowState } from '../../src/lib/aptitudeFlow';
 import * as api from '../../src/lib/aptitudeApi';
 
 const question: api.AptitudeQuestion = { test_id: 'test', sequence: 1, total_questions: 10, category: 'Logical Reasoning', topic: 'Patterns', difficulty: 'Easy', question: 'Which pattern?', options: { A: 'First', B: 'Second' }, allowed_time_seconds: 60, hints_remaining: 2 };
 const active: AptitudeFlowState = { step: 'awaiting_question', sessionToken: 'session', testId: 'test', question };
+
+test('lesson launch offers focused practice and starts it with its identifiers when selected', async () => {
+  jest.mocked(api.ensureAptitudeSession).mockResolvedValue({ sessionToken: 'session', student: { id: 'u', name: 'Learner', email: 'l@example.test', mobile: '' } } as Awaited<ReturnType<typeof api.ensureAptitudeSession>>);
+  jest.mocked(api.createAptitudeTest).mockResolvedValue({ test_id: 'lesson-test', status: 'ready' });
+  jest.mocked(api.getAptitudeQuestion).mockResolvedValue({ ...question, test_id: 'lesson-test' });
+  const user = { id: 'u', name: 'Learner', email: 'l@example.test', mobile: '', initial: 'L' };
+  const ready = await openAptitudeChat(user, { course: 'aptitude-quant', lesson: 'percentages', title: 'Percentages' });
+  expect(api.createAptitudeTest).not.toHaveBeenCalled();
+  expect(ready.messages[0].text).toContain('Percentages practice is ready');
+  const result = await handleAptitudeText(ready.state, START_CONTEXTUAL_LESSON, user);
+  expect(api.createAptitudeTest).toHaveBeenCalledWith('session', expect.objectContaining({
+    mode: 'category_practice', contextual_lesson: { course: 'aptitude-quant', lesson: 'percentages', title: 'Percentages' },
+  }));
+  expect(result.state.totalQuestions).toBe(10);
+  expect(result.state.contextualLesson?.lesson).toBe('percentages');
+});
+
+test('lesson results identify a weak topic and provide its revision action', async () => {
+  jest.mocked(api.submitAptitudeAnswer).mockResolvedValue({ complete: false, timed_out: false } as Awaited<ReturnType<typeof api.submitAptitudeAnswer>>);
+  jest.mocked(api.getAptitudeResults).mockResolvedValue({ score: 2, total_questions: 10, questions: Array.from({ length: 10 }, (_, i) => ({ topic: 'Percentages', is_correct: i < 2 })) });
+  const contextual = { ...active, step: 'awaiting_question' as const, contextualLesson: { course: 'aptitude-quant', lesson: 'percentages', title: 'Percentages' } };
+  const result = await handleAptitudeText(contextual, 'finish test');
+  expect(result.messages[0].text).toContain('Review focus: Percentages (2/10 correct).');
+  expect(result.messages[0].options).toContainEqual({ label: 'Back to lesson', value: 'revise_lesson:aptitude-quant:percentages' });
+});
 
 test.each([['mixed', 'awaiting_language'], ['category practice', 'awaiting_category']])('selects %s mode', async (input, step) => {
   const result = await handleAptitudeText(createInitialAptitudeState(), input);

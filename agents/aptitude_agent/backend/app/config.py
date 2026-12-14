@@ -1,4 +1,5 @@
 import os
+import json
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -36,12 +37,22 @@ class Config:
     LOCAL_USER_NAME = os.getenv("LOCAL_USER_NAME", "Kiruthika").strip()
     ALLOW_DEMO_QUESTIONS = flag("ALLOW_DEMO_QUESTIONS", True)
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+    OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "").strip()
     OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
     # OpenAI rate limits are per model, so a fallback model is also extra
     # capacity when hundreds of learners start a test at once. It is used only
     # while the primary model is rate-limited or failing. "none" disables it.
     OPENAI_FALLBACK_MODELS = tuple(
         model.strip() for model in (os.getenv("OPENAI_FALLBACK_MODELS") or "gpt-4.1-mini").split(",")
+        if model.strip() and model.strip().lower() != "none"
+    )
+    # Local testing can opt into Groq via GROQ_API_KEY in gitignored .env;
+    # production always uses the OpenAI configuration above.
+    GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+    GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").strip()
+    GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    GROQ_FALLBACK_MODELS = tuple(
+        model.strip() for model in (os.getenv("GROQ_FALLBACK_MODELS") or "none").split(",")
         if model.strip() and model.strip().lower() != "none"
     )
     # Learner-facing OpenAI calls are strictly bounded.
@@ -57,6 +68,9 @@ class Config:
     # 503s with ALLOW_DEMO_QUESTIONS off, instead of getting the one more
     # independently-varied retry that would likely have succeeded.
     BATCH_GENERATION_MAX_ATTEMPTS = max(1, min(3, int(os.getenv("BATCH_GENERATION_MAX_ATTEMPTS", "3"))))
+    SLOT_FALLBACK_MAX_FAILURES = max(1, min(5, int(os.getenv("SLOT_FALLBACK_MAX_FAILURES", "3"))))
+    ALLOW_PARTIAL_TEST = os.getenv("ALLOW_PARTIAL_TEST", "true").strip().lower() in ("1", "true", "yes", "on")
+    PARTIAL_TEST_MAX_DROPPED = max(0, min(3, int(os.getenv("PARTIAL_TEST_MAX_DROPPED", "2"))))
     # A large Mixed Test (up to 60 questions) used to be ONE provider request:
     # ~15,000 output tokens against a 120 s timeout and a 16,000-token cap, so
     # big tests timed out or came back truncated and the learner got a 503.
@@ -65,8 +79,22 @@ class Config:
     # Three questions per request: a slot the model gets wrong costs a retry
     # of three questions, not of ten, and a 21-question test runs as seven
     # small requests side by side.
-    QUESTION_GENERATION_CHUNK_SIZE = max(3, min(30, int(os.getenv("QUESTION_GENERATION_CHUNK_SIZE", "3"))))
+    QUESTION_GENERATION_CHUNK_SIZE = max(3, min(30, int(os.getenv("QUESTION_GENERATION_CHUNK_SIZE", "5"))))
     QUESTION_GENERATION_PARALLEL_CHUNKS = max(1, min(12, int(os.getenv("QUESTION_GENERATION_PARALLEL_CHUNKS", "8"))))
+    # This is a hard per-test safety limit on actual provider attempts, not
+    # question-generation batches. Keep the configurable ceiling below 40.
+    QUESTION_GENERATION_MAX_PROVIDER_CALLS = max(1, min(39, int(os.getenv("QUESTION_GENERATION_MAX_PROVIDER_CALLS", "20"))))
+    DEV_CHUNK_GAP_SECONDS = max(0.0, float(os.getenv("DEV_CHUNK_GAP_SECONDS", "0")))
+    if APP_ENV != "production" and GROQ_API_KEY:
+        OPENAI_API_KEY = GROQ_API_KEY
+        OPENAI_BASE_URL = GROQ_BASE_URL
+        OPENAI_MODEL = GROQ_MODEL
+        OPENAI_FALLBACK_MODELS = tuple(filter(GROQ_MODEL.__ne__, GROQ_FALLBACK_MODELS))
+        # Groq free-tier TPM limits (8k-30k/min) are hit immediately by 4 parallel
+        # chunks; run 5-question chunks sequentially in dev Groq mode only.
+        QUESTION_GENERATION_CHUNK_SIZE = max(5, QUESTION_GENERATION_CHUNK_SIZE)
+        QUESTION_GENERATION_PARALLEL_CHUNKS = 1
+        DEV_CHUNK_GAP_SECONDS = max(0.0, float(os.getenv("DEV_CHUNK_GAP_SECONDS", "20")))
     HINT_TIMEOUT_SECONDS = float(os.getenv("HINT_TIMEOUT_SECONDS", "5"))
     RECOMMENDATION_TIMEOUT_SECONDS = max(1.0, min(8.0, float(os.getenv("RECOMMENDATION_TIMEOUT_SECONDS", "7"))))
     HINT_MAX_COMPLETION_TOKENS = max(64, min(128, int(os.getenv("HINT_MAX_COMPLETION_TOKENS", "96"))))
@@ -75,11 +103,20 @@ class Config:
     # brace, producing json_validate_failed even for a single question.
     OPENAI_JSON_MAX_COMPLETION_TOKENS = max(1024, int(os.getenv("OPENAI_JSON_MAX_COMPLETION_TOKENS", "2048")))
     # A complete mixed test can contain up to sixty questions.
+    QUESTION_GENERATION_TOKENS_PER_SLOT = max(400, min(4000, int(os.getenv("QUESTION_GENERATION_TOKENS_PER_SLOT", "1500"))))
+    QUESTION_GENERATION_MIN_COMPLETION_TOKENS = max(512, min(4096, int(os.getenv("QUESTION_GENERATION_MIN_COMPLETION_TOKENS", "1500"))))
     QUESTION_GENERATION_MAX_COMPLETION_TOKENS = max(4096, min(24000, int(os.getenv("QUESTION_GENERATION_MAX_COMPLETION_TOKENS", "16000"))))
     OPENAI_CIRCUIT_FAILURE_THRESHOLD = max(1, int(os.getenv("OPENAI_CIRCUIT_FAILURE_THRESHOLD", "5")))
     OPENAI_CIRCUIT_COOLDOWN_SECONDS = max(1, int(os.getenv("OPENAI_CIRCUIT_COOLDOWN_SECONDS", "90")))
     OPENAI_INPUT_COST_PER_MILLION = float(os.getenv("OPENAI_INPUT_COST_PER_MILLION", "0.15"))
     OPENAI_OUTPUT_COST_PER_MILLION = float(os.getenv("OPENAI_OUTPUT_COST_PER_MILLION", "0.60"))
+    # Optional model-specific rates: {"model-id":{"input_per_million":1,"output_per_million":2,"cached_input_per_million":0.2}}
+    try:
+        OPENAI_MODEL_PRICING = json.loads(os.getenv("OPENAI_MODEL_PRICING_JSON", "{}"))
+        if not isinstance(OPENAI_MODEL_PRICING, dict):
+            OPENAI_MODEL_PRICING = {}
+    except (TypeError, ValueError):
+        OPENAI_MODEL_PRICING = {}
     BANK_OPENAI_CALL_INTERVAL_SECONDS = max(0.0, float(os.getenv("BANK_OPENAI_CALL_INTERVAL_SECONDS", "2")))
     QUESTION_SECONDS = int(os.getenv("QUESTION_SECONDS", "60"))
     QUESTION_SECONDS_EASY = int(os.getenv("QUESTION_SECONDS_EASY", str(QUESTION_SECONDS)))

@@ -1,6 +1,9 @@
 ---
 title: Essential vocabulary wordlist
 summary: A compact wordlist of high-frequency words for campus verbal tests, with meaning and a sentence.
+agent_category: Verbal Ability
+agent_topic:
+- Vocabulary in Context
 takeaways:
 - Learn about 10 words a day and revise often
 - Use each new word in your own sentence

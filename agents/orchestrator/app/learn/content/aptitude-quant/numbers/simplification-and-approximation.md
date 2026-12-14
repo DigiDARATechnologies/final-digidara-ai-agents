@@ -1,6 +1,9 @@
 ---
 title: Simplification, squares and approximation
 summary: Calculate fast with BODMAS, algebra identities, squares and cubes, square roots and smart rounding.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Simplification
 takeaways:
 - Follow BODMAS exactly: brackets, orders, division and multiplication, addition and subtraction
 - Identities turn big multiplications into easy ones

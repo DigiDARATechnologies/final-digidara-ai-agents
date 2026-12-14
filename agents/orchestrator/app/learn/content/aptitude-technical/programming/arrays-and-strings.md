@@ -1,6 +1,10 @@
 ---
 title: Arrays and strings
 summary: Indexing, slicing, traversal, 2D arrays, common array algorithms (max, reverse, prefix sums, two pointers) and string operations such as reversing, palindromes and counting characters.
+agent_category: Technical Aptitude
+agent_topic:
+- Arrays
+- Strings
 takeaways:
 - Indexes start at 0; the last index is n − 1 (Python also allows −1)
 - s[a:b] includes a and excludes b; s[::-1] reverses

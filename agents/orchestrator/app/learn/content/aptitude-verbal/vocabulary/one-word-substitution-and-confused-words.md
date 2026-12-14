@@ -1,6 +1,9 @@
 ---
 title: One-word substitution and confused words
 summary: Replace a long phrase with one exact word, and avoid the pairs of words that look or sound alike.
+agent_category: Verbal Ability
+agent_topic:
+- One-Word Substitution
 takeaways:
 - One precise word can replace a whole phrase
 - Learn them in groups: people, fears, rule, study of

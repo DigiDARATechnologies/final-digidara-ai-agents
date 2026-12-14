@@ -333,9 +333,23 @@ def generate_ideal_answer(question, difficulty, round_type="technical", *, chat_
     )
 
 
-def evaluate_interview(round_type, subject, difficulty, qa_pairs, *, chat_fn):
+CONVERSATION_SCORING = (
+    "This was a CONVERSATIONAL interview. Score the WHOLE conversation below, not only the first "
+    "answer to each question: credit what the candidate showed in their follow-up answers too. "
+    "technical_accuracy: the knowledge shown across all answers and follow-ups. "
+    "communication_clarity: how clearly they explained, structured and engaged in the dialogue. "
+    "confidence: how they handled follow-ups, uncertainty and being probed. "
+    "Asking the interviewer to repeat or clarify is normal, professional behaviour and is never a "
+    "weakness; thoughtful questions at the end are a strength. Asking for the correct answer is "
+    "neutral. Mention specific moments from the conversation in the feedback. "
+)
+
+
+def evaluate_interview(round_type, subject, difficulty, qa_pairs, *, chat_fn, conversation=None):
     """
     qa_pairs: list of dicts [{"question": ..., "answer": ..., "time_taken_sec": ...}, ...]
+    conversation: for a conversational interview, every message in order
+      [{"speaker": "Interviewer"|"Candidate", "text": ...}]; scored as a whole.
     Returns a dict with scores, strengths, weaknesses, feedback -- ready to store in MySQL.
     """
     if round_type == "hr":
@@ -404,6 +418,10 @@ def evaluate_interview(round_type, subject, difficulty, qa_pairs, *, chat_fn):
         f"Round: {round_type}, Subject: {subject}, Difficulty: {difficulty}\n\n"
         f"Transcript:\n{transcript}"
     )
+    if conversation:
+        system_prompt = CONVERSATION_SCORING + system_prompt
+        dialogue = "\n".join(f"{turn['speaker']}: {turn['text']}" for turn in conversation)
+        user_prompt += f"\n\nFull conversation, in order:\n{dialogue}"
 
     raw = chat_fn(
         [

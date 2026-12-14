@@ -1,6 +1,9 @@
 ---
 title: Clocks
 summary: Find the angle between the hands, when they overlap, and how fast or slow clocks run.
+agent_category: Logical Reasoning
+agent_topic:
+- Clock Basics
 takeaways:
 - Angle = |30H - 5.5M| (if more than 180, subtract from 360)
 - The hands coincide 11 times in 12 hours

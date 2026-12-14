@@ -1,6 +1,9 @@
 ---
 title: Races and circular tracks
 summary: Solve questions on who beats whom, head starts, dead heats and runners meeting on a circular track.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Time, Speed & Distance Applications
 takeaways:
 - Compare the distances covered in the same time
 - On a circular track, same direction uses the difference of speeds and opposite uses the sum

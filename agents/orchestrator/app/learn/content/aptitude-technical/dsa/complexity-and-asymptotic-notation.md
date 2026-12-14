@@ -1,6 +1,11 @@
 ---
 title: Time complexity and asymptotic notation
 summary: Big-O, Big-Omega and Big-Theta, counting operations in loops, common complexity classes, space complexity, the Master theorem and amortised analysis.
+agent_category: Technical Aptitude
+agent_topic:
+- Time Complexity
+- Asymptotic Notation
+- Advanced Complexity Analysis
 takeaways:
 - Drop constants and lower terms: 3n² + 5n + 2 is O(n²)
 - A loop that halves its variable is O(log n); nested full loops are O(n²)

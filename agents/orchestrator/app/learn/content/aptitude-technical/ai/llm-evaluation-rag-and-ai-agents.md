@@ -1,6 +1,10 @@
 ---
 title: LLM output evaluation, RAG and AI agents
 summary: How to judge LLM answers (accuracy, relevance, faithfulness, format), build evaluation sets, how retrieval-augmented generation works step by step, and what AI agents are — tools, planning, memory and guardrails.
+agent_category: Technical Aptitude
+agent_topic:
+- LLM Output Evaluation
+- RAG & AI Agents
 takeaways:
 - Evaluate on a fixed test set with clear criteria, not on a few hand-picked examples
 - RAG: chunk documents, embed them, retrieve the most similar chunks, and answer from them

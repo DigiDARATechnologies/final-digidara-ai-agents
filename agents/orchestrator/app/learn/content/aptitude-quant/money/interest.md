@@ -1,6 +1,10 @@
 ---
 title: Simple and compound interest
 summary: Interest on a sum at a rate for some years, simply and compounded, and the difference between the two.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Simple Interest
+- Compound Interest
 takeaways:
 - Simple interest is the same every year; compound interest earns interest on interest
 - A = P(1 + R/100)^T for compound interest

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { RETRY_START_TEST, type AptitudeFlowState } from "../lib/aptitudeFlow";
+import { RETRY_START_TEST, START_CONTEXTUAL_CHAPTER, START_CONTEXTUAL_LESSON, type AptitudeFlowState } from "../lib/aptitudeFlow";
 import { getMixedTestConfig, saveMixedTestConfig, type MixedTestCategory, type MixedTestConfig } from "../lib/aptitudeApi";
 import { renderMessageText } from "../lib/messageText";
 import { learnerGoal, learnerLevel } from "../lib/learnerContext";
@@ -199,14 +199,44 @@ export default function AptitudePracticePanel({ state, onChoose, onExpire, hintP
     </div>;
   }
 
+  if (!state.sessionToken || state.connectError) {
+    return null;
+  }
+
   // Opened from a Company Prep lesson: that company's sections first.
   if (state.step === "awaiting_mode" && state.practice) {
     const { companyName } = state.practice;
     const sets = aptitudeSetsFor(state.practice);
     return <section className="aptitude-practice-panel" aria-label={`${companyName} aptitude practice`}>
       <div className="aptitude-panel-heading"><span className="aptitude-panel-eyebrow">{companyName.toUpperCase()} PREP</span><h2>{sets.length === 1 ? sets[0].label : `Practise the ${companyName} aptitude sections`}</h2><p>10 questions at your level ({LEVEL_DIFFICULTY[learnerLevel("aptitude_agent")]}), on the topics {companyName} tests.</p></div>
-      <div className="aptitude-category-grid">{sets.map((set) => <button type="button" key={set.id} onClick={() => onChoose(`${PRACTICE_START}:${set.id}`, set.label)}><span>{CATEGORY_ICONS[set.category]}</span><strong>{set.label}</strong><small>{set.topics.slice(0, 5).join(" · ")}{set.topics.length > 5 ? " …" : ""}</small><em>10 questions · {set.category}</em></button>)}</div>
-      <div className="aptitude-panel-actions"><span>Want a Mixed Test or another category?</span><button type="button" onClick={() => onChoose(PRACTICE_MENU, "Choose something else")}>Choose something else</button></div>
+      <div className="aptitude-category-grid">{sets.map((set) => <button type="button" key={set.id} disabled={exitPending} onClick={() => onChoose(`${PRACTICE_START}:${set.id}`, set.label)}><span>{CATEGORY_ICONS[set.category]}</span><strong>{set.label}</strong><small>{set.topics.slice(0, 5).join(" · ")}{set.topics.length > 5 ? " …" : ""}</small><em>10 questions · {set.category}</em></button>)}</div>
+      <div className="aptitude-panel-actions"><span>Want a Mixed Test or another category?</span><button type="button" disabled={exitPending} onClick={() => onChoose(PRACTICE_MENU, "Choose something else")}>Choose something else</button></div>
+    </section>;
+  }
+
+  if (state.step === "awaiting_mode" && state.contextualLesson) {
+    const lesson = state.contextualLesson;
+    const category = lesson.category || "Aptitude Practice";
+    return <section className="aptitude-practice-panel" aria-label="Lesson aptitude practice">
+      <div className="aptitude-panel-heading"><span className="aptitude-panel-eyebrow">LESSON PRACTICE</span><h2>Choose your lesson</h2><p>10 questions grounded in this completed Learning Hub lesson.</p></div>
+      <div className="aptitude-category-grid"><button type="button" disabled={exitPending} onClick={() => onChoose(START_CONTEXTUAL_LESSON, `${category} · ${lesson.title || lesson.topic || "Lesson"}`)}>
+        <span>{CATEGORY_ICONS[category] || "✦"}</span><strong>{category}</strong><small>{[lesson.topic, lesson.title].filter(Boolean).join(" · ")}</small><em>10 questions · Lesson content</em>
+      </button></div>
+      {state.startError && <div className="aptitude-panel-actions"><span>Assessment generation failed. You can try again.</span><button type="button" onClick={() => onChoose(RETRY_START_TEST)} disabled={exitPending}>Try Again</button></div>}
+      <div className="aptitude-panel-actions"><span>Want to review the lesson instead?</span><button type="button" disabled={exitPending} onClick={() => onChoose(`revise_lesson:${lesson.course}:${lesson.lesson}`, "Back to lesson")}>Back to lesson</button></div>
+    </section>;
+  }
+
+  if (state.step === "awaiting_mode" && state.contextualChapter) {
+    const chapter = state.contextualChapter;
+    const topics = chapter.topics.length > 5 ? `${chapter.topics.slice(0, 5).join(" · ")} and more` : chapter.topics.join(" · ");
+    return <section className="aptitude-practice-panel" aria-label="Full chapter aptitude practice">
+      <div className="aptitude-panel-heading"><span className="aptitude-panel-eyebrow">FULL CHAPTER PRACTICE</span><h2>Choose your chapter</h2><p>10 questions drawn across all completed lessons in this chapter.</p></div>
+      <div className="aptitude-category-grid"><button type="button" disabled={exitPending} onClick={() => onChoose(START_CONTEXTUAL_CHAPTER, `${chapter.category} · ${chapter.title}`)}>
+        <span>{CATEGORY_ICONS[chapter.category] || "✦"}</span><strong>{chapter.category}</strong><small>{chapter.title}{topics ? ` · ${topics}` : ""}</small><em>10 questions · Full chapter</em>
+      </button></div>
+      {state.startError && <div className="aptitude-panel-actions"><span>Assessment generation failed. You can try again.</span><button type="button" onClick={() => onChoose(RETRY_START_TEST)} disabled={exitPending}>Try Again</button></div>}
+      {chapter.returnLesson && <div className="aptitude-panel-actions"><span>Want to review the lesson instead?</span><button type="button" disabled={exitPending} onClick={() => onChoose(`revise_lesson:${chapter.course}:${chapter.returnLesson}`, "Back to lesson")}>Back to lesson</button></div>}
     </section>;
   }
 
@@ -214,8 +244,8 @@ export default function AptitudePracticePanel({ state, onChoose, onExpire, hintP
     return <section className="aptitude-practice-panel" aria-label="Choose an aptitude assessment">
       <div className="aptitude-panel-heading"><span className="aptitude-panel-eyebrow">APTITUDE PRACTICE</span><h2>Choose how you want to practice</h2></div>
       <div className="aptitude-mode-grid">
-        <button type="button" onClick={() => onChoose("mixed")}><strong>Mixed Test</strong><span>Balanced assessment across all six aptitude categories.</span><small>At your level ({LEVEL_DIFFICULTY[learnerLevel("aptitude_agent")]}) · Timed questions</small></button>
-        <button type="button" onClick={() => onChoose("category_practice")}><strong>Category Practice</strong><span>Focused, fixed-level practice for one selected category.</span><small>Priority topics marked with ★</small></button>
+        <button type="button" disabled={exitPending} onClick={() => onChoose("mixed")}><strong>Mixed Test</strong><span>Balanced assessment across all six aptitude categories.</span><small>At your level ({LEVEL_DIFFICULTY[learnerLevel("aptitude_agent")]}) · Timed questions</small></button>
+        <button type="button" disabled={exitPending} onClick={() => onChoose("category_practice")}><strong>Category Practice</strong><span>Focused, fixed-level practice for one selected category.</span><small>Priority topics marked with ★</small></button>
       </div>
     </section>;
   }
@@ -231,14 +261,14 @@ export default function AptitudePracticePanel({ state, onChoose, onExpire, hintP
       </div>
       {error && <p className="aptitude-panel-error" role="alert">{error}</p>}
       <div className="aptitude-panel-actions"><span>{dirty ? "Save your changes before starting." : "Your saved configuration is ready."}</span><button type="button" onClick={save} disabled={!dirty || saving || !!limits && total > limits.max_total}>{saving ? "Saving…" : "Save configuration"}</button></div>
-      <div className="aptitude-panel-actions"><span>{learnerGoal() ? "Technical questions will be tailored to your saved role." : "No saved role was found, so general Technical Aptitude topics will be used."}</span><button type="button" onClick={() => onChoose("start mixed test")} disabled={saving || loading || total === 0 || !!limits && total > limits.max_total}>Start Mixed Test</button><button type="button" onClick={() => onChoose(RETRY_START_TEST)} disabled={saving || loading || total === 0 || !!limits && total > limits.max_total}>Try Again</button></div>
+      <div className="aptitude-panel-actions"><span>{learnerGoal() ? "Technical questions will be tailored to your saved role." : "No saved role was found, so general Technical Aptitude topics will be used."}</span><button type="button" onClick={() => onChoose("start mixed test")} disabled={saving || loading || total === 0 || (!!limits && total > limits.max_total) || exitPending}>Start Mixed Test</button><button type="button" onClick={() => onChoose(RETRY_START_TEST)} disabled={saving || loading || total === 0 || (!!limits && total > limits.max_total) || exitPending}>Try Again</button></div>
     </section>;
   }
 
   if (state.step === "awaiting_category") {
     return <section className="aptitude-practice-panel" aria-label="Category Practice overview">
       <div className="aptitude-panel-heading"><span className="aptitude-panel-eyebrow">CATEGORY PRACTICE</span><h2>Choose a category</h2><p>10 focused questions at your Job Readiness level. ★ marks a priority topic area.</p></div>
-      <div className="aptitude-category-grid">{Object.entries(CATEGORY_DETAILS).map(([category, description]) => <button type="button" key={category} onClick={() => onChoose(category)}><span>{CATEGORY_ICONS[category]}</span><strong>{category}</strong><small>{description}</small><em>★ Priority topics included</em></button>)}</div>
+      <div className="aptitude-category-grid">{Object.entries(CATEGORY_DETAILS).map(([category, description]) => <button type="button" key={category} disabled={exitPending} onClick={() => onChoose(category)}><span>{CATEGORY_ICONS[category]}</span><strong>{category}</strong><small>{description}</small><em>★ Priority topics included</em></button>)}</div>
       <TechnicalTopicPreview />
       {state.startError && <div className="aptitude-panel-actions"><span>Assessment generation failed. You can try again.</span><button type="button" onClick={() => onChoose(RETRY_START_TEST)} disabled={loading || saving || exitPending}>Try Again</button></div>}
     </section>;

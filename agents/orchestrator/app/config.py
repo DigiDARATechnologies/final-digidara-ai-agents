@@ -13,6 +13,11 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-4o-mini")
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 
 ENV = os.environ.get("ENV", "dev").strip().lower()
+LEARNING_HUB_TEST_ACCESS_EMAILS = frozenset(
+    email.strip().casefold()
+    for email in os.environ.get("LEARNING_HUB_TEST_ACCESS_EMAILS", "").split(",")
+    if email.strip()
+)
 _ALLOW_FAKE_CAMERA_REQUESTED = os.environ.get("ALLOW_FAKE_CAMERA", "false").strip().lower() in {
     "1", "true", "yes", "on",
 }

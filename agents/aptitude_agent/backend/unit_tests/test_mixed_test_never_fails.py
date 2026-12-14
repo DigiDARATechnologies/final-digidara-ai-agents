@@ -57,5 +57,8 @@ def test_a_chunk_the_model_never_got_right_is_filled_from_stored_questions(monke
 
 
 def test_tests_are_written_three_questions_per_request():
-    assert Config.QUESTION_GENERATION_CHUNK_SIZE == 3
-    assert Config.QUESTION_GENERATION_PARALLEL_CHUNKS >= 7  # a 21-question test at once
+    assert Config.QUESTION_GENERATION_CHUNK_SIZE == 5
+    if "groq.com" in Config.OPENAI_BASE_URL:
+        assert Config.QUESTION_GENERATION_PARALLEL_CHUNKS == 1
+    else:
+        assert Config.QUESTION_GENERATION_PARALLEL_CHUNKS >= 7  # a 21-question test at once

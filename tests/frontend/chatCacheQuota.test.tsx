@@ -152,7 +152,7 @@ describe('saving a large history', () => {
     mocked.syncChatHistory.mockClear();
     mocked.syncChatHistory.mockRejectedValueOnce(new Error('Chat history is too large.'));
     const { result } = renderHook(() => useChats(EMAIL));
-    const large = [chat('a', 'x'.repeat(3_000_000)), chat('b', 'y'.repeat(3_000_000))];
+    const large = [chat('a', 'x'.repeat(2_000_100)), chat('b', 'y'.repeat(2_000_100))];
     act(() => result.current.saveChats(large));
     await flush();
     expect(mocked.syncChatHistory).toHaveBeenCalledTimes(2);
@@ -183,7 +183,7 @@ describe('saving a large history', () => {
       .mockResolvedValueOnce({ chats: [chat('a')], initialized: true } as never)
       .mockResolvedValueOnce({ chats: [chat('a'), chat('b')], initialized: true } as never);
     const { result } = renderHook(() => useChats(EMAIL));
-    const loaded = await result.current.loadAccountChats([chat('a', 'x'.repeat(3_000_000)), chat('b', 'y'.repeat(3_000_000))]);
+    const loaded = await result.current.loadAccountChats([chat('a', 'x'.repeat(2_000_100)), chat('b', 'y'.repeat(2_000_100))]);
     expect(mocked.syncChatHistory).toHaveBeenCalledTimes(2);
     expect(loaded?.map((c) => c.id)).toEqual(['a', 'b']);
   });

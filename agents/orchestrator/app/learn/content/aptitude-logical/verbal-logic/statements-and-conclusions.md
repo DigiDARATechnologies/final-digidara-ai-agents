@@ -1,6 +1,9 @@
 ---
 title: Statements and conclusions
 summary: Judge which conclusions, assumptions or actions follow from a statement, using only the given information.
+agent_category: Logical Reasoning
+agent_topic:
+- Statement & Conclusion
 takeaways:
 - A conclusion follows only if it is certain from the statement alone
 - Ignore outside knowledge; use only what is written

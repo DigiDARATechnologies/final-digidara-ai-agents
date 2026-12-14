@@ -1,6 +1,10 @@
 ---
 title: Design patterns and concurrency
 summary: The most asked design patterns (Singleton, Factory, Builder, Adapter, Decorator, Observer, Strategy) and practical concurrency — threads, processes, async, locks, race conditions and the Python GIL.
+agent_category: Technical Aptitude
+agent_topic:
+- Design Patterns
+- Concurrency
 takeaways:
 - Creational patterns make objects, structural patterns compose them, behavioural patterns organise communication
 - Use threads or async for waiting on I/O; use processes for CPU-heavy work in Python

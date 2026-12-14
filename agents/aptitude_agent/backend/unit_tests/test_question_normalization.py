@@ -164,3 +164,149 @@ def test_a_saved_question_with_a_lost_relation_is_rejected():
     item={**slot,"question":"If A > B, B D, which of the following is true?","options":{"A":"A > D","B":"B > D","C":"C < A","D":"D < B"},"correct_answer":"A","explanation":"A is greater than B, which is greater than D."}
     with pytest.raises(ValueError,match="no relation"):
         validate_generated_item(item,slot)
+
+
+def test_terminating_decimal_rejects_unsimplified_terminating_distractor():
+    from backend.app.services.question_validation import _validate_terminating_decimal_answer
+
+    with pytest.raises(ValueError, match="unique valid fraction"):
+        _validate_terminating_decimal_answer(
+            "Which of the following fractions has a terminating decimal representation?",
+            {"A": "3/40", "B": "7/28", "C": "5/12", "D": "11/14"},
+            "A",
+        )
+
+
+def test_terminating_decimal_accepts_unique_simplified_terminating_fraction():
+    from backend.app.services.question_validation import _validate_terminating_decimal_answer
+
+    _validate_terminating_decimal_answer(
+        "Which fraction will terminate as a decimal when expressed in simplest form?",
+        {"A": "3/40", "B": "7/45", "C": "5/12", "D": "9/28"},
+        "A",
+    )
+
+
+def test_non_terminating_decimal_validates_unique_repeating_fraction():
+    from backend.app.services.question_validation import _validate_terminating_decimal_answer
+
+    _validate_terminating_decimal_answer(
+        "Which of the following fractions has a non-terminating repeating decimal?",
+        {"A": "1/4", "B": "7/28", "C": "5/12", "D": "3/8"},
+        "C",
+    )
+
+
+def test_matrix_dimension_is_not_treated_as_arithmetic_multiplication():
+    from backend.app.services.question_validation import _validate_explicit_arithmetic_answer
+
+    _validate_explicit_arithmetic_answer(
+        "In a 3x3 matrix, each row contains a unique shape: circle, square, triangle. What is the missing shape?",
+        {"A": "circle", "B": "square", "C": "triangle", "D": "hexagon"},
+        "C",
+    )
+
+
+def test_inline_option_labels_in_question_stem_are_rejected():
+    slot = {
+        "category": "Analytical Reasoning",
+        "topic": "Classification and rule matching",
+        "difficulty": "Easy",
+        "source_context": {"title": "Classification and rule matching", "takeaways": ["Group items by a shared rule"]},
+    }
+    item = {
+        **slot,
+        "question": "Which animal does not belong? A. Dolphin B. Shark C. Eagle D. Whale",
+        "options": {"A": "Dolphin", "B": "Shark", "C": "Eagle", "D": "Whale"},
+        "correct_answer": "C",
+        "explanation": "Eagle is a bird, while the others live in water. Answer = Eagle.",
+    }
+    with pytest.raises(ValueError, match="inline option labels"):
+        validate_generated_item(item, slot)
+
+
+def test_redundant_letter_prefixes_are_stripped_when_all_options_have_them():
+    slot = {
+        "category": "Analytical Reasoning",
+        "topic": "Classification and rule matching",
+        "difficulty": "Easy",
+        "source_context": {"title": "Classification and rule matching", "takeaways": ["Group items by a shared rule"]},
+    }
+    item = {
+        **slot,
+        "question": "Which of the following animals does not belong based on habitat?",
+        "options": {"A": "A. Dolphin", "B": "C. Eagle", "C": "B. Shark", "D": "D. Whale"},
+        "correct_answer": "B",
+        "explanation": "Eagle is a bird, while the others live in water. Answer = Eagle.",
+    }
+    validated = validate_generated_item(item, slot)
+    assert validated["options"] == {"A": "Dolphin", "B": "Eagle", "C": "Shark", "D": "Whale"}
+
+
+@pytest.mark.parametrize(
+    "question_text",
+    [
+        "Change the following sentence to indirect speech: \"She said, 'I will come tomorrow.'\"",
+        "Convert the following sentence to reported speech: \"She said, 'I am going to the market.'\"",
+    ],
+)
+def test_imperative_verbal_stems_ending_with_period_are_accepted(question_text):
+    slot = {"category": "Verbal Ability", "topic": "Direct & Indirect Speech", "difficulty": "Easy"}
+    item = {
+        **slot,
+        "question": question_text,
+        "options": {
+            "A": "She said that she would come the next day.",
+            "B": "She said that she will come tomorrow.",
+            "C": "She said that she comes tomorrow.",
+            "D": "She said that she came tomorrow.",
+        },
+        "correct_answer": "A",
+        "explanation": "The reporting verb is in the past tense, so the tense and time word shift. Answer = She said that she would come the next day.",
+    }
+    validated = validate_generated_item(item, slot)
+    assert validated["correct_answer"] == "A"
+
+
+def test_normal_english_word_something_is_not_rejected_as_placeholder():
+    slot = {"category": "Verbal Ability", "topic": "Vocabulary in Context", "difficulty": "Easy"}
+    item = {
+        **slot,
+        "question": "Which of the following words means 'to make something less severe'?",
+        "options": {"A": "Exacerbate", "B": "Mitigate", "C": "Aggravate", "D": "Intensify"},
+        "correct_answer": "B",
+        "explanation": "Mitigate means to lessen the severity of a problem. Answer = Mitigate.",
+    }
+    validated = validate_generated_item(item, slot)
+    assert validated["correct_answer"] == "B"
+
+
+def test_coded_operator_question_skips_literal_arithmetic_check():
+    from backend.app.services.question_validation import _validate_explicit_arithmetic_answer
+
+    _validate_explicit_arithmetic_answer(
+        "If + means -, - means x, x means /, and / means +, what is the value of 10 + 5 - 2 x 4 / 2?",
+        {"A": "8", "B": "10", "C": "12", "D": "14"},
+        "C",
+    )
+
+
+def test_explanation_percentage_multiplication_is_evaluated_correctly():
+    from backend.app.services.question_validation import _validate_explanation_arithmetic
+
+    _validate_explanation_arithmetic(
+        "Step 1: Initial salt = 100 * 30% = 30. Salt after replacement = 30 * (90/100) = 27.\n"
+        "Step 2: New concentration = (27 / 100) * 100% = 27%.\nStep 3: Answer = 27%.",
+        {"A": "30%", "B": "33%", "C": "25%", "D": "27%"},
+        "D",
+    )
+
+
+def test_explanation_integer_division_with_remainder_is_not_rejected():
+    from backend.app.services.question_validation import _validate_explanation_arithmetic
+
+    _validate_explanation_arithmetic(
+        "45 ÷ 2 = 22 remainder 1. 22 ÷ 2 = 11 remainder 0. Reading remainders gives 101101. Answer = 101101.",
+        {"A": "101101", "B": "101100", "C": "100101", "D": "110101"},
+        "A",
+    )

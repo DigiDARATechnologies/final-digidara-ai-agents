@@ -295,3 +295,53 @@ def test_a_repeat_never_survives_when_another_slot_stays_invalid(monkeypatch):
     texts = [question["question"] for question in questions]
     assert texts.count(Q_MANAGER) == 1 and len(set(texts)) == 5
     assert asked[0][0] == 2
+
+
+def test_chunk_retry_rotates_focus_on_source_grounded_slots(monkeypatch):
+    import time
+    from backend.app.services import test_question_service
+    from backend.app.services.question_validation import validate_generated_item
+
+    calls = []
+    source = {
+        "title": "Ages",
+        "takeaways": ["Use ratio and difference over time", "Set equations with present age"],
+    }
+    sample_texts = iter([
+        "A clock gains two minutes each hour. How many minutes does it gain in five hours?",
+        "Two trains start from opposite stations and meet after three hours. What is the distance?",
+        "A shopkeeper marks a shirt up and offers a discount. What is the net percentage change?",
+        "Four friends sit in a row with specific order constraints. Who sits on the far left?",
+    ])
+
+    def fake_generate(slots, **kwargs):
+        calls.append(([dict(s) for s in slots], kwargs.get("generation_purpose")))
+        if kwargs.get("generation_purpose") == "initial" and len(calls) == 1:
+            raise ValueError("chunk 1 failed")
+        return ([validate_generated_item(good(next(sample_texts)), SLOT) for _ in slots], "test-model", test_question_service.empty_usage())
+
+    monkeypatch.setattr(test_question_service, "generate_questions", fake_generate)
+    app = Flask(__name__)
+    app.config.update(
+        OPENAI_API_KEY="test-key",
+        OPENAI_MODEL="test-model",
+        ALLOW_DEMO_QUESTIONS=False,
+        BATCH_GENERATION_MAX_ATTEMPTS=3,
+        OPENAI_BATCH_TIMEOUT_SECONDS=30,
+        QUESTION_GENERATION_CHUNK_SIZE=2,
+        QUESTION_GENERATION_PARALLEL_CHUNKS=1,
+    )
+    slots = [
+        {**SLOT, "source_context": source, "question_focus": "Use ratio and difference over time — Direct application"},
+        {**SLOT, "source_context": source, "question_focus": "Set equations with present age — Direct application"},
+        {**SLOT, "source_context": source, "question_focus": "Use ratio and difference over time — Reverse solving"},
+        {**SLOT, "source_context": source, "question_focus": "Set equations with present age — Reverse solving"},
+    ]
+    with app.app_context():
+        questions, _model, _usage = test_question_service.generate_question_set(
+            slots, avoid_questions=[], deadline=time.monotonic() + 30,
+        )
+    assert len(questions) == 4
+    retry_call = next(call_slots for call_slots, purpose in calls if purpose == "chunk_retry")
+    assert all(isinstance(s, dict) for s in retry_call)
+    assert retry_call[0]["question_focus"] != slots[0]["question_focus"]
