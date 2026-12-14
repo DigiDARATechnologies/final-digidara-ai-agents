@@ -1351,7 +1351,7 @@ def process_speaking_turn_conversation_engine(
         "  * \"So what did you feel connected with the food? And this please have some emotions also.\" -> major\n"
         "- NEVER generate stylistic rewrites for grammatically acceptable sentences.\n"
         "- NEVER correct trivial short acknowledgements ('Yes', 'Okay', 'Sure', 'Fine') or QUESTION / CLARIFICATION / DONT_KNOW / GOODBYE / FEEDBACK_COMPLAINT / INFO_REQUEST / AI_LEAD turns (set severity: 'none', corrected_answer: null).\n"
-        "- Keep the learner's WHOLE answer with all mistakes fixed when correcting.\n"
+        "- Keep the learner's WHOLE answer with all mistakes fixed when correcting. Never summarize, shorten, merge or drop any part of it.\n"
         "- In 'scores': assign scores { confidence, fluency, grammar, overall (0-100) } for substantive English answers.\n\n"
         "Return STRICT JSON only matching this schema:\n"
         '{"intent":"ANSWER","should_end_session":false,'
