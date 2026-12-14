@@ -8,13 +8,15 @@ import pytest
 from flask import Flask
 
 from backend.app.services import ai_service
+from backend.app.services.test_generation import ProviderCallBudget
 
 
 def make_app(**overrides):
     app=Flask(__name__)
     app.config.update(
         OPENAI_API_KEY="test",OPENAI_MODEL="primary",OPENAI_FALLBACK_MODELS=(),
-        OPENAI_TIMEOUT_SECONDS=6,OPENAI_CIRCUIT_FAILURE_THRESHOLD=5,OPENAI_CIRCUIT_COOLDOWN_SECONDS=90,
+        OPENAI_TIMEOUT_SECONDS=6,OPENAI_JSON_MAX_COMPLETION_TOKENS=1024,
+        OPENAI_CIRCUIT_FAILURE_THRESHOLD=5,OPENAI_CIRCUIT_COOLDOWN_SECONDS=90,
     )
     app.config.update(overrides)
     return app
@@ -25,6 +27,10 @@ class RateLimitError(Exception):
     def __init__(self,headers):
         super().__init__("limited")
         self.response=SimpleNamespace(headers=headers)
+
+
+class TransientServerError(Exception):
+    status_code=500
 
 
 def ok():
@@ -43,7 +49,10 @@ def provider(monkeypatch):
         def create(**options):
             state.calls.append(options["model"])
             if state.failures:
-                raise RateLimitError(state.failures.pop(0))
+                failure=state.failures.pop(0)
+                if isinstance(failure, BaseException):
+                    raise failure
+                raise RateLimitError(failure)
             return ok()
 
     monkeypatch.setattr(ai_service,"OpenAI",lambda **_o:SimpleNamespace(chat=SimpleNamespace(completions=Completions())))
@@ -106,10 +115,23 @@ def test_a_rate_limited_primary_fails_over_to_the_fallback_without_waiting(provi
     assert provider.sleeps==[]
 
 
+def test_provider_call_budget_caps_actual_attempts_across_retries_and_models(provider):
+    provider.failures=[TransientServerError("busy"), TransientServerError("busy"), TransientServerError("busy")]
+    budget=ProviderCallBudget(2)
+    with make_app(OPENAI_FALLBACK_MODELS=("fallback",)).app_context(), pytest.raises(ai_service.AIProviderError) as raised:
+        ai_service.json_completion("system", "prompt", deadline=provider.now+120, call_budget=budget)
+    assert provider.calls==["primary", "primary"]
+    assert budget.used==2
+    assert raised.value.kind=="provider_call_cap"
+    assert raised.value.error_code=="PROVIDER_CALL_CAP_REACHED"
+    assert raised.value.provider_attempt_count==2
+
+
 @pytest.mark.parametrize("value,expected",[
     (None,("gpt-4.1-mini",)), ("",("gpt-4.1-mini",)), ("none",()), ("gpt-4.1-nano, gpt-4.1-mini",("gpt-4.1-nano","gpt-4.1-mini")),
 ])
 def test_fallback_model_default(monkeypatch,value,expected):
+    monkeypatch.setenv("GROQ_API_KEY","")
     if value is None:
         monkeypatch.delenv("OPENAI_FALLBACK_MODELS",raising=False)
     else:

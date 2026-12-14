@@ -69,7 +69,7 @@ def test_numeric_pattern_preserves_multiplicity_and_percent_type():
 
 
 def test_prompt_and_validator_share_the_full_exclusion_set(monkeypatch):
-    exclusions=[f"Archived learner scenario {index}: determine whether statement {index} follows." for index in range(25)]
+    exclusions=[f"Archived learner scenario {index}: which conclusion follows?" for index in range(25)]
     rejected=generated(exclusions[-1])
     accepted=generated("A museum curator applies a syllogistic rule to a newly catalogued exhibit. Which conclusion follows?")
     prompts=[]
@@ -86,9 +86,9 @@ def test_prompt_and_validator_share_the_full_exclusion_set(monkeypatch):
     app=Flask(__name__);app.config.update(OPENAI_API_KEY="test",OPENAI_MODEL="primary-model",ALLOW_DEMO_QUESTIONS=False)
     with app.app_context():questions,model,_usage=test_generation.generate_questions([SLOT],avoid_questions=exclusions)
 
-    assert all(question in prompts[0] for question in exclusions)
-    assert exclusions[-1] in prompts[0]
-    assert exclusions[-1] in prompts[1]
+    assert all(question in prompts[0] for question in exclusions[:test_generation.PROMPT_RECENT_EXCLUSIONS_LIMIT])
+    assert all(question not in prompts[0] for question in exclusions[test_generation.PROMPT_RECENT_EXCLUSIONS_LIMIT:])
+    assert len(prompts) == 2
     assert "RETRY CORRECTION 1" in prompts[1]
     assert "different real-world setting" in prompts[1]
     assert questions[0]["question"]==accepted["question"]

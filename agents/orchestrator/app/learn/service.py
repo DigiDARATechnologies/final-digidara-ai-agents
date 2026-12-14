@@ -28,13 +28,14 @@ _WORDS_PER_MINUTE = 180
 _FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", re.S)
 _KEY = re.compile(r"^([A-Za-z_]+):[ \t]*(.*)$")
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,78}$")
-_APTITUDE_COURSES = frozenset({"aptitude-quant", "aptitude-logical", "aptitude-verbal", "aptitude-di", "aptitude-computer", "aptitude-technical", "aptitude-practice"})
+_APTITUDE_COURSES = frozenset({"aptitude-quant", "aptitude-logical", "aptitude-verbal", "aptitude-di", "aptitude-analytical", "aptitude-computer", "aptitude-technical", "aptitude-practice"})
 _APTITUDE_CATEGORIES = frozenset({"Quantitative Aptitude", "Logical Reasoning", "Verbal Ability", "Analytical Reasoning", "Computer Fundamentals", "Technical Aptitude"})
 _AUTO_APTITUDE_COURSE_CATEGORIES = {
     "aptitude-quant": "Quantitative Aptitude",
     "aptitude-logical": "Logical Reasoning",
     "aptitude-verbal": "Verbal Ability",
     "aptitude-di": "Analytical Reasoning",
+    "aptitude-analytical": "Analytical Reasoning",
     "aptitude-computer": "Computer Fundamentals",
     "aptitude-technical": "Technical Aptitude",
 }

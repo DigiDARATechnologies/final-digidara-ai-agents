@@ -8,7 +8,7 @@ from ..models import AIRecommendation, AptitudeAnswer, AptitudeTest, AptitudeTes
 from ..services.analytics_service import analytics_payload
 from ..services.hint_service import HintUnavailable, generate_hint
 from ..services.hint_cache_service import cache_hint, clear_hint, clear_test_cache, get_cached_hint
-from ..services.ai_service import AIProviderError
+from ..services.ai_service import AIProviderError, provider_error_code
 ProviderError = AIProviderError
 from ..services.audit_service import record_event
 from ..services.evaluation_service import evaluate_answer
@@ -22,8 +22,8 @@ from ..services.question_diversity import assign_question_focuses
 from ..services.test_question_service import generate_and_store_question_batch
 from ..utils.timezone import valid_timezone
 from ..services.topic_selection_service import (
-    save_last_topics,save_mixed_topics,select_mixed_topics_for_attempt,
-    select_topics_for_attempt,
+    recent_topics_for_category,save_last_topics,save_mixed_topics,
+    select_mixed_topics_for_attempt,select_topics_for_attempt,
 )
 from ..services.role_topics import LANGUAGE_FREE_FAMILIES, normalize_technical_skills, role_technical_context, role_topics_for_level
 from ..services.usage_service import record_usage
@@ -59,7 +59,13 @@ def _validated_source_catalog(raw):
             continue
         if not source.get("title") or not (source.get("takeaways") or source.get("formulas") or source.get("example")):
             continue
+        # Category and Mixed Test source catalogs must map to the Aptitude
+        # taxonomy. Chapter practice receives its trusted lesson mapping
+        # directly and deliberately supports newly added lesson topics.
+        known_topics={item["name"].casefold() for item in topic_definitions_for(category)}
         for topic in topics:
+            if topic.casefold() not in known_topics:
+                continue
             catalog.setdefault(category, {}).setdefault(topic.casefold(), []).append(source)
     return catalog
 
@@ -191,12 +197,13 @@ def finalize_attempt(test,reason):
     enqueue_job("analytics",test.student_id,test.id)
     record_event("test_completed",test.student_id,test.id,{"score":test.score,"reason":reason})
 
-def _schedule_chapter_lesson_slots(chapter_contexts, known_topics, total_slots=CATEGORY_PRACTICE_QUESTION_COUNT):
+def _schedule_chapter_lesson_slots(chapter_contexts, known_topics, total_slots=CATEGORY_PRACTICE_QUESTION_COUNT, recent_topics=()):
     """Build lesson-first round-robin (topic, source_context) slots for chapter practice.
 
     Allocates one slot per distinct lesson before assigning additional slots to
     multi-topic lessons, rotating through each lesson's mapped topics on
-    subsequent passes.
+    subsequent passes. For chapters with more lessons than total_slots, lessons
+    not covered in recent_topics are prioritized first.
     """
     lesson_units=[]
     for source in chapter_contexts:
@@ -212,6 +219,19 @@ def _schedule_chapter_lesson_slots(chapter_contexts, known_topics, total_slots=C
         lesson_units.append((lesson_topics,source_context))
     if not lesson_units:
         raise APIError("This chapter has no usable Aptitude source content.",409,"chapter_source_unavailable")
+    if len(lesson_units)>total_slots and recent_topics:
+        recent_set={str(topic).strip().casefold() for topic in recent_topics if str(topic).strip()}
+        if recent_set:
+            lesson_units=[
+                unit
+                for _,unit in sorted(
+                    enumerate(lesson_units),
+                    key=lambda item:(
+                        1 if any(topic.casefold() in recent_set for topic in item[1][0]) else 0,
+                        item[0],
+                    ),
+                )
+            ]
     scheduled=[]
     lesson_count=len(lesson_units)
     for index in range(total_slots):
@@ -285,8 +305,14 @@ def create_test():
         category=next(iter(categories))
         definitions=topic_definitions_for(category) if category in CATEGORIES else []
         known_topics={str(item["name"]).casefold():str(item["name"]) for item in definitions}
+        recent_chapter_topics=(
+            recent_topics_for_category(g.student.id,category)
+            if len(chapter_contexts)>CATEGORY_PRACTICE_QUESTION_COUNT
+            else []
+        )
         scheduled_sources=_schedule_chapter_lesson_slots(
-            chapter_contexts, known_topics, CATEGORY_PRACTICE_QUESTION_COUNT
+            chapter_contexts,known_topics,CATEGORY_PRACTICE_QUESTION_COUNT,
+            recent_topics=recent_chapter_topics,
         )
         level={"beginner":"Beginner","medium":"Intermediate","hard":"Advanced","professional":"Advanced"}.get(learner_level or "beginner","Beginner")
         selected_category=category
@@ -398,6 +424,12 @@ def create_test():
     test=retry_on_deadlock(open_attempt)
     try:
         questions,model,usage=generate_and_store_question_batch(test,slots)
+        if len(questions)!=test.total_questions and len(questions)>=1:
+            current_app.logger.warning(
+                "Partial test prepared test_id=%s delivered=%s requested=%s",
+                test.id,len(questions),test.total_questions,
+            )
+            test.total_questions=len(questions)
         if mode=="category_practice":
             save_last_topics(
                 g.student.id,selected_category,selected_level,
@@ -413,13 +445,18 @@ def create_test():
         return {"test_id":test.id,"status":test.status},201
     except ProviderError as exc:
         clear_test_cache(test.id)
-        db.session.rollback();test=db.session.get(AptitudeTest,test.id);test.status="failed";record_event("generation_failed",g.student.id,test.id,{"error_type":exc.kind});db.session.commit()
+        internal_code=provider_error_code(exc)
+        request_id=request.environ.get("aptitude.request_id") or request.headers.get("X-Request-ID")
+        db.session.rollback();test=db.session.get(AptitudeTest,test.id);test.status="failed";record_event("generation_failed",g.student.id,test.id,{"error_type":exc.kind,"internal_code":internal_code});db.session.commit()
+        current_app.logger.warning("Test generation provider failure request_id=%s test_id=%s internal_code=%s kind=%s error=%s",request_id,test.id,internal_code,exc.kind,str(exc)[:200])
         if exc.kind=="rate_limit":
             raise APIError("AI generation is temporarily rate-limited. Please wait a few minutes and try again.",503,"ai_rate_limited") from exc
         raise APIError("AI generation is temporarily unavailable. Please try again shortly.",503,"ai_unavailable") from exc
     except Exception as exc:
         clear_test_cache(test.id)
-        db.session.rollback();test=db.session.get(AptitudeTest,test.id);test.status="failed";record_event("generation_failed",g.student.id,test.id,{"error_type":type(exc).__name__,"reason":str(exc)[:200]});db.session.commit();current_app.logger.exception("Test generation failed: %s",str(exc)[:200])
+        internal_code=getattr(exc,"error_code",None) or ("NO_TOPICS" if "topic" in str(exc).lower() else "VALIDATION_EXHAUSTED")
+        request_id=request.environ.get("aptitude.request_id") or request.headers.get("X-Request-ID")
+        db.session.rollback();test=db.session.get(AptitudeTest,test.id);test.status="failed";record_event("generation_failed",g.student.id,test.id,{"error_type":type(exc).__name__,"internal_code":internal_code,"reason":str(exc)[:200]});db.session.commit();current_app.logger.exception("Test generation failed request_id=%s test_id=%s internal_code=%s: %s",request_id,test.id,internal_code,str(exc)[:200])
         raise APIError("We could not prepare a quality assessment right now. Please try again shortly.",503,"generation_failed") from exc
 
 @bp.get("/tests/<test_id>/status")

@@ -428,11 +428,6 @@ def test_source_grounded_retry_keeps_valid_slot_and_original_source_assignment(m
                 _batch_item("What is 25% of 80?", "18", ["20", "15", "25"], "25% of 80 = 20", "The value is 20"),
             ]
         },
-        {
-            "questions": [
-                _batch_item("What is 25% of 80?", "20", ["18", "15", "25"], "25% of 80 = 20", "The value is 20"),
-            ]
-        },
     ]
 
     def fake_completion(_system, prompt, *_args, **_kwargs):
@@ -457,11 +452,11 @@ def test_source_grounded_retry_keeps_valid_slot_and_original_source_assignment(m
     assert len(questions) == 2 and model == "mock"
     assert questions[0]["question"] == "What is the average of 12 and 8?"
     assert questions[1]["question"] == "What is 25% of 80?"
-    assert len(prompts) == 2
+    assert len(prompts) == 1
     assert source_ids[0] in prompts[0] and source_ids[1] in prompts[0]
-    assert source_ids[1] in prompts[1] and source_ids[0] not in prompts[1]
-    assert "Average lesson" not in prompts[1]
-    assert "Percentages lesson" in prompts[1]
+    assert questions[1]["options"][questions[1]["correct_answer"]] == "20"
+    assert "Average lesson" in prompts[0]
+    assert "Percentages lesson" in prompts[0]
 
 
 def test_source_grounded_invalid_output_does_not_use_generic_fallback(monkeypatch):
@@ -482,6 +477,9 @@ def test_source_grounded_invalid_output_does_not_use_generic_fallback(monkeypatc
     monkeypatch.setattr(test_generation, "json_completion", invalid_completion)
     app = Flask(__name__)
     app.config.update(OPENAI_API_KEY="mock-key", OPENAI_MODEL="mock", ALLOW_DEMO_QUESTIONS=True)
-    with app.app_context(), pytest.raises(ValueError, match="failed validation"):
-        test_generation.generate_questions([slot], max_validation_attempts=1)
+    with app.app_context():
+        questions, model, _usage = test_generation.generate_questions([slot], max_validation_attempts=1)
     assert len(calls) == 1
+    assert model == "mock"
+    assert questions[0]["options"][questions[0]["correct_answer"]] == "20"
+    assert questions[0]["question"] == "What is 25% of 80?"

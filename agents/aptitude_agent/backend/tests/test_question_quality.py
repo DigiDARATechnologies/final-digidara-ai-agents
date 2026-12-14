@@ -112,7 +112,8 @@ def test_verbal_numeric_explanation_must_agree_with_selected_answer():
 def test_batch_prompt_includes_source_grounding_instructions_and_lesson_context():
     slot = {**SLOT, "source_context": {"title": "Averages", "takeaways": ["Weighted average uses weights"], "formulas": "Average = sum / count"}}
     prompt = test_generation._batch_prompt([slot], [], [], "batch")
-    assert "ground the question in that Learning Hub lesson" in prompt
+    assert "ground the question in that Learning Hub source" in prompt
+    assert "source_id" in prompt
     assert "Weighted average uses weights" in prompt
 
 
@@ -173,7 +174,7 @@ def test_validation_retry_rebuilds_only_referenced_source_records(monkeypatch):
     monkeypatch.setattr(test_generation, "json_completion", provider)
     monkeypatch.setattr(test_generation, "_canonicalize_batch_item", lambda candidate, _slot: candidate)
     monkeypatch.setattr(test_generation, "_validate_slot_metadata", lambda *_args: None)
-    monkeypatch.setattr(test_generation, "_minimal_safe_item", lambda *_args: None)
+    monkeypatch.setattr(test_generation, "_minimal_safe_item", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(test_generation, "validate_generated_item", validate)
     monkeypatch.setattr(test_generation, "_cross_check_offenders", lambda *_args, **_kwargs: (set(), None, {}))
     app = Flask(__name__)
@@ -619,6 +620,70 @@ def test_rejects_explicit_wrong_option_conclusion():
         validate_generated_item(generated,LOGICAL_SLOT)
 
 
+def test_mocked_generation_repairs_undetermined_syllogism_and_rewrites_explanation(monkeypatch, caplog):
+    question = (
+        "All cats are mammals. Some mammals are not dogs. "
+        "Therefore, some cats are not dogs. Is this conclusion valid?"
+    )
+    payload = {
+        "questions": [{
+            "question": question,
+            "correct_option": "Yes",
+            "distractors": ["No", "Cannot be determined", "Only some cats are dogs"],
+            "reason": "All cats are mammals, so the conclusion follows from the premises. Answer = Yes.",
+            "calculation_step_1": "N/A",
+            "calculation_step_2": "N/A",
+            "question_code": None,
+            "correct_option_code": None,
+            "distractor_codes": [None, None, None],
+            **LOGICAL_SLOT,
+        }]
+    }
+    calls = []
+    monkeypatch.setattr(
+        test_generation,
+        "json_completion",
+        lambda *_args, **_kwargs: (calls.append(True) or (payload, {"model": "mock", "input_tokens": 5, "output_tokens": 5, "total_tokens": 10})),
+    )
+    app = Flask(__name__)
+    app.config.update(OPENAI_API_KEY="mock", OPENAI_MODEL="mock", ALLOW_DEMO_QUESTIONS=False)
+
+    with app.app_context():
+        questions, _model, _usage = test_generation.generate_questions(
+            [LOGICAL_SLOT], max_validation_attempts=1, _rescue=False,
+        )
+
+    repaired = questions[0]
+    assert len(calls) == 1
+    assert repaired["options"][repaired["correct_answer"]] == "Cannot be determined"
+    assert "whether some cats are not dogs is not determined" in repaired["explanation"]
+    assert "Answer = Cannot be determined" in repaired["explanation"]
+    assert "Answer = Yes" not in repaired["explanation"]
+    assert "internal_code=LOGIC_VERIFY_REPAIRED slot_index=0 topic=Syllogism old_answer='Yes' new_answer='Cannot be determined'" in caplog.text
+
+
+def test_undetermined_syllogism_is_rejected_when_no_option_matches_verifier():
+    question = (
+        "All cats are mammals. Some mammals are not dogs. "
+        "Therefore, some cats are not dogs. Is this conclusion valid?"
+    )
+    generated = {
+        **LOGICAL_SLOT,
+        "question": question,
+        "options": {
+            "A": "Yes",
+            "B": "No",
+            "C": "Only some cats are dogs",
+            "D": "All cats are dogs",
+        },
+        "correct_answer": "A",
+        "explanation": "The conclusion follows from the premises, so yes is the answer.",
+    }
+
+    with pytest.raises(ValueError, match="not represented by exactly one option"):
+        validate_generated_item(generated, LOGICAL_SLOT, slot_index=3)
+
+
 def test_rejects_repeated_recalculation():
     explanation="Step 1: Compute 20 from the values. Step 2: Compute 20 from the values. Step 3: Compute 20 from the values."
     with pytest.raises(ValueError,match="redundantly repeats"):
@@ -700,10 +765,10 @@ def test_generation_retries_invalid_explanation_and_accumulates_usage(monkeypatc
 
     assert len(calls)==2
     assert calls[0][2]==0
-    assert "Do not think out loud" in calls[0][1]
-    assert "self-check every item in this same response" in calls[0][1]
-    assert "Copy each slot's category, topic, and difficulty exactly" in calls[0][1]
-    assert "Never mention" in calls[0][1]
+    assert "Solve privately" in calls[0][0]
+    assert "exactly one option is unconditionally correct" in calls[0][1]
+    assert "Copy category, topic, and difficulty exactly" in calls[0][1]
+    assert "Never mention the retry, rejected output, or seed" in calls[1][1]
     assert "recent typed number patterns" in calls[0][1]
     assert "RETRY CORRECTION" in calls[1][1]
     assert "does not support the correct answer" in calls[1][1]
@@ -878,8 +943,10 @@ def test_restating_the_answer_as_an_equation_is_not_a_calculation():
 
 
 def test_generation_prompt_asks_for_reason_on_numeric_analytical_items():
-    prompt=test_generation._batch_prompt([],[],[],"batch")
-    assert "including Analytical Reasoning caselets" in prompt
+    slot={"category":"Analytical Reasoning","topic":"Simple Data Analysis","difficulty":"Medium"}
+    prompt=test_generation._batch_prompt([slot],[],[],"batch")
+    assert "For non-Quantitative items (including Analytical Reasoning numeric caselets), fill reason" in prompt
+    assert 'set calculation_step_1 and calculation_step_2 to "N/A"' in prompt
 
 @pytest.mark.parametrize("distractors", [["20", "19", "21"], ["20.0", "", "21"]])
 def test_batch_item_rejects_empty_or_normalized_duplicate_options(distractors):
@@ -928,10 +995,11 @@ def test_numeric_pattern_preserves_number_types_and_multiplicity():
 
 
 def test_generation_retries_structurally_duplicate_batch(monkeypatch):
-    slots=[LOGICAL_SLOT,LOGICAL_SLOT]
-    first={**LOGICAL_SLOT,"question":"A code uses the values 180, 195, and 210. Which statement follows?","options":{"A":"First","B":"Second","C":"Third","D":"Fourth"},"correct_answer":"A","explanation":"The stated rule shows that the correct option is A."}
-    duplicate={**first,"question":"Values 210, 180, and 195 appear in another story. Which statement follows?"}
-    replacement={**first,"question":"Every manager reviews reports, and Kiran is a manager. Which conclusion must hold?"}
+    slot={"category":"Analytical Reasoning","topic":"Simple Data Analysis","difficulty":"Medium"}
+    slots=[slot,slot]
+    first={**slot,"question":"A report lists values 180, 195, and 210. What is their average?","options":{"A":"180","B":"195","C":"210","D":"585"},"correct_answer":"B","explanation":"Their total is 585, and 585 divided by 3 is 195."}
+    duplicate={**first,"question":"Values 210, 180, and 195 were reported in a different order. What is their average?"}
+    replacement={**slot,"question":"A project dashboard records 12 completed tasks on Monday and 15 on Tuesday. What is the total number completed?","options":{"A":"3","B":"12","C":"27","D":"180"},"correct_answer":"C","explanation":"Adding 12 Monday tasks and 15 Tuesday tasks gives 27 completed tasks."}
     responses=[
         ({"questions":[first,duplicate]},{"input_tokens":20,"output_tokens":10,"total_tokens":30}),
         ({"questions":[replacement]},{"input_tokens":20,"output_tokens":10,"total_tokens":30}),  # only the duplicate slot is re-asked

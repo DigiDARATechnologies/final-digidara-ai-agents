@@ -38,6 +38,14 @@ def _recent_history_row(learner_id,category):
     ).order_by(LearnerLastTopics.updated_at.desc()).first()
 
 
+def recent_topics_for_category(learner_id, category):
+    """Return the most recently used topics for a learner in this category."""
+    row = _recent_history_row(learner_id, category)
+    if row and isinstance(row.topics_used, list):
+        return list(row.topics_used)
+    return []
+
+
 def choose_topics(pool, previous_topics, count, rng=None):
     """Choose a varied schedule, avoiding the immediately previous set first."""
     if count < 1:
@@ -71,8 +79,12 @@ def select_topics_for_attempt(
     definitions=topic_definitions_for(category)
     selector=(select_weighted_topic_names if apply_priority_weighting else select_rotating_topic_names)
     if topic_pool is not None:
-        allowed={str(topic).casefold() for topic in topic_pool}
-        filtered=tuple(item for item in definitions if item["name"].casefold() in allowed)
+        by_name={item["name"].casefold(): item for item in definitions}
+        filtered=tuple(
+            by_name.get(str(topic).strip().casefold(), {"name": str(topic).strip(), "is_starred": False})
+            for topic in dict.fromkeys(topic_pool)
+            if str(topic).strip()
+        )
         if filtered or strict_topic_pool:
             definitions=filtered
     if not definitions:
@@ -82,10 +94,16 @@ def select_topics_for_attempt(
         learned=tuple(item for item in definitions if item["name"].casefold() in preferred)
         other=tuple(item for item in definitions if item["name"].casefold() not in preferred)
         if learned and other:
-            preferred_count=round(count*0.7)
-            selected=selector(learned,previous,preferred_count,random.SystemRandom())
-            selected.extend(selector(other,previous,count-preferred_count,random.SystemRandom()))
-            random.SystemRandom().shuffle(selected)
+            # Spread across distinct topics in the category before repeating
+            # learned topics when unused topics exist in the pool.
+            preferred_count=min(round(count*0.7), len(learned))
+            if 0 < preferred_count < count:
+                selected=selector(learned,previous,preferred_count,random.SystemRandom())
+                selected.extend(selector(other,previous,count-preferred_count,random.SystemRandom()))
+                random.SystemRandom().shuffle(selected)
+            else:
+                pool=learned if preferred_count>=count else other
+                selected=selector(pool,previous,count,random.SystemRandom())
         else:
             selected=selector(definitions,previous,count,random.SystemRandom())
     else:

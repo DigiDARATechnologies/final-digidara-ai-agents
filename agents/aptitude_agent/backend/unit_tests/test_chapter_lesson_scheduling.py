@@ -126,3 +126,40 @@ def test_new_uploaded_lesson_topic_is_accepted_when_source_grounded():
         {"category": "Quantitative Aptitude", "topic": "Vedic Math", "difficulty": "Easy"},
         slot,
     )
+
+
+def test_chapter_with_more_than_ten_lessons_rotates_uncovered_lessons_across_attempts():
+    known = _known_topics("Quantitative Aptitude")
+    contexts = [_lesson(f"Lesson {i}", [f"Topic {i}"]) for i in range(1, 13)]
+
+    attempt_1 = _schedule_chapter_lesson_slots(contexts, known, CATEGORY_PRACTICE_QUESTION_COUNT)
+    assert len(attempt_1) == 10
+    assert [topic for topic, _ in attempt_1] == [f"Topic {i}" for i in range(1, 11)]
+
+    attempt_2 = _schedule_chapter_lesson_slots(
+        contexts,
+        known,
+        CATEGORY_PRACTICE_QUESTION_COUNT,
+        recent_topics=[topic for topic, _ in attempt_1],
+    )
+    assert len(attempt_2) == 10
+    topics_2 = [topic for topic, _ in attempt_2]
+    assert topics_2[:2] == ["Topic 11", "Topic 12"]
+    assert len(set(topics_2)) == 10
+    for topic, source_context in attempt_2:
+        lesson_num = topic.split()[-1]
+        assert source_context["title"] == f"Lesson {lesson_num}"
+
+
+def test_chapter_with_ten_or_fewer_lessons_ignores_recent_topics_and_covers_all():
+    known = _known_topics("Quantitative Aptitude")
+    contexts = [_lesson(f"Lesson {i}", [f"Topic {i}"]) for i in range(1, 6)]
+
+    scheduled = _schedule_chapter_lesson_slots(
+        contexts,
+        known,
+        CATEGORY_PRACTICE_QUESTION_COUNT,
+        recent_topics=["Topic 1", "Topic 2", "Topic 3"],
+    )
+    assert len(scheduled) == 10
+    assert [topic for topic, _ in scheduled[:5]] == [f"Topic {i}" for i in range(1, 6)]

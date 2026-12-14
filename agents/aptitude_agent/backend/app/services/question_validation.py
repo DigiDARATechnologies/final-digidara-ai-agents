@@ -1,9 +1,11 @@
 import ast
 import hashlib
+import logging
 import re
 from difflib import SequenceMatcher
 from collections import Counter
 from decimal import Decimal, DivisionByZero, InvalidOperation
+from fractions import Fraction
 from ..utils.security import clean_text
 from ..utils.explanation import normalize_explanation
 from ..utils.code_formatting import apply_structured_code_fields, canonicalize_unlabelled_fences, normalize_fenced_text, validate_fenced_code
@@ -38,7 +40,7 @@ TEMPLATE_RATIO=.72
 TEMPLATE_WORD_OVERLAP=.6
 
 _PLACEHOLDER_PATTERN = re.compile(
-    r"(?:\[\s*(?:x|y|z|value|number|blank)\s*\]|\.{3,}|\?{2,}|\b(?:something|somebody|etc\.?|as follows)\b)",
+    r"(?:\[\s*(?:x|y|z|value|number|blank)\s*\]|(?<!\d)\.{3,}|\?{2,}|\b(?:etc\.?|as follows)\b)",
     re.IGNORECASE,
 )
 _TOPIC_IDENTIFICATION_PLACEHOLDER = re.compile(
@@ -47,7 +49,7 @@ _TOPIC_IDENTIFICATION_PLACEHOLDER = re.compile(
     re.IGNORECASE,
 )
 _QUESTION_START_PATTERN = re.compile(
-    r"^(?:what|which|who|whom|where|when|why|how|is|are|does|do|can|could|should|find|choose|select|identify|determine|complete|calculate|consider|given)\b",
+    r"^(?:what|which|who|whom|where|when|why|how|is|are|does|do|can|could|should|find|choose|select|identify|determine|complete|calculate|consider|given|change|convert|rewrite|transform|rephrase|fill|read|solve|evaluate|simplify|express|state|name|list|explain|compare|arrange|using|suppose|assume|if)\b",
     re.IGNORECASE,
 )
 _ASSUMPTION_WORDS = re.compile(
@@ -56,6 +58,22 @@ _ASSUMPTION_WORDS = re.compile(
     r"in this scenario|all other|relative order|search structure|index on)\b",
     re.IGNORECASE,
 )
+
+
+_LATEX_COMMAND_RE = re.compile(
+    r"\\(?:overline|underline|frac|dfrac|tfrac|sqrt|times|div|cdot|pm|leq|geq|neq|approx|infty|alpha|beta|gamma|theta|pi|sum|prod|left|right|text|mathrm|mathbf|begin|end)\b",
+    re.IGNORECASE,
+)
+_LATEX_MATH_DOLLAR_RE = re.compile(
+    r"\$[^$\n]*(?:\\[A-Za-z]+|[\^_{}])[^$\n]*\$|\$[A-Za-z]\$"
+)
+
+
+def _validate_plain_text_no_latex(question, options, explanation, *, technical=False):
+    for field_text in (question, *options.values(), explanation):
+        check_text = re.sub(r"```[\s\S]*?```", "", str(field_text or "")) if technical else str(field_text or "")
+        if _LATEX_COMMAND_RE.search(check_text) or _LATEX_MATH_DOLLAR_RE.search(check_text):
+            raise ValueError("generated content contains raw LaTeX formatting")
 
 
 def _option_key(value):
@@ -78,9 +96,64 @@ def _option_key(value):
     return normalized
 
 
-def _validate_question_clarity(question, options, category):
+_SHORT_MATH_TOPICS = frozenset({"simplification", "surds & indices", "fractions & decimals"})
+_SHORT_MATH_STEM_RE = re.compile(
+    r"^\s*(?:evaluate|simplify|compute|find(?:\s+the\s+(?:value|result)\s+of)?)\s+(.+?)\s*[.?]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _is_valid_short_math_stem(question):
+    match = _SHORT_MATH_STEM_RE.match(question or "")
+    if not match:
+        return False
+    expr = match.group(1).strip()
+    if not expr or not re.search(r"\d", expr):
+        return False
+    # Normalize common unicode math symbols for structural checks.
+    sup_map = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
+    normalized = (
+        expr.replace("×", "*")
+        .replace("÷", "/")
+        .replace("−", "-")
+    )
+    normalized = re.sub(r"([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)", lambda m: "^" + m.group(1).translate(sup_map), normalized)
+    depth = 0
+    for ch in normalized:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+            if depth < 0:
+                return False
+    if depth != 0:
+        return False
+    if re.search(r"\(\s*\)|\[\s*\]", normalized):
+        return False
+    if re.match(r"^[+*/^xX]", normalized) or re.search(r"(?:[+\-*/^√]|(?<=\s)[xX])\s*$", normalized):
+        return False
+    # Require at least one binary operator between operands.
+    has_binary_op = bool(
+        re.search(r"(?:\d|\))\s*(?:[+*/^]|-|(?:\s+[xX]\s+))\s*(?:[-+√(]|\d|sqrt)", normalized, re.IGNORECASE)
+    )
+    if not has_binary_op:
+        return False
+    # Reject remaining prose/incomplete words (only allow sqrt and multiplication x).
+    cleaned = re.sub(r"\bsqrt(?=\s|\d|\(|√|$)", "", normalized, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?<=\d|\))\s*[xX]\s*(?=\d|\(|sqrt|√|-)", "*", cleaned, flags=re.IGNORECASE)
+    if re.search(r"[A-Za-z]", cleaned):
+        return False
+    return True
+
+
+def _validate_question_clarity(question, options, category, topic=None):
     words = re.findall(r"[A-Za-z0-9]+", question)
-    if len(words) < 5:
+    allowed_short_math = (
+        str(category or "").strip().casefold() == "quantitative aptitude"
+        and str(topic or "").strip().casefold() in _SHORT_MATH_TOPICS
+        and _is_valid_short_math_stem(question)
+    )
+    if len(words) < 5 and not allowed_short_math:
         raise ValueError("question is incomplete or too short")
     if _PLACEHOLDER_PATTERN.search(question):
         raise ValueError("question contains an unspecified placeholder or condition")
@@ -88,8 +161,25 @@ def _validate_question_clarity(question, options, category):
         raise ValueError("question is a topic-identification placeholder")
     if "?" not in question and not _QUESTION_START_PATTERN.search(question.strip()):
         raise ValueError("question is not a complete question")
+    if re.search(r"\bA\.\s+\S+.*\bB\.\s+\S+.*\bC\.\s+\S+.*\bD\.\s+\S+", question):
+        raise ValueError("question embeds inline option labels")
     if any(_normalized_words(question) == _normalized_words(value) for value in options.values()):
         raise ValueError("question duplicates an answer option")
+
+
+_SKILL_RELATED_KEYWORDS = {
+    "sql": ("select", "join", "inner join", "left join", "right join", "where", "group by", "order by", "having", "row_number", "rank", "dense_rank", "over", "partition by", "table", "tables", "query", "queries", "database", "primary key", "foreign key", "insert", "update", "delete", "aggregate"),
+    "python": ("python", "def", "list", "tuple", "dict", "dictionary", "set", "comprehension", "lambda", "slice", "pandas", "numpy", "pip", "venv", "pep", "floor division", "modulo"),
+    "java": ("java", "jvm", "jdk", "jre", "class", "interface", "extends", "implements", "arraylist", "hashmap", "public static void", "stream", "exception"),
+    "javascript": ("javascript", "js", "const", "let", "var", "promise", "async", "await", "closure", "prototype", "dom", "event loop", "json", "node"),
+    "react": ("react", "jsx", "component", "props", "state", "usestate", "useeffect", "hook", "hooks", "virtual dom", "redux"),
+    "flask": ("flask", "blueprint", "route", "app.route", "jinja", "wsgi", "request", "response"),
+    "machine learning": ("machine learning", "ml", "supervised", "unsupervised", "classification", "regression", "clustering", "overfitting", "underfitting", "gradient descent", "precision", "recall", "f1", "cross-validation", "training set"),
+    "power bi": ("power bi", "dax", "power query", "slicer", "dashboard", "visual", "measure", "calculated column", "report page"),
+    "excel": ("excel", "vlookup", "xlookup", "hlookup", "pivot table", "workbook", "worksheet", "cell", "sumif", "countif", "index match"),
+    "data structures": ("array", "linked list", "stack", "queue", "tree", "binary tree", "bst", "heap", "hash table", "hashmap", "graph", "trie"),
+    "algorithms": ("algorithm", "binary search", "quicksort", "mergesort", "bfs", "dfs", "dijkstra", "dynamic programming", "greedy", "time complexity", "big o"),
+}
 
 
 def _validate_saved_skill_alignment(question, options, explanation, slot):
@@ -108,15 +198,26 @@ def _validate_saved_skill_alignment(question, options, explanation, slot):
         alias = re.escape(term.casefold()).replace(r"\ ", r"\s+")
         if re.search(rf"(?<![a-z0-9]){alias}(?![a-z0-9])", content):
             return
+    skill_lower = skill.casefold()
+    for key, keywords in _SKILL_RELATED_KEYWORDS.items():
+        if re.search(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])", skill_lower):
+            for kw in keywords:
+                pattern = re.escape(kw).replace(r"\ ", r"\s+")
+                if re.search(rf"(?<![a-z0-9]){pattern}(?![a-z0-9])", content):
+                    return
     # A saved skill such as "Data Analysis with Excel" or "Machine Learning
     # Basics" is rarely repeated word for word; one of its distinctive words
     # ("Excel", "Machine") is enough evidence. Generic words never count.
-    for word in re.findall(r"[a-z0-9+#.]+", skill.casefold()):
-        word = word.strip(".")
-        if len(word) < 3 or word in _GENERIC_SKILL_WORDS:
-            continue
+    distinctive = [
+        word.strip(".") for word in re.findall(r"[a-z0-9+#.]+", skill_lower)
+        if len(word.strip(".")) >= 3 and word.strip(".") not in _GENERIC_SKILL_WORDS
+    ]
+    for word in distinctive:
         if re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", content):
             return
+    # If the skill has no known keywords or distinctive terms, accept rather than false-reject.
+    if not distinctive and not any(re.search(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])", skill_lower) for k in _SKILL_RELATED_KEYWORDS):
+        return
     raise ValueError("question does not explicitly assess its saved technical skill")
 
 
@@ -188,13 +289,24 @@ def _validate_assumptions_and_scope(question, options, category, topic):
 
     # Topic labels are not enough: obvious domain signals must agree with the
     # configured topic. This catches SQL retrieval questions mislabeled as
-    # graph or array questions while leaving broad conceptual questions alone.
-    sql_signal = re.search(
-        r"(?:\b(?:select|insert|update|delete|join|sql|query|database)\b|\bselect\b[\s\S]*\bfrom\b)",
+    # graph or array questions while leaving everyday English words like
+    # "Select the word..." in Verbal Ability or other categories alone.
+    is_technical = str(category or "").strip().casefold() == "technical aptitude"
+    sql_signal = is_technical and re.search(
+        r"(?:\b(?:sql|database|relational)\b|\b(?:select|insert|update|delete|join)\b[\s\S]*\b(?:from|into|table|tables|rows?|columns?|where|inner|left|right|query)\b)",
         text,
     )
     if sql_signal and not re.search(r"\b(?:sql|database|query|relational|join|normaliz|transaction|index)\b", topic_text):
         raise ValueError("question content does not match its configured topic")
+
+    # Verbal Ability topic matching: accept common phrasings (Antonyms:
+    # opposite/antonym/contrary; Synonyms: similar/same meaning/synonym).
+    # If unsure, accept instead of rejecting.
+    if str(category or "").strip().casefold() == "verbal ability":
+        if "antonym" in topic_text and re.search(r"\b(?:synonym|same\s+meaning|similar\s+meaning)\b", text) and not re.search(r"\b(?:opposite|antonym|contrary)\b", text):
+            raise ValueError("question content does not match its configured topic")
+        if "synonym" in topic_text and re.search(r"\b(?:antonym|opposite\s+in\s+meaning|opposite\s+meaning|contrary)\b", text) and not re.search(r"\b(?:similar|same\s+meaning|synonym)\b", text):
+            raise ValueError("question content does not match its configured topic")
     graph_topic = re.search(r"\b(?:graph algorithms?|graph theory|graphs? traversal|graph data structures?)\b", topic_text)
     if graph_topic and not re.search(r"\b(?:graph|vertex|vertices|edge|path|travers|node)\b", text):
         raise ValueError("question content does not match its graph topic")
@@ -273,11 +385,14 @@ def questions_are_near_duplicates(left,right,threshold=.86):
     first,second=normalize_question_text(left),normalize_question_text(right)
     if not first or not second:return False
     if first==second:return True
+    left_numbers,right_numbers=numeric_pattern(left),numeric_pattern(right)
+    if left_numbers and right_numbers and left_numbers!=right_numbers:
+        return False
     if SequenceMatcher(None,first,second).ratio()>=threshold:return True
     first_words={word for word in first.split() if word not in STOP_WORDS}
     second_words={word for word in second.split() if word not in STOP_WORDS}
-    if first_words and second_words and len(first_words&second_words)>=3:
-        if len(first_words&second_words)/min(len(first_words),len(second_words))>=.75:return True
+    if first_words and second_words and len(first_words&second_words)>=4:
+        if len(first_words&second_words)/min(len(first_words),len(second_words))>=.82:return True
     # A concept match means "two definitional questions about the same thing"
     # (e.g. "What is the purpose of RAM?" / "What function does RAM perform?").
     # It used to fire for any two questions that merely mentioned a keyword
@@ -313,10 +428,19 @@ def questions_share_template(left,right):
     return shared>=3 and shared/min(len(first_words),len(second_words))>=TEMPLATE_WORD_OVERLAP
 
 
+_LIST_MARKER_PATTERN = re.compile(
+    r"(?:^|(?<=[\s:;,.]))(?:\(\s*(?:[a-z]|[ivxlcdm]+|\d+)\s*\)|\d+\s*\))"
+    r"|(?:^|(?<=[\n:]))\s*\d{1,2}\s*\.(?=\s+\S)"
+    r"|\b(?:statement|statements|conclusion|conclusions|assumption|assumptions|premise|premises|argument|arguments|option|step)\s*[#:-]?\s*\d+\b",
+    re.IGNORECASE,
+)
+
+
 def numeric_pattern(text):
     """Return a stable multiset of typed numeric values used by a question."""
+    cleaned = _LIST_MARKER_PATTERN.sub(" ", text or "")
     values=[]
-    for match in NUMBER_PATTERN.finditer(text or ""):
+    for match in NUMBER_PATTERN.finditer(cleaned):
         raw=match.group("number").replace(",","")
         try:
             number=format(Decimal(raw).normalize(),"f")
@@ -330,9 +454,17 @@ def numeric_pattern(text):
 
 def structural_hash(text,category,topic):
     """Fingerprint a numeric scenario without conflating unrelated categories/topics."""
+    cat_lower = (category or "").casefold().strip()
+    topic_lower = (topic or "").casefold().strip()
+    if cat_lower == "logical reasoning" and re.search(
+        r"\b(?:statements?|syllogism|logically\s+valid)\b|\b(?:all|some|no)\s+\w+\s+(?:are|is)\s+\w+",
+        text or "",
+        re.IGNORECASE,
+    ):
+        return None
     numbers=numeric_pattern(text)
     if len(numbers)<2:return None
-    signature="|".join((category.casefold().strip(),topic.casefold().strip(),*numbers))
+    signature="|".join((cat_lower,topic_lower,*numbers))
     return hashlib.sha256(signature.encode()).hexdigest()
 
 
@@ -506,6 +638,38 @@ def _has_matching_math_conclusion(explanation, option_text):
     return bool(re.search(rf"(?<!\w){re.escape(normalized_option)}(?!\w)",_normalized_words(derivation_text)))
 
 
+def _eval_arithmetic_ast(node):
+    if isinstance(node, ast.Expression):
+        return _eval_arithmetic_ast(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return Decimal(str(node.value))
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        operand = _eval_arithmetic_ast(node.operand)
+        return operand if isinstance(node.op, ast.UAdd) else -operand
+    if isinstance(node, ast.BinOp):
+        left = _eval_arithmetic_ast(node.left)
+        right = _eval_arithmetic_ast(node.right)
+        if isinstance(node.op, ast.Add):
+            return left + right
+        if isinstance(node.op, ast.Sub):
+            return left - right
+        if isinstance(node.op, ast.Mult):
+            return left * right
+        if isinstance(node.op, ast.Div):
+            if right == 0:
+                raise ZeroDivisionError
+            return left / right
+        if isinstance(node.op, ast.FloorDiv):
+            if right == 0:
+                raise ZeroDivisionError
+            return left // right
+        if isinstance(node.op, ast.Mod):
+            if right == 0:
+                raise ZeroDivisionError
+            return left % right
+    raise ValueError("unsupported arithmetic node")
+
+
 def _question_arithmetic_result(question):
     """Solve the small, explicit arithmetic stems commonly produced for MCQs.
 
@@ -514,8 +678,16 @@ def _question_arithmetic_result(question):
     the application.
     """
     text = str(question or "")
-    if re.search(r"[\(\)\^²³]|\*\*", text):
+    if re.search(r"[\(\)\^²³]|\*\*", text) or re.search(r"\bmeans\b", text, re.IGNORECASE):
         return None
+    expr_match = re.search(r"(?<![\w.])(-?\d+(?:\.\d+)?(?:\s*(?://|[+\-*/%])\s*-?\d+(?:\.\d+)?)+)(?![\w.])", text)
+    if expr_match:
+        expr = expr_match.group(1)
+        if "//" in expr or "%" in expr or len(re.findall(r"//|[+\-*/%]", expr)) > 1:
+            try:
+                return _eval_arithmetic_ast(ast.parse(expr, mode="eval")).normalize()
+            except (SyntaxError, ValueError, InvalidOperation, ZeroDivisionError):
+                return None
     number = r"(-?\d+(?:\.\d+)?)"
     patterns = (
         (rf"{number}\s*%\s*of\s*{number}", lambda a, b: a / 100 * b),
@@ -525,7 +697,7 @@ def _question_arithmetic_result(question):
         (rf"{number}\s+minus\s+{number}", lambda a, b: a - b),
         (rf"subtract\s+{number}\s+from\s+{number}", lambda a, b: b - a),
         (rf"{number}\s+times\s+{number}", lambda a, b: a * b),
-        (rf"{number}\s*[x×]\s*{number}", lambda a, b: a * b),
+        (rf"{number}\s*[x×]\s*{number}(?!\s*(?:matrix|matrices|grid|grids|table|tables|board|boards|array|arrays|square|cube|box|pixel|pixels)\b)", lambda a, b: a * b),
         (rf"{number}\s+divided\s+by\s+{number}", lambda a, b: a / b if b else None),
     )
     for pattern, operation in patterns:
@@ -542,6 +714,14 @@ def _question_arithmetic_result(question):
 
 
 def _validate_explicit_arithmetic_answer(question, options, answer):
+    text = str(question or "")
+    if re.search(r"\b(?:results|values)\s+of\b", text, re.IGNORECASE):
+        return
+    if re.search(r"(?:\d|//|%)\s+and\s+(?:-?\d|\w+\s*(?://|[+\-*/%]))", text, re.IGNORECASE):
+        return
+    answer_text = str(options.get(answer, ""))
+    if len(re.findall(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])", answer_text)) > 1:
+        return
     expected = _question_arithmetic_result(question)
     if expected is None:
         return
@@ -563,6 +743,48 @@ def _validate_explicit_arithmetic_answer(question, options, answer):
         raise ValueError("answer key does not match the calculable question result")
     if len(matching) > 1:
         raise ValueError("question has multiple options matching its calculable result")
+
+
+def _is_terminating_fraction(fraction):
+    den = abs(fraction.denominator)
+    while den % 2 == 0:
+        den //= 2
+    while den % 5 == 0:
+        den //= 5
+    return den == 1
+
+
+def _validate_terminating_decimal_answer(question, options, answer):
+    """Ensure terminating/non-terminating fraction MCQs have one unique valid option."""
+    text = str(question or "")
+    if not re.search(r"\bterminat\w*\b", text, re.IGNORECASE) or not re.search(r"\bdecimal\b", text, re.IGNORECASE):
+        return
+    parsed = {}
+    for key, value in options.items():
+        match = re.fullmatch(r"\s*([-+]?\d+)\s*/\s*(-?\d+)\s*", str(value or ""))
+        if not match:
+            return
+        den = int(match.group(2))
+        if den == 0:
+            return
+        parsed[key] = Fraction(int(match.group(1)), den)
+    if len(parsed) != len(options):
+        return
+    asks_non_terminating = bool(
+        re.search(
+            r"\b(?:non[-\s]?terminating|not\s+terminat\w*|does\s+not\s+terminat\w*|doesn't\s+terminat\w*|repeating|recurring)\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+    matching = [
+        key for key, frac in parsed.items()
+        if (_is_terminating_fraction(frac) if not asks_non_terminating else not _is_terminating_fraction(frac))
+    ]
+    if len(matching) != 1:
+        raise ValueError("terminating decimal question does not have a unique valid fraction option")
+    if matching[0] != answer:
+        raise ValueError("answer key does not match the terminating decimal fraction")
 
 
 _CARDINAL_DIRECTIONS = ("north", "east", "south", "west")
@@ -723,6 +945,92 @@ def _simple_java_printed_integer(code):
         return None
 
 
+def _validate_coding_decoding_answer(question, options, answer, explanation, slot):
+    """Verify common Coding-Decoding schemes when an explicit example is given.
+
+    Unknown or custom coding schemes are accepted without false positives.
+    """
+    topic_lower = str(slot.get("topic") or "").casefold()
+    text = str(question or "")
+    if slot.get("category") != "Logical Reasoning":
+        return
+    if "coding" not in topic_lower and not re.search(r"\b(?:coded?|encoded?|cipher)\b", text, re.IGNORECASE):
+        return
+    expl_lower = str(explanation or "").casefold()
+    text_lower = text.casefold()
+    claims_opposite = bool(re.search(r"\bopposite\b|a\s*[↔<->]+\s*z|reversing the alphabet", text_lower + " " + expl_lower))
+    claims_positions = bool(re.search(r"position(?:s)? in the alphabet|alphabet(?:ic)? position|\ba\s*=\s*1\b", text_lower + " " + expl_lower))
+    claims_shift = bool(re.search(r"\bshift(?:ed)?\s+(?:forward|back(?:ward)?|by\s+\d+|by\s+the\s+same)", text_lower + " " + expl_lower))
+
+    example_match = re.search(
+        r"['\"](?P<src>[A-Za-z]{2,}(?:\s+[A-Za-z]{2,})*)['\"]\s*(?:is\s+(?:coded|encoded|written)\s+as|becomes|->|→)\s*['\"](?P<dst>[A-Za-z0-9-]{2,}(?:\s+[A-Za-z0-9-]{2,})*)['\"]",
+        text,
+        re.IGNORECASE,
+    )
+    query_match = re.search(
+        r"(?:how\s+is|what\s+is\s+the\s+(?:coded\s+form|code)\s+(?:of|for)(?:\s+the\s+word)?|coded\s+as\s+what\s+for)\s+['\"](?P<q>[A-Za-z]{2,}(?:\s+[A-Za-z]{2,})*)['\"]",
+        text,
+        re.IGNORECASE,
+    )
+    if not example_match:
+        # Handle reverse Atbash stems without an explicit word->word example (e.g. 'GSV XLWV' with A<->Z).
+        if claims_opposite:
+            coded_phrase = re.search(r"(?:coded|encoded)\s+(?:phrase|word)\s+['\"]([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})*)['\"]", text, re.IGNORECASE)
+            if coded_phrase and re.search(r"\boriginal\s+(?:phrase|word)\b", text, re.IGNORECASE):
+                src_phrase = coded_phrase.group(1).upper()
+                expected = "".join(chr(90 - (ord(ch) - 65)) if "A" <= ch <= "Z" else ch for ch in src_phrase)
+                if options[answer].strip().casefold() != expected.casefold():
+                    raise ValueError("coding-decoding answer does not match opposite-letter decoding")
+        return
+
+    src_raw = example_match.group("src").upper()
+    dst_raw = example_match.group("dst").upper()
+    src_letters = re.sub(r"[^A-Z]", "", src_raw)
+    dst_letters = re.sub(r"[^A-Z]", "", dst_raw)
+    expected = None
+
+    if dst_raw.replace("-", "").isdigit() and src_letters:
+        expected_parts = [str(ord(ch) - 64) for ch in src_letters]
+        if "-" in dst_raw:
+            if dst_raw.split("-") == expected_parts:
+                if query_match:
+                    q_letters = re.sub(r"[^A-Z]", "", query_match.group("q").upper())
+                    expected = "-".join(str(ord(ch) - 64) for ch in q_letters)
+            elif claims_positions:
+                raise ValueError("coding-decoding example is inconsistent with alphabet-position scheme")
+        else:
+            if dst_raw == "".join(expected_parts):
+                if query_match:
+                    q_letters = re.sub(r"[^A-Z]", "", query_match.group("q").upper())
+                    expected = "".join(str(ord(ch) - 64) for ch in q_letters)
+            elif claims_positions or (options[answer].strip().isdigit() and len(src_letters) >= 2):
+                raise ValueError("coding-decoding example is inconsistent with alphabet-position scheme")
+    elif src_letters and dst_letters and len(src_letters) == len(dst_letters):
+        shifts = {(ord(d) - ord(s)) % 26 for s, d in zip(src_letters, dst_letters)}
+        is_opposite = all((ord(s) - 65) + (ord(d) - 65) == 25 for s, d in zip(src_letters, dst_letters))
+        is_reversed = src_letters[::-1] == dst_letters
+        if len(shifts) == 1 and next(iter(shifts)) != 0:
+            shift = next(iter(shifts))
+            if query_match:
+                q_raw = query_match.group("q").upper()
+                expected = "".join(chr((ord(ch) - 65 + shift) % 26 + 65) if "A" <= ch <= "Z" else ch for ch in q_raw)
+        elif is_opposite:
+            if query_match:
+                q_raw = query_match.group("q").upper()
+                expected = "".join(chr(90 - (ord(ch) - 65)) if "A" <= ch <= "Z" else ch for ch in q_raw)
+        elif is_reversed:
+            if query_match:
+                expected = query_match.group("q").upper()[::-1]
+        else:
+            if claims_opposite:
+                raise ValueError("coding-decoding example is inconsistent with opposite-letter scheme")
+            if claims_shift:
+                raise ValueError("coding-decoding example is inconsistent with fixed shift scheme")
+
+    if expected is not None and options[answer].strip().casefold() != expected.casefold():
+        raise ValueError("coding-decoding answer does not match the example scheme")
+
+
 def _validate_simple_java_output(question, options, answer, slot):
     """Check only canonical Java main methods that print a supported integer expression."""
     if slot.get("category") != "Technical Aptitude" or str(slot.get("technical_language") or "").casefold() != "java":
@@ -782,7 +1090,7 @@ _PARTNERSHIP_INVESTMENT = re.compile(
 )
 _ARITHMETIC_EQUATION = re.compile(
     r"(?P<expression>(?:[₹$]\s*)?[\d(][\d₹$%,.\s()+\-*/×÷]*?)\s*=\s*"
-    r"(?:₹|\$)?\s*(?P<result>-?\d[\d,]*(?:\.\d+)?)(?![\d.,])\s*(?P<percent>%?)(?!\s*[+\-*/×÷^])"
+    r"(?:₹|\$)?\s*(?P<result>-?\d[\d,]*(?:\.\d+)?)(?![\d.,])\s*(?P<percent>%?)(?!\s*(?:[+\-*/×÷^]|remainder\b|rem\b))"
 )
 
 
@@ -849,6 +1157,8 @@ def _validate_explanation_arithmetic(explanation, options, answer):
     equations = []
     for match in _ARITHMETIC_EQUATION.finditer(explanation or ""):
         expression = match.group("expression").replace("×", "*").replace("÷", "/")
+        if not match.group("percent"):
+            expression = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", expression)
         # Ignore labels/ordinary prose that the permissive capture may include.
         if not re.search(r"[+*/×÷]|\s-\s", expression):
             continue
@@ -889,6 +1199,67 @@ _INEQUALITY = re.compile(
     r"(?<![A-Za-z0-9])([A-Z])\s*(>=|<=|>|<|=|is\s+greater\s+than|is\s+less\s+than|equals?)\s*([A-Z])(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
+
+_CATEGORICAL_UNDETERMINED_SYLLOGISM = re.compile(
+    r"\s*all\s+(?P<subject>[^,.!?;]+?)\s+are\s+(?P<middle>[^,.!?;]+?)\.\s*"
+    r"some\s+(?P<middle_2>[^,.!?;]+?)\s+are\s+not\s+(?P<predicate>[^,.!?;]+?)\.\s*"
+    r"therefore,?\s+some\s+(?P<subject_2>[^,.!?;]+?)\s+are\s+not\s+(?P<predicate_2>[^,.!?;]+?)\.\s*"
+    r"is\s+this\s+conclusion\s+valid\?\s*",
+    re.IGNORECASE,
+)
+
+
+def _deterministic_syllogism_answer(question, slot):
+    """Verify one narrowly defined categorical inference with an exhaustive counterexample rule."""
+    if slot.get("category") != "Logical Reasoning" or "syllogism" not in str(slot.get("topic", "")).casefold():
+        return None
+    match = _CATEGORICAL_UNDETERMINED_SYLLOGISM.fullmatch(question or "")
+    if not match:
+        return None
+    groups = {key: _normalized_words(value) for key, value in match.groupdict().items()}
+    if groups["subject"] != groups["subject_2"] or groups["middle"] != groups["middle_2"] or groups["predicate"] != groups["predicate_2"]:
+        return None
+    # The existential counterexample says only that *some* middle-class members
+    # are outside the predicate class. They need not be members of the subject
+    # class, so the queried conclusion is not determined by these premises.
+    return "Cannot be determined"
+
+
+def _is_undetermined_option(value):
+    return _normalized_words(value) in {
+        "cannot be determined", "cannot determine", "undetermined",
+        "insufficient information", "not enough information",
+    }
+
+
+def _repair_deterministic_logic_answer(question, options, answer, explanation, slot, slot_index):
+    verified_text = _deterministic_syllogism_answer(question, slot)
+    if verified_text is None:
+        return answer, explanation
+    matches = [key for key, value in options.items() if _is_undetermined_option(value)]
+    if len(matches) != 1:
+        raise ValueError("deterministic logic verifier answer is not represented by exactly one option")
+    verified_key = matches[0]
+    if verified_key == answer:
+        return answer, explanation
+    old_answer = options[answer]
+    premises = _CATEGORICAL_UNDETERMINED_SYLLOGISM.fullmatch(question or "")
+    subject = clean_text(premises.group("subject"), 80)
+    middle = clean_text(premises.group("middle"), 80)
+    predicate = clean_text(premises.group("predicate"), 80)
+    explanation = (
+        f"The premises place all {subject} within {middle}, but only say some {middle} are not {predicate}. "
+        f"Those {middle} need not be {subject}, so whether some {subject} are not {predicate} is not determined. "
+        f"Answer = {options[verified_key]}."
+    )
+    logging.getLogger(__name__).warning(
+        "Question validation repaired internal_code=LOGIC_VERIFY_REPAIRED slot_index=%s topic=%s old_answer=%r new_answer=%r",
+        slot_index if slot_index is not None else "unknown",
+        slot.get("topic"),
+        old_answer,
+        options[verified_key],
+    )
+    return verified_key, explanation
 
 
 def _inequality_relation(left, operator, right):
@@ -986,7 +1357,7 @@ def missing_relation(question):
     return bool(_RELATION_SYMBOL.search(text)) and bool(_LOST_RELATION.search(text))
 
 
-def validate_generated_item(item, slot, internal_values=()):
+def validate_generated_item(item, slot, internal_values=(), slot_index=None):
     selected_language=str(slot.get("technical_language") or "python").lower()
     if not isinstance(item, dict):
         raise ValueError("generated question must be an object")
@@ -1010,6 +1381,8 @@ def validate_generated_item(item, slot, internal_values=()):
         key:(normalize_fenced_text(canonicalize_unlabelled_fences(value,selected_language),500) if technical else clean_text(value,500))
         for key,value in options.items()
     }
+    if all(re.match(r"^[A-D]\.\s+\S+", value) for value in options.values()):
+        options = {key: re.sub(r"^[A-D]\.\s+", "", value) for key, value in options.items()}
     option_keys = [_option_key(value) for value in options.values()]
     if any(not value for value in options.values()) or len(set(option_keys)) != 4: raise ValueError("options must be unique and non-empty")
     answer = clean_text(item["correct_answer"],1).upper()
@@ -1022,14 +1395,19 @@ def validate_generated_item(item, slot, internal_values=()):
     if technical:
         for value in (question,*options.values(),explanation):
             validate_fenced_code(value,selected_language)
+    _validate_plain_text_no_latex(question, options, explanation, technical=technical)
     public_text="\n".join((question,*options.values(),explanation))
     if INTERNAL_TOKEN_PATTERN.search(public_text):raise ValueError("generated content exposes an internal prompt token")
     exposed_values=[str(value).strip() for value in internal_values if len(str(value).strip())>=4]
     if any(value.casefold() in public_text.casefold() for value in exposed_values):raise ValueError("generated content exposes an internal seed value")
-    _validate_question_clarity(question, options, slot["category"])
+    answer, explanation = _repair_deterministic_logic_answer(
+        question, options, answer, explanation, slot, slot_index,
+    )
+    _validate_question_clarity(question, options, slot["category"], slot.get("topic"))
     _validate_saved_skill_alignment(question, options, explanation, slot)
     _validate_assumptions_and_scope(question, options, slot["category"], slot.get("topic"))
     if len(question) < 12 or len(explanation) < 10: raise ValueError("question or explanation too short")
+    if len(question) > 600: raise ValueError("question exceeds 600 characters")
     if len(explanation) > 600: raise ValueError("explanation exceeds 600 characters")
     # "Answer = $5.00." alone (an empty reason from the model) taught nothing
     # and printed as the whole explanation in the PDF. Everything before the
@@ -1045,6 +1423,7 @@ def validate_generated_item(item, slot, internal_values=()):
     if _has_redundant_repetition(explanation): raise ValueError("explanation redundantly repeats a calculation or phrase")
     if not _states_correct_answer(explanation,options[answer],answer): raise ValueError("explanation does not support the correct answer")
     _validate_explicit_arithmetic_answer(question, options, answer)
+    _validate_terminating_decimal_answer(question, options, answer)
     _validate_two_set_union_answer(question, options, answer, slot)
     _validate_explanation_arithmetic(explanation, options, answer)
     _validate_partnership_answer(question, options, answer)
@@ -1052,6 +1431,7 @@ def validate_generated_item(item, slot, internal_values=()):
     _validate_cardinal_direction_answer(question, options, answer, slot)
     _validate_known_computer_fact(question, options, answer, slot)
     _validate_simple_java_output(question, options, answer, slot)
+    _validate_coding_decoding_answer(question, options, answer, explanation, slot)
     option_has_number=bool(re.search(r"-?\d+(?:[.,]\d+)?%?",options[answer]))
     uses_steps=bool(re.search(r"\bStep\s+\d+\s*:",explanation,re.IGNORECASE))
     # Only quantitative questions require a formal calculated conclusion.

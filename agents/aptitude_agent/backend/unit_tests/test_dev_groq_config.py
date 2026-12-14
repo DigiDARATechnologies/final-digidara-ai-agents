@@ -43,7 +43,7 @@ def test_production_ignores_groq_and_keeps_openai(monkeypatch):
     assert cfg.OPENAI_BASE_URL == ""
     assert cfg.OPENAI_MODEL == "gpt-4o-mini"
     assert cfg.OPENAI_FALLBACK_MODELS == ("gpt-4.1-mini",)
-    assert cfg.QUESTION_GENERATION_CHUNK_SIZE == 3
+    assert cfg.QUESTION_GENERATION_CHUNK_SIZE == 5
     assert cfg.QUESTION_GENERATION_PARALLEL_CHUNKS == 8
 
 

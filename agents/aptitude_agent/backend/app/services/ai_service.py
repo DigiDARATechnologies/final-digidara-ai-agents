@@ -62,6 +62,20 @@ def _provider_error(exc):
     return AIProviderError("request", str(exc), False, status, retry_after)
 
 
+def provider_error_code(exc):
+    """Map an AIProviderError to a specific internal reliability error code."""
+    kind = getattr(exc, "kind", "")
+    if kind == "provider_call_cap":
+        return "PROVIDER_CALL_CAP_REACHED"
+    if kind == "rate_limit":
+        return "RATE_LIMITED"
+    if kind == "invalid_json":
+        return "BAD_JSON"
+    if kind == "deadline_exceeded" or getattr(exc, "status_code", None) == 408 or "timeout" in str(exc).lower():
+        return "LLM_TIMEOUT"
+    return "PROVIDER_ERROR"
+
+
 def empty_usage():
     return {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cached_input_tokens": 0, "model": None, "generation_calls": []}
 
@@ -70,10 +84,11 @@ def merge_usage(first, second):
     merged = {key: int(first.get(key, 0) or 0) + int(second.get(key, 0) or 0)
               for key in ("input_tokens", "output_tokens", "total_tokens", "cached_input_tokens")}
     merged["model"] = second.get("model") or first.get("model")
-    for key in ("provider_wait_ms", "provider_retry_count", "provider_attempt_count"):
+    for key in ("provider_wait_ms", "provider_retry_count", "provider_attempt_count", "template_duplicate_retry_count"):
         merged[key] = (float(first.get(key, 0) or 0) + float(second.get(key, 0) or 0))
     merged["provider_retry_count"] = int(merged["provider_retry_count"])
     merged["provider_attempt_count"] = int(merged["provider_attempt_count"])
+    merged["template_duplicate_retry_count"] = int(merged["template_duplicate_retry_count"])
     merged["finish_reason"] = second.get("finish_reason") or first.get("finish_reason")
     merged["response_truncated"] = bool(first.get("response_truncated") or second.get("response_truncated"))
     merged["generation_calls"] = list(first.get("generation_calls", [])) + list(second.get("generation_calls", []))
@@ -121,7 +136,7 @@ def _available(model):
 
 def _success(model):
     with _circuit_lock:
-        _circuits[model] = {"failures": 0, "open_until": 0}
+        _circuits[model] = {"failures": 0, "open_until": 0, "rate_limit_hits": 0}
 
 
 def _failure(model, error):
@@ -134,15 +149,17 @@ def _failure(model, error):
 
 def _rate_limited(model, error):
     # A 429 says "slow down for a moment", not "OpenAI is down": without a
-    # Retry-After header this used to block the model for the whole 60-90 s
-    # outage cooldown, failing every learner on this worker meanwhile.
-    try:
-        retry_after = max(0.1, float(error.retry_after))
-    except (TypeError, ValueError):
-        retry_after = RATE_LIMIT_DEFAULT_WAIT_SECONDS
-    retry_after = min(retry_after, RATE_LIMIT_MAX_WAIT_SECONDS)
+    # Retry-After header use exponential backoff with jitter instead of blocking
+    # the model for the whole 60-90 s outage cooldown.
     with _circuit_lock:
-        state = _circuits.setdefault(model, {"failures": 0, "open_until": 0})
+        state = _circuits.setdefault(model, {"failures": 0, "open_until": 0, "rate_limit_hits": 0})
+        hits = int(state.get("rate_limit_hits", 0) or 0)
+        try:
+            retry_after = max(0.1, float(error.retry_after))
+        except (TypeError, ValueError):
+            retry_after = RATE_LIMIT_DEFAULT_WAIT_SECONDS * (2 ** min(hits, 4))
+        retry_after = min(retry_after, RATE_LIMIT_MAX_WAIT_SECONDS)
+        state["rate_limit_hits"] = hits + 1
         state["open_until"] = max(state.get("open_until", 0), time.monotonic() + retry_after + 0.15)
 
 
@@ -150,7 +167,7 @@ def _remaining_seconds(deadline):
     return None if deadline is None else deadline - time.monotonic()
 
 
-def _complete(request_builder, *, models=None, deadline=None, timeout=None):
+def _complete(request_builder, *, models=None, deadline=None, timeout=None, call_budget=None):
     if not current_app.config.get("OPENAI_API_KEY"):
         raise AIProviderError("authentication", "OPENAI_API_KEY is not configured", False)
     selected_models = list(dict.fromkeys(models or _models()))
@@ -160,6 +177,14 @@ def _complete(request_builder, *, models=None, deadline=None, timeout=None):
     attempts = 0
     provider_calls = []
     for rate_limit_round in range(RATE_LIMIT_ROUNDS + 1):
+        if call_budget is not None and call_budget.exhausted():
+            last_error = AIProviderError(
+                "provider_call_cap",
+                f"Provider call cap reached ({call_budget.used}/{call_budget.limit})",
+                False,
+            )
+            last_error.error_code = "PROVIDER_CALL_CAP_REACHED"
+            break
         if rate_limit_round:
             if not _wait_for_a_model(selected_models, deadline, after_rate_limit=True):
                 break
@@ -169,6 +194,7 @@ def _complete(request_builder, *, models=None, deadline=None, timeout=None):
             _wait_for_a_model(selected_models, deadline)
         result, last_error, wait_ms, retries, attempts = _try_models(
             request_builder, selected_models, deadline, timeout, last_error, wait_ms, retries, attempts, provider_calls,
+            call_budget=call_budget,
         )
         if result is not None:
             return result
@@ -177,6 +203,7 @@ def _complete(request_builder, *, models=None, deadline=None, timeout=None):
     if last_error:
         last_error.provider = "openai"
         last_error.model = getattr(last_error, "model", None)
+        last_error.error_code = provider_error_code(last_error)
         last_error.provider_attempt_count = attempts
         last_error.provider_retry_count = retries
         last_error.provider_wait_ms = round(wait_ms, 2)
@@ -205,12 +232,24 @@ def _wait_for_a_model(selected_models, deadline, after_rate_limit=False):
     return True
 
 
-def _try_models(request_builder, selected_models, deadline, timeout, last_error, wait_ms, retries, attempts, provider_calls):
+def _try_models(request_builder, selected_models, deadline, timeout, last_error, wait_ms, retries, attempts, provider_calls, *, call_budget=None):
     """One pass over the configured models. Returns (result or None, ...counters)."""
     for model in selected_models:
         if not _available(model):
             continue
-        for model_attempt in range(2):
+        for model_attempt in range(3):
+            if call_budget is not None and not call_budget.try_consume():
+                last_error = AIProviderError(
+                    "provider_call_cap",
+                    f"Provider call cap reached ({call_budget.used}/{call_budget.limit})",
+                    False,
+                )
+                last_error.error_code = "PROVIDER_CALL_CAP_REACHED"
+                current_app.logger.warning(
+                    "Provider call cap reached internal_code=PROVIDER_CALL_CAP_REACHED used=%s cap=%s",
+                    call_budget.used, call_budget.limit,
+                )
+                return None, last_error, wait_ms, retries, attempts
             remaining = _remaining_seconds(deadline)
             if remaining is not None and remaining <= 0:
                 raise AIProviderError("deadline_exceeded", "OpenAI request deadline exceeded", True)
@@ -243,25 +282,33 @@ def _try_models(request_builder, selected_models, deadline, timeout, last_error,
                 last_error = _provider_error(exc)
                 last_error.provider = "openai"
                 last_error.model = model
+                last_error.error_code = provider_error_code(last_error)
                 provider_calls.append({
                     "provider": "openai", "model": model, "input_tokens": 0,
                     "output_tokens": 0, "total_tokens": 0, "cached_input_tokens": 0,
                     "usage_available": False, "status": "failed",
                     "provider_attempt_number": attempts,
                 })
-                current_app.logger.warning("OpenAI provider timing model=%s attempt=%s status=failed duration_ms=%.2f kind=%s http_status=%s retry_after=%s error_type=%s error=%s", model, model_attempt + 1, elapsed, last_error.kind, last_error.status_code, last_error.retry_after, type(exc).__name__, str(exc)[:500])
+                empty_failed_gen = last_error.kind == "invalid_json" and (
+                    "failed_generation': ''" in str(exc) or '"failed_generation": ""' in str(exc)
+                )
+                current_app.logger.warning(
+                    "OpenAI provider timing model=%s attempt=%s status=failed duration_ms=%.2f internal_code=%s kind=%s http_status=%s retry_after=%s empty_failed_generation=%s error_type=%s error=%s",
+                    model, model_attempt + 1, elapsed, last_error.error_code, last_error.kind, last_error.status_code, last_error.retry_after, empty_failed_gen, type(exc).__name__, str(exc)[:500],
+                )
                 if last_error.kind == "rate_limit":
                     _rate_limited(model, last_error)
                     break
                 if last_error.transient and last_error.kind != "invalid_json":
                     _failure(model, last_error)
-                if not last_error.transient or model_attempt == 1:
+                max_attempts_for_kind = 3 if last_error.kind == "invalid_json" else 2
+                if not last_error.transient or model_attempt + 1 >= max_attempts_for_kind:
                     break
                 retries += 1
     return None, last_error, wait_ms, retries, attempts
 
 
-def json_completion(system: str, prompt: str, temperature: float = 0, *, models=None, deadline=None, timeout=None, maximum_tokens=None, response_schema=None, schema_name="aptitude_response"):
+def json_completion(system: str, prompt: str, temperature: float = 0, *, models=None, deadline=None, timeout=None, maximum_tokens=None, response_schema=None, schema_name="aptitude_response", call_budget=None):
     def request(openai_client, model):
         response_format = (
             {"type": "json_schema", "json_schema": {"name": schema_name, "strict": True, "schema": response_schema}}
@@ -274,7 +321,7 @@ def json_completion(system: str, prompt: str, temperature: float = 0, *, models=
             max_tokens=maximum_tokens or current_app.config["OPENAI_JSON_MAX_COMPLETION_TOKENS"],
             messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         )
-    response, model, meta = _complete(request, models=models, deadline=deadline, timeout=timeout)
+    response, model, meta = _complete(request, models=models, deadline=deadline, timeout=timeout, call_budget=call_budget)
     usage = {**response_usage(response, model), **meta}
     content = response.choices[0].message.content
     if not content:
@@ -289,6 +336,8 @@ def json_completion(system: str, prompt: str, temperature: float = 0, *, models=
         parsed = json.loads(content)
     except (TypeError, ValueError) as exc:
         exc.provider_usage = usage
+        if usage.get("response_truncated") or usage.get("finish_reason") == "length":
+            exc.error_code = "OUTPUT_TOO_LONG"
         raise
     if not isinstance(parsed, dict):
         raise ValueError("OpenAI response must be a JSON object")

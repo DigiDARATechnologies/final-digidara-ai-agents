@@ -93,10 +93,11 @@ def test_assign_question_focuses_distributes_distinct_focuses_across_ten_slots()
     focuses = [slot["question_focus"] for slot in slots]
     assert len(focuses) == 10
     assert len(set(focuses)) == 10
-    # Every focus is compact and references an actual extracted concept from source_context.
+    # Every focus refers to a source concept without copying lesson text into every slot.
     concepts = extract_lesson_concepts(source_context)
     assert all(len(focus) <= 90 for focus in focuses)
-    assert all(any(f"C{i}:" in focus for i in range(1, len(concepts) + 1)) for focus in focuses)
+    assert all(any(f"lesson concept {i}" in focus for i in range(1, len(concepts) + 1)) for focus in focuses)
+    assert all(not any(concept in focus for concept in concepts) for focus in focuses)
 
 
 def test_insufficient_or_empty_source_content_is_handled_safely():
@@ -108,7 +109,7 @@ def test_insufficient_or_empty_source_content_is_handled_safely():
     # Sparse 1-concept lesson reuses supported combinations safely without inventing concepts.
     sparse_slots = [{"category": "Verbal Ability", "topic": "Grammar", "difficulty": "Easy", "source_context": {"title": "T", "takeaways": ["Use active voice for clarity"]}} for _ in range(4)]
     assign_question_focuses(sparse_slots)
-    assert all("Use active voice for clarity" in slot["question_focus"] for slot in sparse_slots)
+    assert all("lesson concept 1" in slot["question_focus"] for slot in sparse_slots)
 
 
 def test_within_chunk_duplicate_retry_rotates_focus_and_preserves_accepted(monkeypatch):
