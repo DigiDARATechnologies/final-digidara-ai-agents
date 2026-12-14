@@ -4,6 +4,7 @@ Only the OpenAI call is faked. Everything else -- slot planning, the model's
 real response format, canonicalizing, validation, the retry, storing 21
 questions -- is the production path.
 """
+import itertools
 import json
 import re
 
@@ -26,21 +27,22 @@ class ScriptedProvider:
     except the first Quantitative slot of the first call, which gets the
     exact degenerate output seen in production."""
 
+    _word_seq = itertools.count(1)
+
     def __init__(self, duplicate_last=False):
         self.duplicate_last = duplicate_last
         self.asked_for = []
         self.prompts = []
-        self._word = 0
 
     def _next_word(self):
-        self._word += 1
-        return "".join(chr(97 + (self._word * k + j) % 26) for j, k in enumerate((3, 5, 7, 11, 13, 17, 19)))
+        self._last_seq = next(self._word_seq)
+        return "".join(chr(97 + (self._last_seq * k + j) % 26) for j, k in enumerate((3, 5, 7, 11, 13, 17, 19)))
 
     def _good(self, slot):
         word = self._next_word()
         base = {"distractor_codes": [None, None, None], "correct_option_code": None}
         if slot["category"] == "Quantitative Aptitude":
-            a, b = 40 + self._word * 7, 13 + self._word * 3
+            a, b = 40 + self._last_seq * 7, 13 + self._last_seq * 3
             total = a + b
             other = word[::-1]
             return {**base, "question": f"{word.capitalize()} holds {a} {other} and {other[2:]} adds {b} more {other}. How many {other} are there in all?",
