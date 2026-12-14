@@ -2019,7 +2019,7 @@ export default function App() {
     showToast("File attachments work in the Capstone Project, Resume Builder and Job Fetch chats.");
   }
 
-  function handleNavAction(action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses") {
+  function handleNavAction(action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses" | "company-prep") {
     if (action === "settings") {
       setSettingsTab("general");
       setSettingsOpen(true);
