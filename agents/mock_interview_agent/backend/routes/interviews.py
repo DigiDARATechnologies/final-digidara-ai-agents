@@ -29,6 +29,8 @@ from services.interview_state import (
     format_question_for_display,
 )
 from services.focus_tracking import finalize_open_focus_events, focus_summary
+from services import interview_memory
+from services.conversation import conversation_for_scoring
 from services.ai_usage import track_ai_usage
 from services.interview_evaluation_lock import interview_evaluation_lock
 from services.role_interviews import (
@@ -473,6 +475,9 @@ def start_interview():
     )
     if num_questions not in ALLOWED_QUESTION_COUNTS:
         raise ValidationError("num_questions must be one of 5, 10, or 15.")
+    interview_style = (text(data.get("interview_style"), "interview_style", max_length=20) or "standard").lower()
+    if interview_style not in {"standard", "conversational"}:
+        raise ValidationError("interview_style must be standard or conversational.")
 
     student, _ = db.query(
         "SELECT id FROM students WHERE id = %s", (student_id,), fetchone=True
@@ -753,6 +758,8 @@ def start_interview():
         })
 
     interview_id = creation["interview_id"]
+    if interview_style != "standard":
+        db.query("UPDATE interviews SET interview_style = %s WHERE id = %s", (interview_style, interview_id))
     record_served_questions(
         student_id, round_type, history_scope, difficulty, interview_id,
         question_plan or [{**generated_question, "source": generated_question.get("source", "ai_generated")}],
@@ -837,6 +844,7 @@ def start_interview():
         "difficulty": difficulty,
         "round_type": round_type,
         "interview_mode": interview_mode,
+        "interview_style": interview_style,
         "role_name": role_name,
         "resolved_subjects": resolved_subjects,
     })
@@ -1104,6 +1112,14 @@ def _end_interview_locked(interview_id):
             interview_row, interview_id, rows,
             "The final AI evaluation was deferred because the request was near its time limit.",
         )
+    # A conversational interview is scored on its whole conversation.
+    conversation = None
+    if (interview_row.get("interview_style") or "standard") == "conversational":
+        try:
+            conversation = conversation_for_scoring(interview_id)
+        except Exception:
+            log(logging.WARNING, "conversation_for_scoring_failed",
+                "Could not load the conversation; scoring the answers only", exc_info=True)
     try:
         final_ai_started = time.monotonic()
         for attempt in range(2):
@@ -1116,6 +1132,7 @@ def _end_interview_locked(interview_id):
                     result = groq_client.evaluate_interview(
                         interview_row["round_type"], interview_row["subject"],
                         interview_row["difficulty"], qa_pairs,
+                        **({"conversation": conversation} if conversation else {}),
                     )
                 break
             except (ValueError, json.JSONDecodeError):
@@ -1279,6 +1296,11 @@ def _end_interview_locked(interview_id):
         "Camera and integrity observations are handled separately and are not part of the interview answer score."
     )
     result.update(integrity)
+    # Long-term memory for later (conversational) interviews; background, never fails the report.
+    try:
+        interview_memory.remember_report(interview_row["student_id"], interview_row, result)
+    except Exception:
+        log(logging.WARNING, "interview_memory_report_failed", "Could not add the report to memory", exc_info=True)
     return jsonify(result)
 
 

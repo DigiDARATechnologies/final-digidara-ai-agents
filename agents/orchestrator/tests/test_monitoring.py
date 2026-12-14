@@ -125,6 +125,7 @@ def test_logs_become_issues_without_the_noise():
         'mock-interview-agent-1  |   File "x.py", line 1, in y\n',
         "mock-interview-agent-1  | ValueError: bad row\n",
         'certificate-agent-1  | {"level": "error", "event": "pdf_failed"}\n',
+        'mock-interview-agent-1  | {"timestamp": "t", "level": "INFO", "event": "request_completed", "error": null}\n',
         "mysql-1  | ERROR the database's own routine line\n",
     ]
     found = cycle.read_logs(logs)

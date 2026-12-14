@@ -26,15 +26,9 @@ import {
   enterAssessment,
   runCodeForgeCode,
   submitCodeForgeCode,
-  startProctoredAssessment,
-  codeforgeProctorRef,
-  codeforgeGuardActive,
-  keepLiveProctoring,
-  CODEFORGE_PROCTOR_END_ACTION,
   type CodeForgeFlowState,
 } from "./lib/codeforgeFlow";
 import { handleAptitudeText, createInitialAptitudeState, openAptitudeChat, type AptitudeFlowState } from "./lib/aptitudeFlow";
-import type { PracticeContext } from "./lib/companyPractice";
 import {
   handleCommunicationText,
   openCommunicationChat,
@@ -70,7 +64,6 @@ const Leaderboard = lazy(() => import("./components/Leaderboard"));
 const LearningDashboard = lazy(() => import("./components/LearningDashboard"));
 const MyAssessments = lazy(() => import("./components/MyAssessments"));
 const Courses = lazy(() => import("./components/learn/CoursesHome"));
-const CompanyPrep = lazy(() => import("./components/learn/CompanyPrep"));
 const HelpPage = lazy(() => import("./components/HelpPage"));
 const ProfileView = lazy(() => import("./components/ProfileView"));
 const AgentDashboard = lazy(() => import("./components/AgentDashboard"));
@@ -108,7 +101,7 @@ import ProctorGate from "./components/ProctorGate";
 import AssessmentGate from "./components/AssessmentGate";
 import { markFreshSession, mockInterviewProctored, setAssessmentLaunch, vivaProctored, type AssessmentStart } from "./lib/proctoring";
 import KnowledgeTestView from "./components/KnowledgeTestView";
-import type { ProctoredAgent, ProctorState } from "./lib/proctorApi";
+import type { ProctoredAgent } from "./lib/proctorApi";
 import AgentDetailsModal from "./components/AgentDetailsModal";
 import { checkCapstoneHealth, fetchRegradeOffers, type RegradeOffer } from "./lib/capstoneApi";
 import { checkCodeForgeHealth } from "./lib/codeforgeApi";
@@ -119,7 +112,7 @@ import { createInitialResumeBuilderState, handleResumeBuilderText, importResumeB
 import { checkCertificateAgentHealth } from "./lib/certificateAgentApi";
 import { createInitialCertificateState, handleCertificateText, openCertificateChat, type CertificateFlowState } from "./lib/certificateAgentFlow";
 import { checkJobFetchHealth, clearJobConversations, deleteJobConversation } from "./lib/jobFetchApi";
-import { createInitialMockInterviewState, handleMockInterviewResume, handleMockInterviewText, MOCK_INTERVIEW_CLOSING_PROMPT, MOCK_INTERVIEW_OPENING_PROMPT, openMockInterviewChat, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
+import { createInitialMockInterviewState, handleMockInterviewText, openMockInterviewChat, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
 import { startMockInterview } from "./lib/mockInterviewApi";
 import { handleJobFetchText, openJobFetchChat, safeJobApplyUrl, submitJobFetchResume, type JobFetchFlowState } from "./lib/jobFetchFlow";
 import { deleteMyAccount, exportMyData, fetchMe, googleAuth, login as loginApi, normalizeAuthError, signup as signupApi, type AuthUser } from "./lib/authApi";
@@ -138,10 +131,7 @@ const isGoogleOAuthCallback = () => window.location.pathname === GOOGLE_OAUTH_CA
  * sentence in silence, so they scored for words they did not speak. */
 const PRONUNCIATION_HINT = "A learner is practising English pronunciation.";
 
-interface ProctorWrap {
-  key: string; agentName: ProctoredAgent; refId: string; sessionId?: string; label: string; onTerminate: () => void;
-  onSession?: (state: ProctorState) => void;
-}
+interface ProctorWrap { key: string; agentName: ProctoredAgent; refId: string; sessionId?: string; label: string; onTerminate: () => void }
 
 function loadUser(): User | null {
   const saved = JSON.parse(localStorage.getItem("digidara_user") || "null") as User | null;
@@ -243,7 +233,6 @@ export default function App() {
   }
   const [googleAuthPending, setGoogleAuthPending] = useState(() => isGoogleOAuthCallback());
   const [view, setView] = useState<View>("chat");
-  const [learningHubTarget, setLearningHubTarget] = useState<{ course: string; lesson: string } | null>(null);
   const [activeTab, setActiveTab] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
@@ -251,19 +240,12 @@ export default function App() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [capstoneStates, setCapstoneStates] = useState<Record<string, CapstoneFlowState>>({});
   const [codeforgeStates, setCodeforgeStates] = useState<Record<string, CodeForgeFlowState>>({});
-  // The latest Coding Practice states, for the proctoring screen's callbacks.
-  const codeforgeStatesRef = useRef(codeforgeStates);
-  codeforgeStatesRef.current = codeforgeStates;
-  // Assessments whose first problem is being opened now that the camera is on.
-  const assessmentsOpening = useRef(new Set<number>());
   const [aptitudeStates, setAptitudeStates] = useState<Record<string, AptitudeFlowState>>({});
   const [communicationStates, setCommunicationStates] = useState<Record<string, CommunicationFlowState>>({});
-  const commRequestSeqRef = useRef<Record<string, number>>({});
   const [resumeBuilderStates, setResumeBuilderStates] = useState<Record<string, ResumeBuilderFlowState>>({});
   const [certificateStates, setCertificateStates] = useState<Record<string, CertificateFlowState>>({});
   const certificateStatesRef = useRef(certificateStates);
   const [mockInterviewStates, setMockInterviewStates] = useState<Record<string, MockInterviewFlowState>>({});
-  const [mockInterviewPendingFiles, setMockInterviewPendingFiles] = useState<Record<string, File | null>>({});
   const [jobFetchStates, setJobFetchStates] = useState<Record<string, JobFetchFlowState>>({});
   const [jobFetchPendingFiles, setJobFetchPendingFiles] = useState<Record<string, File | null>>({});
   const [dashboardOpen, setDashboardOpen] = useState(false);
@@ -313,7 +295,6 @@ export default function App() {
   const certificateAnswersInFlight = useRef(0);
   const [proctorSlot, setProctorSlot] = useState<HTMLElement | null>(null);
   const aptitudeFinalizedAttempts = useRef(new Set<string>());
-  const aptitudeInFlightRef = useRef<Record<string, boolean>>({});
   // A timeout belongs to a particular question, not an entire session. A
   // single session contains 30 questions, each with its own three minutes.
   const certificateTimeoutQuestionRef = useRef<string | null>(null);
@@ -1184,11 +1165,7 @@ export default function App() {
     }
   }
 
-  /** `practice` comes only from a Company Prep lesson's "Practise this" box: Aptitude,
-   * Communication and CodeForge then open on that lesson's topics. */
-  function openAgentChat(agentId: string, context?: PracticeContext | { course: string; lesson: string; title?: string; category?: string; topic?: string } | { course: string; chapter: string; title: string; category: string; topics: string[]; returnLesson?: string }) {
-    const practice = context && "source" in context ? context : undefined;
-    const contextualLesson = context && !("source" in context) ? context : undefined;
+  function openAgentChat(agentId: string) {
     const agent = findAgent(agentId);
     if (!agent || !user) return;
     const chat: Chat = {
@@ -1213,7 +1190,7 @@ export default function App() {
     } else if (agent.kind === "codeforge") {
       setDashboardOpen(false);
       setTyping(true);
-      openCodeForgeChat(user, practice?.kind === "coding" ? practice : undefined).then(({ state: initialState, messages }) => {
+      openCodeForgeChat(user).then(({ state: initialState, messages }) => {
         setCodeforgeStates((prev) => ({ ...prev, [chat.id]: initialState }));
         setChats((prev) => {
           const next = prev.map((c) =>
@@ -1229,7 +1206,7 @@ export default function App() {
     } else if (agent.kind === "aptitude") {
       setDashboardOpen(false);
       setTyping(true);
-      openAptitudeChat(user, practice?.kind === "aptitude" ? practice : contextualLesson).then(({ state: initialState, messages }) => {
+      openAptitudeChat(user).then(({ state: initialState, messages }) => {
         setAptitudeStates((prev) => ({ ...prev, [chat.id]: initialState }));
         setChats((prev) => {
           const next = prev.map((c) =>
@@ -1245,7 +1222,7 @@ export default function App() {
     } else if (agent.kind === "communication") {
       setDashboardOpen(false);
       setTyping(true);
-      openCommunicationChat(user, practice?.kind === "communication" ? practice : undefined).then(({ state: initialState, messages }) => {
+      openCommunicationChat(user).then(({ state: initialState, messages }) => {
         setCommunicationStates((prev) => ({ ...prev, [chat.id]: initialState }));
         setChats((prev) => {
           const next = prev.map((c) =>
@@ -1450,60 +1427,6 @@ export default function App() {
     if (link) setSharedLink(link);
   }, [user]);
 
-  const activeCodeforgeState = currentChatId ? codeforgeStates[currentChatId] : undefined;
-  const activeCodeforgeProctorRef = currentChatId ? codeforgeProctorRef(currentChatId, activeCodeforgeState) : null;
-  // A proctored Coding test (re)opens: a session id kept from before (another
-  // sitting, or before a reload) no longer counts until the camera is on again.
-  useEffect(() => {
-    if (!activeCodeforgeProctorRef || !currentChatId) return;
-    const chatId = currentChatId;
-    setCodeforgeStates((prev) => (prev[chatId]?.proctorSessionId
-      ? { ...prev, [chatId]: { ...prev[chatId], proctorSessionId: undefined } }
-      : prev));
-  }, [activeCodeforgeProctorRef, currentChatId]);
-
-  // Beginner/Medium Coding Practice: no camera, but copy, paste and the
-  // right-click menu are off while a problem is open, and leaving the tab
-  // gets a warning (warnings only: nothing restarts at these levels).
-  const codeforgeBrowserGuard = view === "chat" && !newChatPending && codeforgeGuardActive(activeCodeforgeState);
-  useEffect(() => {
-    if (!codeforgeBrowserGuard) return;
-    let away = false;
-    let warnings = 0;
-    const block = (what: string) => (event: Event) => {
-      event.preventDefault();
-      showToast(`${what} is turned off while you solve a problem. Write the code yourself.`);
-    };
-    const onCopy = block("Copy");
-    const onCut = block("Cut");
-    const onPaste = block("Paste");
-    const onMenu = block("The right-click menu");
-    const back = () => {
-      if (!away) return;
-      away = false;
-      warnings += 1;
-      showToast(`Warning ${warnings}: stay on this tab while you solve the problem.`);
-    };
-    const onVisibility = () => { if (document.hidden) away = true; else back(); };
-    const onBlur = () => { away = true; };
-    document.addEventListener("copy", onCopy, true);
-    document.addEventListener("cut", onCut, true);
-    document.addEventListener("paste", onPaste, true);
-    document.addEventListener("contextmenu", onMenu, true);
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("focus", back);
-    return () => {
-      document.removeEventListener("copy", onCopy, true);
-      document.removeEventListener("cut", onCut, true);
-      document.removeEventListener("paste", onPaste, true);
-      document.removeEventListener("contextmenu", onMenu, true);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("focus", back);
-    };
-  }, [codeforgeBrowserGuard, showToast]);
-
   /** Opens a project's second chance in its chat, or a new chat if it has none any more. */
   function openRegrade(threadId: string) {
     const offer = regradeOffers.find((item) => item.thread_id === threadId);
@@ -1575,9 +1498,7 @@ export default function App() {
     const chatId = currentChatId;
     const chat = chats.find((c) => c.id === chatId);
     const agent = chat ? findAgent(chat.agentId) : undefined;
-    const pendingResume = agent?.kind === "job-fetch" ? jobFetchPendingFiles[chatId]
-      : agent?.kind === "mock-interview" ? mockInterviewPendingFiles[chatId]
-        : null;
+    const pendingResume = agent?.kind === "job-fetch" ? jobFetchPendingFiles[chatId] : null;
     const pendingImage = agent?.kind === "capstone" ? capstoneStates[chatId]?.imageFile : undefined;
 
     if (!text.trim() && !pendingResume && !pendingImage) return;
@@ -1595,8 +1516,7 @@ export default function App() {
     }
 
     if (pendingResume) {
-      if (agent?.kind === "job-fetch") setJobFetchPendingFiles((prev) => ({ ...prev, [chatId]: null }));
-      if (agent?.kind === "mock-interview") setMockInterviewPendingFiles((prev) => ({ ...prev, [chatId]: null }));
+      setJobFetchPendingFiles((prev) => ({ ...prev, [chatId]: null }));
     }
 
     const effectiveText = displayText ?? (
@@ -1731,7 +1651,7 @@ export default function App() {
         return;
       }
       handleCodeForgeText(flowState, text).then(({ state: nextState, messages, openProblemSet }) => {
-        setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
+        setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
         appendAgentMessages(chatId, messages);
         setTyping(false);
         if (openProblemSet) {
@@ -1743,13 +1663,11 @@ export default function App() {
     }
 
     if (agent?.kind === "aptitude") {
-      if (aptitudeInFlightRef.current[chatId]) return;
-      aptitudeInFlightRef.current[chatId] = true;
       // An edit replays from the state captured before that message.
       const flowState = (isEdit ? resumeSnapshot as AptitudeFlowState | undefined : undefined) ?? aptitudeStates[chatId] ?? createInitialAptitudeState();
       handleAptitudeText(flowState, text, user)
         .then(({ state: nextState, messages }) => {
-          if (flowState.testId && flowState.step !== "completed" && aptitudeFinalizedAttempts.current.has(flowState.testId)) return;
+          if (flowState.testId && aptitudeFinalizedAttempts.current.has(flowState.testId)) return;
           if (flowState.testId && (nextState.step === "completed" || !nextState.testId)) aptitudeFinalizedAttempts.current.add(flowState.testId);
           setAptitudeStates((prev) => ({ ...prev, [chatId]: nextState as AptitudeFlowState }));
           appendAgentMessages(chatId, messages);
@@ -1758,10 +1676,7 @@ export default function App() {
         .catch((error) => {
           appendAgentMessages(chatId, [{ text: `Aptitude request failed: ${(error as Error).message}` }]);
         })
-        .finally(() => {
-          aptitudeInFlightRef.current[chatId] = false;
-          setTyping(false);
-        });
+        .finally(() => setTyping(false));
       return;
     }
 
@@ -1771,21 +1686,11 @@ export default function App() {
         setTyping(false);
         return;
       }
-      const seq = (commRequestSeqRef.current[chatId] ?? 0) + 1;
-      commRequestSeqRef.current[chatId] = seq;
-      handleCommunicationText(flowState, text)
-        .then(({ state: nextState, messages }) => {
-          if (commRequestSeqRef.current[chatId] !== seq) return;
-          setCommunicationStates((prev) => ({ ...prev, [chatId]: nextState }));
-          appendAgentMessages(chatId, messages);
-        })
-        .catch((error) => {
-          if (commRequestSeqRef.current[chatId] !== seq) return;
-          appendAgentMessages(chatId, [{ text: `Communication request failed: ${(error as Error).message}` }]);
-        })
-        .finally(() => {
-          if (commRequestSeqRef.current[chatId] === seq) setTyping(false);
-        });
+      handleCommunicationText(flowState, text).then(({ state: nextState, messages }) => {
+        setCommunicationStates((prev) => ({ ...prev, [chatId]: nextState }));
+        appendAgentMessages(chatId, messages);
+        setTyping(false);
+      });
       return;
     }
 
@@ -1841,10 +1746,7 @@ export default function App() {
 
     if (agent?.kind === "mock-interview") {
       const flowState = mockInterviewStates[chatId] ?? createInitialMockInterviewState();
-      const request = pendingResume
-        ? handleMockInterviewResume(flowState, pendingResume)
-        : handleMockInterviewText(flowState, user, mockAnswer?.answer ?? text, mockAnswer?.timing);
-      request
+      handleMockInterviewText(flowState, user, mockAnswer?.answer ?? text, mockAnswer?.timing)
         .then(({ state, messages }) => {
           setMockInterviewStates((prev) => ({ ...prev, [chatId]: state }));
           appendAgentMessages(chatId, messages);
@@ -1941,14 +1843,9 @@ export default function App() {
   /** The Aptitude panel's buttons are explicit commands, not typed text: they
    * skip the Conductor (which otherwise answered "hint" itself, behind the
    * live question) and show a readable label instead of the raw command. */
-  function chooseAptitude(value: string, optionLabel?: string) {
-    if (value.startsWith("revise_lesson:")) {
-      handleChooseOption(value, optionLabel);
-      return;
-    }
+  function chooseAptitude(value: string) {
     const nav = value.match(/^__aptitude_nav:(\d+)$/);
-    const label = optionLabel ? optionLabel
-      : nav ? `Question ${nav[1]}`
+    const label = nav ? `Question ${nav[1]}`
       : value === "hint" ? "Get a hint"
       : value === "skip question" ? "Skip question"
       : value === "exit test" ? "Exit test"
@@ -1958,12 +1855,6 @@ export default function App() {
   }
 
   function handleChooseOption(value: string, label?: string) {
-    const revise = value.match(/^revise_lesson:([^:]+):([^:]+)$/);
-    if (revise) {
-      setLearningHubTarget({ course: revise[1], lesson: revise[2] });
-      switchView("courses");
-      return;
-    }
     if (value === "open_resume_dashboard") {
       setDashboardOpen(true);
       return;
@@ -2016,7 +1907,7 @@ export default function App() {
     if (!flowState) return;
     setCodeBusy(true);
     runCodeForgeCode(flowState, code).then(({ state: nextState, messages }) => {
-      setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
+      setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
       appendAgentMessages(chatId, messages);
       setCodeBusy(false);
     });
@@ -2029,7 +1920,7 @@ export default function App() {
     if (!flowState) return;
     setCodeBusy(true);
     submitCodeForgeCode(flowState, code).then(({ state: nextState, messages }) => {
-      setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
+      setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
       appendAgentMessages(chatId, messages);
       setCodeBusy(false);
     });
@@ -2044,7 +1935,7 @@ export default function App() {
     setProblemSetOpen(false);
     setTyping(true);
     openCodeForgeProblem(flowState, target).then(({ state: nextState, messages }) => {
-      setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
+      setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
       appendAgentMessages(chatId, messages);
       setTyping(false);
     });
@@ -2059,32 +1950,8 @@ export default function App() {
     setProblemSetOpen(false);
     setTyping(true);
     enterAssessment(flowState, ...args).then(({ state: nextState, messages }) => {
-      setCodeforgeStates((prev) => ({ ...prev, [chatId]: keepLiveProctoring(prev[chatId], flowState, nextState) }));
-      appendAgentMessages(chatId, messages);
-      setTyping(false);
-    });
-  }
-
-  /** The proctoring screen of a Coding Practice test reports its session:
-   * keep its id for every run, and open an assessment's first problem once
-   * the camera is on. */
-  function handleCodeforgeProctorSession(chatId: string, session: ProctorState) {
-    if (session.status !== "active") return;
-    setCodeforgeStates((prev) => {
-      const state = prev[chatId];
-      return !state || state.proctorSessionId === session.id ? prev : { ...prev, [chatId]: { ...state, proctorSessionId: session.id } };
-    });
-    const state = codeforgeStatesRef.current[chatId];
-    const assessment = state?.assessment;
-    if (!state || !assessment || !state.awaitingCamera || session.ref !== `assessment:${assessment.id}`
-      || assessmentsOpening.current.has(assessment.id)) return;
-    assessmentsOpening.current.add(assessment.id);
-    setTyping(true);
-    startProctoredAssessment(state, session.id).then(({ state: nextState, messages }) => {
       setCodeforgeStates((prev) => ({ ...prev, [chatId]: nextState }));
       appendAgentMessages(chatId, messages);
-    }).finally(() => {
-      assessmentsOpening.current.delete(assessment.id);
       setTyping(false);
     });
   }
@@ -2149,30 +2016,10 @@ export default function App() {
       return;
     }
 
-    if (agent?.kind === "mock-interview") {
-      if (files.length > 1) {
-        showToast("Attach one resume at a time.");
-        return;
-      }
-      const file = Array.from(files)[0];
-      if (!file) return;
-      const flowState = mockInterviewStates[chatId];
-      if (flowState?.step !== "awaiting_resume") {
-        showToast("Choose Upload a resume in Mock Interview before attaching your resume.");
-        return;
-      }
-      if (!/\.(pdf|docx|txt)$/i.test(file.name) || file.size > 5 * 1024 * 1024) {
-        showToast("Upload one PDF, DOCX, or TXT resume up to 5 MB.");
-        return;
-      }
-      setMockInterviewPendingFiles((prev) => ({ ...prev, [chatId]: file }));
-      return;
-    }
-
-    showToast("File attachments work in the Capstone Project, Resume Builder, Job Fetch and Mock Interview chats.");
+    showToast("File attachments work in the Capstone Project, Resume Builder and Job Fetch chats.");
   }
 
-  function handleNavAction(action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses" | "company-prep") {
+  function handleNavAction(action: "my-agents" | "workflows" | "saved" | "settings" | "playground" | "admin" | "readiness" | "organization" | "leaderboard" | "learning-dashboard" | "assessments" | "courses") {
     if (action === "settings") {
       setSettingsTab("general");
       setSettingsOpen(true);
@@ -2190,7 +2037,7 @@ export default function App() {
       switchView("admin");
       return;
     }
-    if (action === "readiness" || action === "organization" || action === "leaderboard" || action === "learning-dashboard" || action === "assessments" || action === "courses" || action === "company-prep") {
+    if (action === "readiness" || action === "organization" || action === "leaderboard" || action === "learning-dashboard" || action === "assessments" || action === "courses") {
       switchView(action);
       return;
     }
@@ -2305,31 +2152,13 @@ export default function App() {
   const capstoneVivaLive = isCapstoneChat && capstoneState?.step === "awaiting_viva_answer"
     && !capstoneState.vivaRetryPending && !!capstoneState.vivaQuestionText;
   const codeforgeState = currentChat ? codeforgeStates[currentChat.id] : undefined;
-  // Every assessment and Hard/Professional practice run under the camera.
-  const codeforgeProctorRefId = isCodeForgeChat && currentChat ? codeforgeProctorRef(currentChat.id, codeforgeState) : null;
   const aptitudeState = currentChat ? aptitudeStates[currentChat.id] : undefined;
   const communicationState = currentChat ? communicationStates[currentChat.id] : undefined;
   const resumeBuilderState = currentChat ? resumeBuilderStates[currentChat.id] : undefined;
   const certificateState = currentChat ? certificateStates[currentChat.id] : undefined;
   const jobFetchState = currentChat ? jobFetchStates[currentChat.id] : undefined;
   const mockInterviewState = currentChat ? mockInterviewStates[currentChat.id] : undefined;
-  const liveInterview = isMockInterviewChat && mockInterviewState && (["awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary));
-  const latestMockInterviewAgentText = currentChat?.messages.at(-1)?.role === "agent" ? currentChat.messages.at(-1)?.text : undefined;
-  const mockInterviewContextTextIsDuplicated = (() => {
-    if (!latestMockInterviewAgentText || !mockInterviewState) return false;
-    if (mockInterviewState.step === "awaiting_introduction") {
-      return latestMockInterviewAgentText.trim().endsWith(MOCK_INTERVIEW_OPENING_PROMPT);
-    }
-    if (mockInterviewState.step === "awaiting_interview_close") {
-      const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
-      return normalize(latestMockInterviewAgentText) === normalize(mockInterviewState.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT);
-    }
-    if (mockInterviewState.step === "in_interview" && mockInterviewState.question) {
-      return /(?:^|\n\n)Question \d+(?: of \d+)?:\n\n/.test(latestMockInterviewAgentText)
-        && latestMockInterviewAgentText.trimEnd().endsWith(mockInterviewState.question);
-    }
-    return false;
-  })();
+  const liveInterview = isMockInterviewChat && mockInterviewState && (mockInterviewState.step === "in_interview" || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary));
   // A Hard/Professional interview or viva, or an assessment, runs inside the
   // proctoring screen. It lives outside the chat: the panel is drawn in the latest
   // agent message, which changes with every answer, and being redrawn there closed
@@ -2350,19 +2179,9 @@ export default function App() {
         label: "Capstone viva",
         onTerminate: () => sendMessage(VIVA_PROCTOR_END_ACTION, undefined, false, "Viva ended by proctoring"),
       }
-      : currentChat && codeforgeProctorRefId
-        ? {
-          // A new sitting (after 3 warnings) or another assessment is a new test: a new key.
-          key: `proctor:${currentChat.id}:${codeforgeProctorRefId}`,
-          agentName: "codeforge_agent",
-          refId: codeforgeProctorRefId,
-          label: codeforgeState?.assessment ? `Professional assessment · ${codeforgeState.assessment.technology}` : "Hard / Professional coding test",
-          onTerminate: () => sendMessage(CODEFORGE_PROCTOR_END_ACTION, undefined, false, "Test ended by proctoring"),
-          onSession: (session) => handleCodeforgeProctorSession(currentChat.id, session),
-        }
-        : null;
+      : null;
   const livePanel: ReactNode = currentChat && liveInterview && mockInterviewState
-    ? <MockInterviewPanel key={`${currentChat.id}:${mockInterviewState.interviewId}:${mockInterviewState.questionOrder}:${mockInterviewState.step}`} state={mockInterviewState} busy={typing} onAnswer={(answer, timing) => sendMessage(answer || "Time expired without an answer", undefined, false, answer === "skip_introduction" ? "Skip introduction" : undefined, { answer, timing })} onViewFeedback={() => sendMessage("show_feedback", undefined, false, "View score and feedback")} onExit={(reason) => reason === "inactive" ? sendMessage("exit_interview_inactive", undefined, false, "No answer - interview ended") : sendMessage("exit_interview", undefined, false, "Exit interview")} onRetryReport={() => sendMessage("retry_report", undefined, false, "Retry full report")} onPracticeWeakTopics={handlePracticeWeakTopics} />
+    ? <MockInterviewPanel key={`${currentChat.id}:${mockInterviewState.interviewId}:${mockInterviewState.questionOrder}:${mockInterviewState.step}:${mockInterviewState.turn ?? 0}`} state={mockInterviewState} busy={typing} onAnswer={(answer, timing) => sendMessage(answer || "Time expired without an answer", undefined, false, undefined, { answer, timing })} onExit={(reason) => reason === "inactive" ? sendMessage("exit_interview_inactive", undefined, false, "No answer - interview ended") : sendMessage("exit_interview", undefined, false, "Exit interview")} onRetryReport={() => sendMessage("retry_report", undefined, false, "Retry full report")} onPracticeWeakTopics={handlePracticeWeakTopics} onFinish={() => sendMessage("finish_interview", undefined, false, "Finish interview")} />
     : currentChat && capstoneVivaLive && capstoneState
       ? <CapstoneVivaPanel key={`${currentChat.id}:${capstoneState.vivaSubmissionId}:${capstoneState.vivaAttempt}`} state={capstoneState} busy={typing} onAnswer={(answer) => sendMessage(answer)} onTimeUp={() => sendMessage(VIVA_TIME_UP_ACTION, undefined, false, "Time's up")} />
       : undefined;
@@ -2370,18 +2189,12 @@ export default function App() {
 
   const pendingFiles = isJobFetchChat && currentChat && jobFetchPendingFiles[currentChat.id]
     ? [jobFetchPendingFiles[currentChat.id]!]
-    : isMockInterviewChat && mockInterviewState?.step === "awaiting_resume" && currentChat && mockInterviewPendingFiles[currentChat.id]
-      ? [mockInterviewPendingFiles[currentChat.id]!]
     : capstonePendingFiles(capstoneState);
 
   function handleRemovePendingFile(index: number) {
     if (!currentChatId) return;
     if (isJobFetchChat) {
       setJobFetchPendingFiles((prev) => ({ ...prev, [currentChatId]: null }));
-      return;
-    }
-    if (isMockInterviewChat) {
-      setMockInterviewPendingFiles((prev) => ({ ...prev, [currentChatId]: null }));
       return;
     }
     if (isCapstoneChat && capstoneState) {
@@ -2467,7 +2280,9 @@ export default function App() {
       typingLabel = "Generating your complete aptitude test…";
     }
   } else if (isMockInterviewChat && mockInterviewState) {
-    connectorStatus = mockInterviewState.step === "in_interview"
+    connectorStatus = mockInterviewState.step === "in_interview" && mockInterviewState.style === "conversational"
+      ? "Interview in progress"
+      : mockInterviewState.step === "in_interview"
       ? `Question ${mockInterviewState.realQuestionIndex ?? mockInterviewState.questionOrder ?? 1} of ${mockInterviewState.totalQuestions ?? 10}`
       : mockInterviewState.step === "report_pending" ? "Report pending"
       : mockInterviewState.step === "completed" ? "Interview complete" : "Ready to interview";
@@ -2621,11 +2436,7 @@ export default function App() {
           )}
 
           {view === "courses" && (
-            <Suspense fallback={<ScreenLoading />}><Courses onBack={startNewChatLanding} onOpenAgent={openAgentChat} onBuyCoins={() => { setSettingsTab("billing"); setSettingsOpen(true); }} onOpenCompanyPrep={() => switchView("company-prep")} initialCourse={learningHubTarget?.course} initialLesson={learningHubTarget?.lesson} /></Suspense>
-          )}
-
-          {view === "company-prep" && (
-            <Suspense fallback={<ScreenLoading />}><CompanyPrep onBack={startNewChatLanding} onOpenAgent={openAgentChat} onBuyCoins={() => { setSettingsTab("billing"); setSettingsOpen(true); }} /></Suspense>
+            <Suspense fallback={<ScreenLoading />}><Courses onBack={startNewChatLanding} onOpenAgent={openAgentChat} onBuyCoins={() => { setSettingsTab("billing"); setSettingsOpen(true); }} /></Suspense>
           )}
 
           {view === "learning-dashboard" && (
@@ -2673,15 +2484,15 @@ export default function App() {
                 onChooseOption={handleChooseOption}
                 onEditMessage={isMockInterviewChat ? undefined : editMessage}
                 canEditMessage={canEditMessage}
-                attachEnabled={isCapstoneChat || isResumeBuilderChat || isJobFetchChat || isMockInterviewChat && mockInterviewState?.step === "awaiting_resume"}
+                attachEnabled={isCapstoneChat || isResumeBuilderChat || isJobFetchChat}
                 // Resume Builder also imports the LinkedIn data-export zip.
-                attachAccept={isResumeBuilderChat ? ".pdf,.doc,.docx,.txt,.zip" : isJobFetchChat ? ".pdf,.doc,.docx" : isMockInterviewChat ? ".pdf,.docx,.txt" : ".docx,.zip"}
+                attachAccept={isResumeBuilderChat ? ".pdf,.doc,.docx,.txt,.zip" : isJobFetchChat ? ".pdf,.doc,.docx" : ".docx,.zip"}
                 // Only the Capstone agent reads images (questions about a screenshot).
                 attachPhotos={isCapstoneChat}
                 pendingFiles={pendingFiles}
                 onAttachFiles={handleAttachFiles}
                 onRemovePendingFile={handleRemovePendingFile}
-                onAttachDisabled={() => showToast(isMockInterviewChat ? "Choose Upload a resume in Mock Interview before attaching your resume." : "File attachments work in the Capstone Project, Resume Builder, Job Fetch and Mock Interview chats.")}
+                onAttachDisabled={() => showToast("File attachments work in the Capstone Project, Resume Builder and Job Fetch chats.")}
                 onAttachUnsupported={showToast}
                 codeMode={isCodeForgeChat && codeforgeState?.step === "awaiting_code"}
                 codeSeed={codeforgeState?.starterCode}
@@ -2717,29 +2528,17 @@ export default function App() {
                 connectorStatus={connectorStatus}
                 connectorPendingTask={connectorPendingTask}
                 connectorDifficultyPicker={connectorDifficultyPicker}
-                hideLatestContextMessage={(isAptitudeChat && aptitudeState?.step === "awaiting_question") || (isMockInterviewChat && mockInterviewContextTextIsDuplicated)}
-                contextPanel={isAptitudeChat && aptitudeState && aptitudeState.step !== "awaiting_next_question" && aptitudeState.step !== "completed" && !aptitudeState.connectError ? <AptitudePracticePanel state={aptitudeState} onChoose={chooseAptitude} onExpire={expireAptitudeQuestion} hintPending={typing && aptitudeState.step === "awaiting_question" && currentChat.messages.at(-1)?.role === "user" && ["hint", "get a hint"].includes(currentChat.messages.at(-1)?.text.trim().toLowerCase() ?? "")} exitPending={typing} /> : isMockInterviewChat && mockInterviewState && (["awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary))
+                hideLatestContextMessage={isAptitudeChat && aptitudeState?.step === "awaiting_question"}
+                contextPanel={isAptitudeChat && aptitudeState && aptitudeState.step !== "awaiting_next_question" && aptitudeState.step !== "completed" ? <AptitudePracticePanel state={aptitudeState} onChoose={chooseAptitude} onExpire={expireAptitudeQuestion} hintPending={typing && aptitudeState.step === "awaiting_question" && currentChat.messages.at(-1)?.role === "user" && ["hint", "get a hint"].includes(currentChat.messages.at(-1)?.text.trim().toLowerCase() ?? "")} exitPending={typing} /> : isMockInterviewChat && mockInterviewState && (mockInterviewState.step === "in_interview" || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary))
                   ? liveProctoredPanel
                   : capstoneVivaLive && capstoneState
                     ? liveProctoredPanel
-                    : isCodeForgeChat && codeforgeProctorRefId
-                      ? liveProctoredPanel
-                      : undefined}
+                    : undefined}
                 connectorQuickActions={connectorQuickActions}
                 onConnectorQuickAction={sendMessage}
                 dailyChallengeStatus={isCommunicationChat ? dailyChallengeStatus : undefined}
                 onDailyChallenge={() => sendMessage("daily_challenge")}
                 immersiveSpeaking={isCommunicationChat && communicationState?.step === "speaking_turn"}
-                gdLive={isCommunicationChat && communicationState?.step === "gd_turn"
-                  ? {
-                      active: true,
-                      topic: communicationState.gdTopicTitle || "Group Discussion",
-                      round: communicationState.turnNumber ?? 1,
-                      totalRounds: communicationState.totalTurns ?? 3,
-                      turns: communicationState.gdTurns || [],
-                      newTurns: communicationState.gdNewTurns || [],
-                    }
-                  : undefined}
                 autoStopVoiceOnSilence={isCommunicationChat && communicationState?.step === "pronunciation_turn"}
                 voiceOnly={isCommunicationChat && communicationState?.step === "pronunciation_turn"}
                 composerSeed={isCommunicationChat && communicationState?.step === "writing_turn" ? communicationState.rewriteDraft : undefined}
