@@ -16,7 +16,12 @@ from sqlalchemy.pool import StaticPool
 # that storage adapter; retain the real graph wiring and node functions.
 checkpointer = MemorySaver()
 checkpointer.setup = lambda: None
-with patch("pymysql.connect", return_value=MagicMock()), patch("langgraph.checkpoint.mysql.pymysql.PyMySQLSaver", return_value=checkpointer):
+# graph._setup_checkpoint_tables: the lock is granted and every migration
+# is already recorded, so it runs nothing.
+checkpointer.MIGRATIONS = ["SELECT 1"]
+mysql_connection = MagicMock()
+mysql_connection.cursor.return_value.__enter__.return_value.fetchone.return_value = (1,)
+with patch("pymysql.connect", return_value=mysql_connection), patch("langgraph.checkpoint.mysql.pymysql.PyMySQLSaver", return_value=checkpointer):
     from app.api import routes
 from app.api import privacy
 from app import config
