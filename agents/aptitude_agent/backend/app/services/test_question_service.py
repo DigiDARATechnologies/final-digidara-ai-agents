@@ -220,12 +220,14 @@ def generate_question_set(slots, *, avoid_questions, deadline, fill_missing=None
                 len(chunk), outcome, len(kept), len(missing_indices),
             )
             retry_chunk = []
+            retry_used_topics = [item["topic"] for item in generated] + [kept[k]["topic"] for k in kept]
             for idx in missing_indices:
                 slot_copy = dict(chunk[idx])
                 if slot_copy.get("source_context"):
                     rotate_slot_focus(slot_copy, used_focuses={slot_copy.get("question_focus")} if slot_copy.get("question_focus") else set())
                 else:
-                    slot_copy = _swap_topics([slot_copy], [item["topic"] for item in generated] + [kept[k]["topic"] for k in kept])[0]
+                    slot_copy = _swap_topics([slot_copy], retry_used_topics)[0]
+                    retry_used_topics.append(slot_copy["topic"])
                 retry_chunk.append(slot_copy)
             in_test_texts = [item["question"] for item in generated] + [kept[k]["question"] for k in kept]
             try:
