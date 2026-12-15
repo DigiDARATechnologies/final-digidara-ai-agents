@@ -1,6 +1,9 @@
 ---
 title: Reading data tables
 summary: Answer questions from a table: totals, percentages, growth, averages and ratios.
+agent_category: Analytical Reasoning
+agent_topic:
+- Table Interpretation
 takeaways:
 - Read the title, units and column headings before anything else
 - Most questions need one of: total, percentage, average, ratio or growth

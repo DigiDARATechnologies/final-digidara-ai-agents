@@ -1,6 +1,11 @@
 ---
 title: Advanced data structures and algorithm optimization
 summary: A map of all data structures and when to use each, plus tries, segment and Fenwick trees, union–find and LRU caches, and the techniques that turn slow solutions into fast ones.
+agent_category: Technical Aptitude
+agent_topic:
+- Advanced Data Structures
+- Algorithm Optimization
+- Advanced Data Structures and Algorithms
 takeaways:
 - Choose the structure by the operation you need most often
 - Common speed-ups: hashing, sorting first, two pointers, sliding window, prefix sums, binary search, memoisation

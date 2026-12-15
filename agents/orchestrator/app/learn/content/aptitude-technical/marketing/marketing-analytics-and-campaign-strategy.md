@@ -1,6 +1,11 @@
 ---
 title: Marketing analytics, campaign strategy and budgeting
 summary: Key marketing metrics (CAC, ROAS, ROI, CLV, churn), attribution models, A/B tests and cohort analysis, then planning a campaign — goals, audience, channel mix and budget allocation.
+agent_category: Technical Aptitude
+agent_topic:
+- Marketing Analytics
+- Campaign Strategy & Budgeting
+- Advanced Marketing Analytics
 takeaways:
 - ROAS = revenue ÷ ad spend; ROI = (gain − cost) ÷ cost
 - A healthy business keeps CLV well above CAC (often 3 : 1 or better)

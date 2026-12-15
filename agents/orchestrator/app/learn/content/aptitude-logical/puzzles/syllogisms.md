@@ -1,6 +1,9 @@
 ---
 title: Syllogisms
 summary: Decide which conclusions must follow from two statements, using the standard rules and Venn diagrams.
+agent_category: Logical Reasoning
+agent_topic:
+- Syllogism
 takeaways:
 - A conclusion is valid only if it is true in every possible diagram
 - All A are B does not mean All B are A

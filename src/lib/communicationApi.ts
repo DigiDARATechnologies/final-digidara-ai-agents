@@ -180,7 +180,9 @@ export interface SpeakingTurnResult {
     explanation?: string;
     status?: string;
     reaction?: string;
+    severity?: "none" | "minor" | "medium" | "major";
     corrected_answer?: string | null;
+    better_natural_answer?: string | null;
   };
   summary?: Record<string, any>;
 }

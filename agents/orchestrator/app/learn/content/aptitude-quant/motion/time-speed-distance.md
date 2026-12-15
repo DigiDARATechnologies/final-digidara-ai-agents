@@ -1,6 +1,9 @@
 ---
 title: Time, speed and distance
 summary: The speed formula, unit conversion, average speed, relative speed, trains and boats.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Time & Distance
 takeaways:
 - Distance = speed × time, and you can rearrange it
 - km/h to m/s: multiply by 5/18; m/s to km/h: multiply by 18/5

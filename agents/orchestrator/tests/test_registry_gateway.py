@@ -40,6 +40,111 @@ def test_registration_upsert_and_deregistration(client):
     assert signed(client, "DELETE", path).status_code == 404
     assert service.resolve_healthy("test-agent") is None
 
+
+def test_aptitude_source_injection_discards_untrusted_browser_content(monkeypatch):
+    from app.learn import service as learn_service
+
+    expected_lesson = {
+        "course": "aptitude-quant", "lesson": "percentages",
+        "agent_category": "Quantitative Aptitude", "agent_topic": "Percentages",
+        "title": "Percentages", "takeaways": ["Percent means per hundred"],
+    }
+    expected_source = {**expected_lesson, "formulas": "x% = x/100"}
+    calls = []
+
+    def lesson_context(course, lesson, user_id=None):
+        calls.append(("lesson_context", course, lesson, user_id))
+        return expected_lesson
+
+    def sources():
+        calls.append(("aptitude_sources",))
+        return [expected_source]
+
+    def studied_topics(user_id):
+        calls.append(("studied_topics", user_id))
+        return ["Percentages"]
+
+    monkeypatch.setattr(learn_service, "aptitude_lesson_context", lesson_context)
+    monkeypatch.setattr(learn_service, "aptitude_sources", sources)
+    monkeypatch.setattr(learn_service, "completed_aptitude_topics", studied_topics)
+    envelope = {"action": "create_test", "payload": {
+        "contextual_lesson": {"course": "aptitude-quant", "lesson": "percentages", "completed": True},
+        "lesson_context": {"body": "attacker markdown"}, "aptitude_sources": [{"title": "spoofed"}],
+        "studied_topics": ["not true"],
+    }}
+    gateway._add_aptitude_sources(envelope, "verified-user")
+    assert envelope["payload"]["lesson_context"] == expected_lesson
+    assert envelope["payload"]["contextual_lesson"] == {
+        "course": "aptitude-quant",
+        "lesson": "percentages",
+        "title": "Percentages",
+        "category": "Quantitative Aptitude",
+        "topic": "Percentages",
+    }
+    assert envelope["payload"]["aptitude_sources"] == [expected_source]
+    assert envelope["payload"]["studied_topics"] == ["Percentages"]
+    assert calls == [
+        ("lesson_context", "aptitude-quant", "percentages", "verified-user"),
+        ("aptitude_sources",),
+        ("studied_topics", "verified-user"),
+    ]
+
+
+def test_incomplete_lesson_rejected_even_with_browser_completed_flag(monkeypatch):
+    from fastapi import HTTPException
+    from app.learn import service as learn_service
+
+    monkeypatch.setattr(learn_service, "_done", lambda user_id: set())
+    envelope = {"action": "create_test", "payload": {
+        "mode": "category_practice",
+        "contextual_lesson": {"course": "aptitude-quant", "lesson": "percentages", "completed": True},
+    }}
+    with pytest.raises(HTTPException) as exc_info:
+        gateway._add_aptitude_sources(envelope, "verified-user")
+    assert exc_info.value.status_code == 409
+    assert "Complete this lesson" in exc_info.value.detail
+
+
+def test_completed_lesson_accepted_and_direct_and_chapter_practice_unaffected(monkeypatch):
+    from app.learn import service as learn_service
+
+    mapped_chapter = next(
+        ch for ch in learn_service._outline(learn_service._course("aptitude-quant"), set())["chapters"]
+        if ch.get("agent_category") and ch.get("agent_topics")
+    )
+    chapter_lessons = [item["id"] for item in mapped_chapter["lessons"]]
+    monkeypatch.setattr(learn_service, "_done", lambda user_id: {
+        ("aptitude-quant", "percentages"),
+        *[("aptitude-quant", lid) for lid in chapter_lessons],
+    })
+
+    # Completed lesson is accepted
+    lesson_env = {"action": "create_test", "payload": {
+        "mode": "category_practice",
+        "contextual_lesson": {"course": "aptitude-quant", "lesson": "percentages"},
+    }}
+    gateway._add_aptitude_sources(lesson_env, "verified-user")
+    assert lesson_env["payload"]["lesson_context"]["lesson"] == "percentages"
+
+    # Direct practice (Category Practice / Mixed Test) is unaffected
+    direct_env = {"action": "create_test", "payload": {
+        "mode": "category_practice",
+        "category": "Quantitative Aptitude",
+        "level": "Beginner",
+    }}
+    gateway._add_aptitude_sources(direct_env, "verified-user")
+    assert "lesson_context" not in direct_env["payload"]
+    assert "chapter_contexts" not in direct_env["payload"]
+
+    # Chapter practice is unaffected
+    chapter_env = {"action": "create_test", "payload": {
+        "mode": "category_practice",
+        "contextual_chapter": {"course": "aptitude-quant", "chapter": mapped_chapter["id"]},
+    }}
+    gateway._add_aptitude_sources(chapter_env, "verified-user")
+    assert chapter_env["payload"]["contextual_chapter"]["chapter"] == mapped_chapter["id"]
+    assert len(chapter_env["payload"]["chapter_contexts"]) == len(chapter_lessons)
+
 def test_a_worker_exiting_does_not_delete_the_registration(client):
     # Each gunicorn worker deregisters when it exits; its siblings keep
     # serving and their next heartbeat brings the agent straight back.

@@ -1,6 +1,9 @@
 ---
 title: Averages
 summary: Find averages, weighted averages, missing values and the effect of adding or replacing an item.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Average
 takeaways:
 - Average = sum divided by the number of items
 - Sum = average times count; this solves most problems

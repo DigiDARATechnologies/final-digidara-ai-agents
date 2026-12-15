@@ -1,34 +1,25 @@
 import type { ChatOption, User } from "../types";
 import {
-  analyzeMockInterviewResume, answerMockInterviewClosingQuestion, endMockInterview, ensureMockInterviewSession, exitMockInterview, getActiveMockInterview, startMockInterview, submitMockInterviewAnswer,
-  type MockInterviewExit, type MockInterviewQuestion, type MockInterviewResumeContext, type MockInterviewSummary,
+  endMockInterview, ensureMockInterviewSession, exitMockInterview, getActiveMockInterview, getMockInterviewConversation, mockInterviewTurn,
+  startMockInterview, submitMockInterviewAnswer,
+  type MockInterviewConversation, type MockInterviewExit, type MockInterviewQuestion, type MockInterviewStyle, type MockInterviewSummary,
+  type MockInterviewTurnResult,
 } from "./mockInterviewApi";
 import { beginnerToAdvanced, displayRole, learnerGoal } from "./learnerContext";
 import { levelDifficulty, takeAssessmentLaunch, type AssessmentLaunch } from "./proctoring";
 
-export type MockInterviewStep = "choose_round" | "choose_mode" | "choose_role" | "awaiting_role" | "awaiting_role_skills" | "awaiting_subject" | "awaiting_resume" | "choose_difficulty" | "choose_question_count" | "awaiting_introduction" | "in_interview" | "awaiting_interview_close" | "report_pending" | "completed" | "error";
+export type MockInterviewStep = "choose_round" | "choose_mode" | "choose_role" | "awaiting_role" | "awaiting_subject" | "choose_difficulty" | "choose_question_count" | "choose_style" | "in_interview" | "report_pending" | "completed" | "error";
 export interface MockInterviewFlowState {
   step: MockInterviewStep;
-  previousStep?: MockInterviewStep;
   sessionToken?: string;
   roundType?: "technical" | "hr";
   interviewMode?: "course" | "custom_topic" | "role" | "weak_topic_practice";
   subject?: string;
-  topics?: string[];
   roleName?: string;
-  customRoleSkills?: string[];
-  resumeName?: string;
-  resumeContext?: MockInterviewResumeContext;
   difficulty?: "beginner" | "intermediate" | "advanced";
   questionCount?: 5 | 10 | 15;
   interviewId?: number;
   question?: string;
-  conversationalFlow?: boolean;
-  conversationTransition?: string;
-  conversationSpeech?: string;
-  candidateName?: string;
-  introSkipped?: boolean;
-  closingQuestionCount?: number;
   questionOrder?: number;
   realQuestionIndex?: number;
   totalQuestions?: number;
@@ -37,6 +28,14 @@ export interface MockInterviewFlowState {
   /** An assessment link's attempt: the interview is proctored with its settings. */
   proctorSessionId?: string;
   assessmentTitle?: string;
+  /** "conversational": a two-way chat with follow-ups (assessments always use "standard"). */
+  style?: MockInterviewStyle;
+  /** Conversational only: answering questions, or the candidate's own questions at the end. */
+  phase?: "question" | "closing";
+  /** Conversational only: what the interviewer says now (read aloud), when it is not just the question. */
+  prompt?: string;
+  /** Conversational only: counts turns, so every reply starts a new listening session. */
+  turn?: number;
 }
 export interface MockInterviewMessage { text: string; options?: ChatOption[]; }
 export interface MockInterviewFlowResult { state: MockInterviewFlowState; messages: MockInterviewMessage[]; }
@@ -46,13 +45,11 @@ export const createInitialMockInterviewState = (): MockInterviewFlowState => ({ 
 
 const roundOptions: ChatOption[] = [
   { label: "Technical interview", value: "technical", description: "Practice a job role or technical topic." },
-  { label: "Upload a resume", value: "resume_upload", description: "Build technical questions from skills in your resume." },
   { label: "HR interview", value: "hr", description: "Practice behavioural and situational questions." },
 ];
 const modeOptions: ChatOption[] = [
-  { label: "Suggested job role", value: "role", description: "Choose a listed role; the agent selects relevant skills." },
-  { label: "Custom topics", value: "custom_topic", description: "Enter one or more topics to focus the interview." },
-  { label: "Custom role + skills", value: "custom_role", description: "Enter a job role and the skills it requires." },
+  { label: "Job role", value: "role", description: "Questions across the skills for a real job." },
+  { label: "Custom topic", value: "custom_topic", description: "Focus on one technical subject." },
 ];
 const roleOptions: ChatOption[] = [
   { label: "Python Fullstack Developer", value: "Python Fullstack Developer" },
@@ -60,16 +57,21 @@ const roleOptions: ChatOption[] = [
   { label: "Digital Marketing Executive", value: "Digital Marketing Executive" },
   { label: "AI Engineer", value: "AI Engineer" },
   { label: "Prompt Engineer", value: "Prompt Engineer" },
+  { label: "Enter another role", value: "custom_role" },
 ];
 const questionCountOptions: ChatOption[] = [
   { label: "5 questions", value: "5", description: "Focused practice session." },
   { label: "10 questions", value: "10", description: "Complete interview practice session." },
   { label: "15 questions", value: "15", description: "Extended interview practice session." },
 ];
-const backOption: ChatOption = { label: "Back", value: "back_selection" };
-const skipIntroductionOption: ChatOption = { label: "Skip introduction", value: "skip_introduction" };
-const questionCountChoices = [...questionCountOptions, backOption];
+const styleOptions: ChatOption[] = [
+  { label: "Conversational interview", value: "conversational", description: "A real two-way conversation: the interviewer reacts, asks follow-ups, and answers your questions." },
+  { label: "Standard interview", value: "standard", description: "One question after another, no follow-ups." },
+];
+const HOW_STYLE = "How would you like the interview to run?";
+const CONVERSATION_TIP = "This is a conversation: answer in your own words, or ask me to repeat the question, explain a term, or give you a hint.";
 const restartOption: ChatOption[] = [{ label: "Start another interview", value: "restart" }];
+const finishOption: ChatOption[] = [{ label: "Finish and get my report", value: "finish_interview" }];
 const exitOption: ChatOption[] = [{ label: "Exit interview", value: "exit_interview", description: "Stop now; unanswered questions will not be scored." }];
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
@@ -92,8 +94,6 @@ function openingOptions(): ChatOption[] {
     ...skills.slice(0, MAX_SKILL_ROUNDS).map((skill) => ({
       label: `${displayRole(skill)} interview`, value: `${SKILL_PREFIX}${skill}`, description: `One of your skills, as asked for ${role} roles`,
     })),
-    { label: "Custom technical interview", value: "technical", description: "Choose custom topics or a custom role with skills." },
-    { label: "Upload a resume", value: "resume_upload", description: "Build technical questions from skills in your resume." },
     { label: `HR interview for ${role}`, value: "hr", description: "Behavioural and situational questions for your target role." },
   ];
 }
@@ -104,30 +104,6 @@ function learnerDifficulty(): "beginner" | "intermediate" | "advanced" {
 }
 
 const HOW_MANY = "How many questions would you like?";
-export const MOCK_INTERVIEW_OPENING_PROMPT = "Before we begin, please briefly introduce yourself. This is a warm-up and will not count toward your score or question total.";
-export const MOCK_INTERVIEW_CLOSING_PROMPT = "That was my last question. Do you have any questions or doubts? Reply when you’re ready, or choose View score and feedback to see your report.";
-export function mockInterviewOpeningPrompt(name?: string): string {
-  const firstName = name?.trim().split(/\s+/)[0];
-  return `Hi${firstName ? ` ${firstName}` : ""}, thanks for joining. I’m your interviewer. ${MOCK_INTERVIEW_OPENING_PROMPT}`;
-}
-const NEXT_QUESTION_TRANSITIONS = [
-  "Thanks for your answer. Let’s move on to the next question.",
-  "Thank you. Here’s the next question.",
-  "Thanks, I appreciate your response. Let’s continue.",
-  "Understood. Let’s move to the next question.",
-];
-const SHOW_FEEDBACK_OPTION: ChatOption = { label: "View score and feedback", value: "show_feedback" };
-
-function parseCustomItems(raw: string): string[] {
-  const items = raw.split(/[,;\n]+/).map((item) => item.trim().replace(/^and\s+/i, "")).filter(Boolean);
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const key = item.toLocaleLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
 
 /** Role choices with the learner's target role first. */
 function roleChoices(): ChatOption[] {
@@ -139,9 +115,9 @@ function roleChoices(): ChatOption[] {
 }
 
 
-function questionMessage(question: string, order: number, total?: number, realIndex?: number, transition?: string): MockInterviewMessage {
+function questionMessage(question: string, order: number, total?: number, realIndex?: number): MockInterviewMessage {
   const heading = `Question ${realIndex ?? order}${total ? ` of ${total}` : ""}`;
-  return { text: `${transition ? `${transition}\n\n` : ""}${heading}:\n\n${question}`, options: exitOption };
+  return { text: `${heading}:\n\n${question}`, options: exitOption };
 }
 
 async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "intermediate" | "advanced", questionCount: 5 | 10 | 15 = 10, closedPrevious = false): Promise<MockInterviewFlowResult> {
@@ -150,14 +126,9 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
       round_type: state.roundType!,
       interview_mode: state.roundType === "hr" ? "course" : state.interviewMode === "role" ? "role" : "custom_topic",
       ...(state.interviewMode === "role" ? { role_name: state.roleName } : { subject: state.subject }),
-      ...(state.interviewMode === "role" && state.customRoleSkills?.length
-        ? { resolved_subjects: state.customRoleSkills }
-        : state.interviewMode === "custom_topic" && state.topics?.length
-          ? { resolved_subjects: state.topics }
-          : {}),
-      ...(state.resumeContext ? { resume_context: state.resumeContext } : {}),
       difficulty,
       num_questions: questionCount,
+      ...(state.style === "conversational" ? { interview_style: "conversational" as const } : {}),
     });
     const next: MockInterviewFlowState = {
       ...state, step: "in_interview", difficulty: q.difficulty ?? difficulty,
@@ -169,11 +140,6 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
       realQuestionIndex: q.real_question_index ?? q.question_order,
       totalQuestions: q.total_questions,
       questionCount,
-      conversationTransition: state.conversationalFlow && !q.resumed_existing
-        ? state.introSkipped
-          ? "No problem. Let’s begin with the first question."
-          : "Thanks for the introduction. Let’s begin with the first question."
-        : undefined,
       error: undefined,
     };
     if (q.resumed_existing && q.awaiting_report) {
@@ -198,15 +164,13 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
         }, ...done.messages],
       };
     }
-    const question = questionMessage(q.question, q.question_order, q.total_questions, next.realQuestionIndex, next.conversationTransition);
-    return {
-      state: next,
-      messages: q.resumed_existing
-        ? [{ text: "Resuming your interview in progress." }, question]
-        : [question],
-    };
+    if (state.style === "conversational" || q.interview_style === "conversational") {
+      return q.resumed_existing ? resumeConversation({ ...next, style: "conversational" }) : openConversation(next);
+    }
+    const intro = q.resumed_existing ? "Resuming your interview in progress." : "Your interview has started. The question will be read aloud; you can speak or type your answer.";
+    return { state: next, messages: [{ text: intro }, questionMessage(q.question, q.question_order, q.total_questions, next.realQuestionIndex)] };
   } catch (error) {
-    return { state: { ...state, step: "choose_question_count", error: errorText(error) }, messages: [{ text: `I couldn't start the interview: ${errorText(error)}. ${HOW_MANY}`, options: questionCountChoices }] };
+    return { state: { ...state, step: "choose_question_count", error: errorText(error) }, messages: [{ text: `I couldn't start the interview: ${errorText(error)}. ${HOW_MANY}`, options: questionCountOptions }] };
   }
 }
 
@@ -226,6 +190,106 @@ export function exitScoreText(exited: MockInterviewExit, totalQuestions?: number
   });
   const of = totalQuestions ? ` of ${totalQuestions}` : "";
   return [`**Your score: ${Number.isInteger(marks) ? marks : marks.toFixed(1)} / ${out}** (${answered.length}${of} questions answered; unanswered questions are not scored)`, ...lines].join("\n\n");
+}
+
+/** The interviewer's greeting, then the first question. */
+async function openConversation(state: MockInterviewFlowState): Promise<MockInterviewFlowResult> {
+  const base: MockInterviewFlowState = { ...state, style: "conversational", phase: "question", turn: 1 };
+  // A conversation has no question numbers: the question is simply asked.
+  const question = { text: state.question ?? "" };
+  try {
+    const opening = await mockInterviewTurn(state.sessionToken!, state.interviewId!, { kind: "intro" });
+    return {
+      state: { ...base, prompt: [opening.reply, state.question].filter(Boolean).join(" ") },
+      messages: [{ text: opening.reply || CONVERSATION_TIP }, question],
+    };
+  } catch {
+    return { state: { ...base, prompt: state.question }, messages: [{ text: CONVERSATION_TIP }, question] };
+  }
+}
+
+/** What the interviewer said since the candidate last spoke. */
+function latestInterviewerLines(conversation: MockInterviewConversation): string {
+  const lines: string[] = [];
+  for (const message of [...conversation.messages].reverse()) {
+    if (message.role === "candidate") break;
+    if (message.kind !== "intro") lines.unshift(message.content);
+  }
+  return lines.filter(Boolean).join(" ");
+}
+
+/** Back into a conversational interview after a reload: same question, same follow-up. */
+async function resumeConversation(state: MockInterviewFlowState): Promise<MockInterviewFlowResult> {
+  const conversation = await getMockInterviewConversation(state.sessionToken!, state.interviewId!).catch(() => null);
+  const prompt = (conversation && latestInterviewerLines(conversation)) || state.question;
+  const next: MockInterviewFlowState = {
+    ...state, style: "conversational", turn: (state.turn ?? 0) + 1, prompt,
+    phase: conversation?.phase === "closing" ? "closing" : "question",
+  };
+  return {
+    state: next,
+    messages: [
+      { text: "You have an interview in progress. Let's continue where we left off." },
+      next.phase === "closing" ? { text: prompt ?? "", options: finishOption } : { text: prompt ?? "" },
+    ],
+  };
+}
+
+/** The interviewer's reply to one candidate turn. */
+async function applyTurn(state: MockInterviewFlowState, result: MockInterviewTurnResult): Promise<MockInterviewFlowResult> {
+  const turn = (state.turn ?? 0) + 1;
+  if (result.action === "done" || result.done) {
+    const completed = await finish({ ...state, turn });
+    return { ...completed, messages: [...(result.reply ? [{ text: result.reply }] : []), ...completed.messages] };
+  }
+  if (result.action === "closing") {
+    return { state: { ...state, phase: "closing", prompt: result.reply, turn }, messages: [{ text: result.reply, options: finishOption }] };
+  }
+  if (result.action === "next") {
+    if (!result.question || !result.question_order) {
+      const completed = await finish({ ...state, turn });
+      return { ...completed, messages: [...(result.reply ? [{ text: result.reply }] : []), ...completed.messages] };
+    }
+    const order = result.question_order;
+    const realIndex = result.real_question_index ?? (state.realQuestionIndex ?? state.questionOrder ?? 0) + 1;
+    const next: MockInterviewFlowState = {
+      ...state, question: result.question, questionOrder: order, realQuestionIndex: realIndex,
+      totalQuestions: result.total_questions ?? state.totalQuestions, turn,
+      prompt: [result.reply, result.question].filter(Boolean).join(" "),
+    };
+    return {
+      state: next,
+      messages: [...(result.reply ? [{ text: result.reply }] : []), { text: result.question }],
+    };
+  }
+  // "stay" (answered the candidate's question) or "follow_up": same main question.
+  return { state: { ...state, prompt: result.reply, turn }, messages: [{ text: result.reply }] };
+}
+
+async function conversationalTurn(state: MockInterviewFlowState, text: string, timing?: MockInterviewAnswerTiming): Promise<MockInterviewFlowResult> {
+  const closing = state.phase === "closing";
+  const silent = !text && Boolean(timing?.timedOut);
+  if (!text && !silent) return { state, messages: [{ text: "Speak or type something before sending." }] };
+  const send = () => mockInterviewTurn(state.sessionToken!, state.interviewId!, {
+    kind: silent ? (closing ? "finish" : "timeout") : "message",
+    message: text,
+    questionOrder: closing ? undefined : state.questionOrder,
+    timeTakenSec: timing?.timeTakenSec,
+  });
+  try {
+    // The server replays a turn it already handled, so sending again is safe.
+    const result = await send().catch(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, SAVE_RETRY_MS));
+      return send();
+    });
+    return applyTurn(state, result);
+  } catch (error) {
+    const prompt = "Sorry, I couldn't hear that properly on my side. Could you say it again?";
+    return {
+      state: { ...state, prompt, turn: (state.turn ?? 0) + 1 },
+      messages: [{ text: `${prompt} (${errorText(error)})`, ...(closing ? { options: finishOption } : {}) }],
+    };
+  }
 }
 
 async function finish(state: MockInterviewFlowState): Promise<MockInterviewFlowResult> {
@@ -289,7 +353,7 @@ async function beginAssessment(sessionToken: string, launch: AssessmentLaunch): 
 }
 
 export async function openMockInterviewChat(user: User): Promise<MockInterviewFlowResult> {
-  const state = { ...createInitialMockInterviewState(), candidateName: user.name };
+  const state = createInitialMockInterviewState();
   const launch = takeAssessmentLaunch();
   try {
     const session = await ensureMockInterviewSession(user.id, user.name, user.email);
@@ -299,7 +363,6 @@ export async function openMockInterviewChat(user: User): Promise<MockInterviewFl
       if (active.active && active.question && active.interview_id) {
         const resumed: MockInterviewFlowState = {
           step: "in_interview", sessionToken: session.sessionToken,
-          candidateName: user.name,
           roundType: active.round_type === "hr" ? "hr" : "technical",
           interviewMode: active.interview_mode ?? "course",
           roleName: active.role_name ?? undefined,
@@ -309,8 +372,8 @@ export async function openMockInterviewChat(user: User): Promise<MockInterviewFl
           totalQuestions: active.total_questions,
           questionCount: active.total_questions === 5 || active.total_questions === 10 || active.total_questions === 15
             ? active.total_questions : undefined,
-          conversationalFlow: active.difficulty !== "advanced",
         };
+        if (active.interview_style === "conversational") return resumeConversation(resumed);
         return { state: resumed, messages: [
           { text: "You have an interview in progress. Let's continue where you left off." },
           questionMessage(active.question, active.question_order, active.total_questions, resumed.realQuestionIndex),
@@ -318,7 +381,7 @@ export async function openMockInterviewChat(user: User): Promise<MockInterviewFl
       }
     } catch { /* Setup remains available if the optional resume check fails. */ }
     return {
-      state: { ...state, sessionToken: session.sessionToken, candidateName: user.name },
+      state: { ...state, sessionToken: session.sessionToken },
       messages: [{
         text: learnerGoal()
           ? `Hi ${user.name.split(" ")[0]}! Ready to practise for your ${displayRole(learnerGoal()!.targetRole)} interview? Pick an option.`
@@ -331,187 +394,74 @@ export async function openMockInterviewChat(user: User): Promise<MockInterviewFl
   }
 }
 
-export async function handleMockInterviewResume(state: MockInterviewFlowState, file: File): Promise<MockInterviewFlowResult> {
-  if (state.step !== "awaiting_resume") {
-    return { state, messages: [{ text: "Choose Upload a resume from the opening Mock Interview options before attaching a resume." }] };
-  }
-  if (!/\.(pdf|docx|txt)$/i.test(file.name)) {
-    return { state, messages: [{ text: "Upload a PDF, DOCX, or TXT resume." }] };
-  }
-  try {
-    if (!state.sessionToken) throw new Error("Your Mock Interview session expired. Please start a new chat and try again.");
-    const resumeContext = await analyzeMockInterviewResume(state.sessionToken, file);
-    const skills = resumeContext.skills.slice(0, 10);
-    if (!skills.length && !resumeContext.projects.length && !resumeContext.experience.length && !resumeContext.internships.length) {
-      return { state, messages: [{ text: "I couldn't identify resume skills, projects, work experience, or internships. Add those sections and upload the resume again." }] };
-    }
-    const targetRole = String(resumeContext.target_role || learnerGoal()?.targetRole || "Resume-Based Technical Interview").trim().slice(0, 150);
-    const focus = [
-      skills.length ? `skills (${skills.join(", ")})` : "listed technical background",
-      resumeContext.projects.length ? "projects" : "",
-      resumeContext.experience.length ? "work experience" : "",
-      resumeContext.internships.length ? "internships" : "",
-    ].filter(Boolean).join(", ");
-    return {
-      state: {
-        ...state, step: "choose_question_count", previousStep: "awaiting_resume",
-        roundType: "technical", interviewMode: "role", roleName: targetRole,
-        customRoleSkills: skills.length ? skills : ["resume experience"],
-        resumeName: file.name, resumeContext, difficulty: learnerDifficulty(), error: undefined,
-      },
-      messages: [{ text: `I analyzed your resume. The interview will cover ${focus} for ${targetRole}, including questions about your own projects and experience where available. ${HOW_MANY}`, options: questionCountChoices }],
-    };
-  } catch (error) {
-    return { state, messages: [{ text: `I couldn't read that resume: ${errorText(error)} Upload a PDF, DOCX, or TXT file and try again.` }] };
-  }
-}
-
 export async function handleMockInterviewText(state: MockInterviewFlowState, user: User, rawText: string, timing?: MockInterviewAnswerTiming): Promise<MockInterviewFlowResult> {
   const text = rawText.trim();
   const value = text.toLowerCase();
 
   if (!state.sessionToken) return openMockInterviewChat(user);
-  if (state.step === "awaiting_interview_close") {
-    if (value === "show_feedback" || value === "view score and feedback") {
-      const completed = await finish(state);
-      return { ...completed, messages: [{ text: "Thanks for wrapping up. Here are your scores and feedback." }, ...completed.messages] };
-    }
-    if ((state.closingQuestionCount ?? 0) >= 3) {
-      return { state, messages: [{ text: "You’ve reached the three-question limit for closing questions. Choose View score and feedback whenever you’re ready.", options: [SHOW_FEEDBACK_OPTION] }] };
-    }
-    try {
-      const response = await answerMockInterviewClosingQuestion(state.sessionToken, state.interviewId!, text, state.roleName || state.subject);
-      const count = (state.closingQuestionCount ?? 0) + 1;
-      const followUp = count < 3 ? "Would you like to ask another question, or view your score and feedback?" : "You can view your score and feedback now.";
-      const spoken = `${response.answer} ${followUp}`;
-      return {
-        state: { ...state, closingQuestionCount: count, conversationSpeech: spoken },
-        messages: [{ text: `${response.answer}\n\n${followUp}`, options: [SHOW_FEEDBACK_OPTION] }],
-      };
-    } catch {
-      const fallback = "I couldn’t answer that just now. You can try asking again, or view your score and feedback.";
-      return { state: { ...state, conversationSpeech: fallback }, messages: [{ text: fallback, options: [SHOW_FEEDBACK_OPTION] }] };
-    }
-  }
   if (value === "restart" || value === "retry" || state.step === "completed" || state.step === "error") return openMockInterviewChat(user);
-
-  if ((value === "back_selection" || value === "back") && ["choose_mode", "choose_role", "awaiting_role", "awaiting_role_skills", "awaiting_subject", "awaiting_resume", "choose_question_count", "awaiting_introduction"].includes(state.step)) {
-    const fallback: Partial<Record<MockInterviewStep, MockInterviewStep>> = {
-      choose_mode: "choose_round",
-      choose_role: "choose_mode",
-      awaiting_role: state.interviewMode === "role" ? "choose_mode" : "choose_role",
-      awaiting_role_skills: "awaiting_role",
-      awaiting_subject: "choose_mode",
-      awaiting_resume: "choose_mode",
-      awaiting_introduction: "choose_question_count",
-      choose_question_count: state.customRoleSkills?.length ? "awaiting_role_skills"
-        : state.topics?.length ? "awaiting_subject"
-          : state.interviewMode === "role" && state.previousStep === "choose_role" ? "choose_role"
-            : "choose_round",
-    };
-    const destination = state.previousStep ?? fallback[state.step];
-    if (destination) {
-      const prompt: Partial<Record<MockInterviewStep, MockInterviewMessage>> = {
-        choose_round: { text: "Which mock interview would you like to practise?", options: openingOptions() },
-        choose_mode: { text: "Choose a job role, custom topics, or a custom role with skills.", options: [...modeOptions, backOption] },
-        choose_role: { text: "Choose a job role or enter your own.", options: [...roleChoices(), backOption] },
-        awaiting_role: { text: "Enter the job role you want to practise (up to 150 characters).", options: [backOption] },
-        awaiting_role_skills: { text: `What required skills should this ${state.roleName || "role"} interview cover? Enter 1–10 skills separated by commas or new lines.`, options: [backOption] },
-        awaiting_subject: { text: "Enter one or more technical topics, separated by commas or new lines (up to 10).", options: [backOption] },
-        awaiting_resume: { text: "Attach your resume as a text-based PDF, DOCX, or TXT file up to 5 MB, then press Send.", options: [backOption] },
-        awaiting_introduction: { text: HOW_MANY, options: questionCountChoices },
-        choose_question_count: { text: HOW_MANY, options: questionCountChoices },
-      };
-      return { state: { ...state, step: destination, previousStep: undefined, error: undefined }, messages: [prompt[destination] ?? { text: "Choose an interview option.", options: openingOptions() }] };
-    }
-  }
-
-  if (state.step === "awaiting_introduction") {
-    if (!text) return { state, messages: [{ text: mockInterviewOpeningPrompt(state.candidateName), options: [skipIntroductionOption, backOption] }] };
-    // The introduction is a local warm-up: it is neither submitted nor scored.
-    // Starting the interview only after this response keeps its timer stopped.
-    const questionCount = state.questionCount ?? 10;
-    const introSkipped = value === "skip_introduction";
-    return begin({ ...state, step: "choose_question_count", previousStep: undefined, conversationalFlow: true, introSkipped }, state.difficulty ?? learnerDifficulty(), questionCount);
-  }
 
   if (state.step === "choose_round") {
     const goal = learnerGoal();
     const difficulty = learnerDifficulty();
     if (value === "profile_role" && goal) {
       return {
-        state: { ...state, roundType: "technical", interviewMode: "role", roleName: displayRole(goal.targetRole), difficulty, step: "choose_question_count", previousStep: "choose_round" },
-        messages: [{ text: `${displayRole(goal.targetRole)} interview. ${HOW_MANY}`, options: questionCountChoices }],
+        state: { ...state, roundType: "technical", interviewMode: "role", roleName: displayRole(goal.targetRole), difficulty, step: "choose_question_count" },
+        messages: [{ text: `${displayRole(goal.targetRole)} interview. ${HOW_MANY}`, options: questionCountOptions }],
       };
     }
     if (value.startsWith(SKILL_PREFIX) && goal) {
       const skill = text.slice(SKILL_PREFIX.length).trim();
       if (skill) {
         return {
-          state: { ...state, roundType: "technical", interviewMode: "custom_topic", subject: skill, difficulty, step: "choose_question_count", previousStep: "choose_round" },
-          messages: [{ text: `${displayRole(skill)} interview for ${displayRole(goal.targetRole)} roles. ${HOW_MANY}`, options: questionCountChoices }],
+          state: { ...state, roundType: "technical", interviewMode: "custom_topic", subject: skill, difficulty, step: "choose_question_count" },
+          messages: [{ text: `${displayRole(skill)} interview for ${displayRole(goal.targetRole)} roles. ${HOW_MANY}`, options: questionCountOptions }],
         };
       }
     }
-    if (value === "resume_upload") return { state: { ...state, roundType: "technical", interviewMode: "role", step: "awaiting_resume", previousStep: "choose_round" }, messages: [{ text: "Attach your resume as a text-based PDF, DOCX, or TXT file up to 5 MB, then press Send. I’ll use its skills, projects, work experience, and internships to build the interview.", options: [backOption] }] };
-    if (value === "hr") return { state: { ...state, roundType: "hr", interviewMode: "course", difficulty, step: "choose_question_count", previousStep: "choose_round" }, messages: [{ text: `HR interview${goal ? ` for ${displayRole(goal.targetRole)} roles` : ""}. ${HOW_MANY}`, options: questionCountChoices }] };
-    if (value === "technical") return { state: { ...state, roundType: "technical", step: "choose_mode", previousStep: "choose_round" }, messages: [{ text: "Would you like questions for a job role, custom topics, or a custom role and skills?", options: [...modeOptions, backOption] }] };
+    if (value === "hr") return { state: { ...state, roundType: "hr", interviewMode: "course", difficulty, step: "choose_question_count" }, messages: [{ text: `HR interview${goal ? ` for ${displayRole(goal.targetRole)} roles` : ""}. ${HOW_MANY}`, options: questionCountOptions }] };
+    if (value === "technical") return { state: { ...state, roundType: "technical", step: "choose_mode" }, messages: [{ text: "Would you like questions for a job role or one technical topic?", options: modeOptions }] };
     return { state, messages: [{ text: "Please choose an interview type.", options: openingOptions() }] };
   }
 
   if (state.step === "choose_mode") {
-    if (value === "role") return { state: { ...state, interviewMode: "role", step: "choose_role", previousStep: "choose_mode" }, messages: [{ text: "Choose a job role or enter your own.", options: [...roleChoices(), backOption] }] };
-    if (value === "custom_topic") return { state: { ...state, interviewMode: "custom_topic", step: "awaiting_subject", previousStep: "choose_mode" }, messages: [{ text: "Enter one or more technical topics, separated by commas or new lines (up to 10). For example: Python, REST APIs, and PostgreSQL.", options: [backOption] }] };
-    if (value === "custom_role") return { state: { ...state, interviewMode: "role", step: "awaiting_role", previousStep: "choose_mode" }, messages: [{ text: "Enter the job role you want to practise (up to 150 characters). I’ll ask for its required skills next.", options: [backOption] }] };
-    return { state, messages: [{ text: "Choose an interview option.", options: [...modeOptions, backOption] }] };
+    if (value === "role") return { state: { ...state, interviewMode: "role", step: "choose_role" }, messages: [{ text: "Choose a job role or enter your own.", options: roleChoices() }] };
+    if (value === "custom_topic") return { state: { ...state, interviewMode: "custom_topic", step: "awaiting_subject" }, messages: [{ text: "Which technical topic should I interview you on? For example, Python, React, or MySQL." }] };
+    return { state, messages: [{ text: "Choose a job role or custom topic.", options: modeOptions }] };
   }
 
   if (state.step === "choose_role") {
-    if (value === "custom_role") return { state: { ...state, step: "awaiting_role", previousStep: "choose_role" }, messages: [{ text: "Enter the job role you want to practise (up to 150 characters). I’ll ask for its required skills next.", options: [backOption] }] };
+    if (value === "custom_role") return { state: { ...state, step: "awaiting_role" }, messages: [{ text: "Enter the job role you want to practise (up to 150 characters)." }] };
     const selected = roleChoices().find((option) => option.value.toLowerCase() === value && option.value !== "custom_role");
-    if (selected) return { state: { ...state, roleName: selected.value, difficulty: learnerDifficulty(), step: "choose_question_count", previousStep: "choose_role" }, messages: [{ text: `Great. ${selected.value} interview. ${HOW_MANY}`, options: questionCountChoices }] };
-    return { state, messages: [{ text: "Choose a listed role, or go Back and select Custom role + skills for a role you define.", options: [...roleChoices(), backOption] }] };
+    if (selected) return { state: { ...state, roleName: selected.value, difficulty: learnerDifficulty(), step: "choose_question_count" }, messages: [{ text: `Great. ${selected.value} interview. ${HOW_MANY}`, options: questionCountOptions }] };
+    return { state, messages: [{ text: "Choose a listed role or select Enter another role.", options: roleChoices() }] };
   }
 
-  if (state.step === "awaiting_role") {
-    if (!text || text.length > 150) return { state, messages: [{ text: "Enter a job role name of up to 150 characters.", options: [backOption] }] };
-    return { state: { ...state, roleName: text, customRoleSkills: undefined, step: "awaiting_role_skills", previousStep: "awaiting_role" }, messages: [{ text: `What required skills should this ${text} interview cover? Enter 1–10 skills separated by commas or new lines.`, options: [backOption] }] };
-  }
-
-  if (state.step === "awaiting_role_skills") {
-    const skills = parseCustomItems(text);
-    if (!skills.length || skills.length > 10 || skills.some((skill) => skill.length > 150)) {
-      return { state, messages: [{ text: "Enter between 1 and 10 skills. Separate them with commas or new lines; each skill can be up to 150 characters.", options: [backOption] }] };
-    }
-    return { state: { ...state, customRoleSkills: skills, difficulty: learnerDifficulty(), step: "choose_question_count", previousStep: "awaiting_role_skills" }, messages: [{ text: `${state.roleName} interview focused on ${skills.join(", ")}. ${HOW_MANY}`, options: questionCountChoices }] };
-  }
-
-  if (state.step === "awaiting_subject") {
-    const topics = parseCustomItems(text);
-    if (!topics.length || topics.length > 10 || topics.some((topic) => topic.length > 150)) {
-      return { state, messages: [{ text: "Enter between 1 and 10 topics. Separate them with commas or new lines; each topic can be up to 150 characters.", options: [backOption] }] };
-    }
-    return { state: { ...state, subject: topics[0], topics, difficulty: learnerDifficulty(), step: "choose_question_count", previousStep: "awaiting_subject" }, messages: [{ text: `Interview topics: ${topics.join(", ")}. ${HOW_MANY}`, options: questionCountChoices }] };
+  if (state.step === "awaiting_role" || state.step === "awaiting_subject") {
+    if (!text || text.length > 150) return { state, messages: [{ text: "Enter a name of up to 150 characters." }] };
+    const next = state.step === "awaiting_role" ? { roleName: text } : { subject: text };
+    return { state: { ...state, ...next, difficulty: learnerDifficulty(), step: "choose_question_count" }, messages: [{ text: `${text} interview. ${HOW_MANY}`, options: questionCountOptions }] };
   }
 
   if (state.step === "choose_difficulty") {
     // A chat saved before levels were automatic: carry on at the learner's level.
-    return { state: { ...state, difficulty: learnerDifficulty(), step: "choose_question_count", previousStep: "choose_round" }, messages: [{ text: HOW_MANY, options: questionCountChoices }] };
+    return { state: { ...state, difficulty: learnerDifficulty(), step: "choose_question_count" }, messages: [{ text: HOW_MANY, options: questionCountOptions }] };
   }
 
   if (state.step === "choose_question_count") {
     if (value === "5" || value === "10" || value === "15") {
       const questionCount = Number(value) as 5 | 10 | 15;
-      const difficulty = state.difficulty ?? learnerDifficulty();
-      if (difficulty === "advanced" || state.proctorSessionId) {
-        return begin({ ...state, questionCount, conversationalFlow: false }, difficulty, questionCount);
-      }
-      return {
-        state: { ...state, candidateName: state.candidateName || user.name, questionCount, step: "awaiting_introduction", previousStep: "choose_question_count", conversationalFlow: true, introSkipped: false },
-        messages: [{ text: mockInterviewOpeningPrompt(user.name), options: [skipIntroductionOption, backOption] }],
-      };
+      return { state: { ...state, questionCount, step: "choose_style" }, messages: [{ text: HOW_STYLE, options: styleOptions }] };
     }
-    return { state, messages: [{ text: "Choose 5, 10, or 15 questions.", options: questionCountChoices }] };
+    return { state, messages: [{ text: "Choose 5, 10, or 15 questions.", options: questionCountOptions }] };
+  }
+
+  if (state.step === "choose_style") {
+    if (value === "conversational" || value === "standard") {
+      const questionCount = state.questionCount ?? 10;
+      return begin({ ...state, style: value }, state.difficulty ?? learnerDifficulty(), questionCount);
+    }
+    return { state, messages: [{ text: HOW_STYLE, options: styleOptions }] };
   }
 
   if (state.step === "report_pending" && state.interviewId && value === "retry_report") {
@@ -529,6 +479,19 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
         state: { ...state, step: "completed", question: undefined, error: undefined },
         messages: [{ text: `This interview could not be continued, so it was closed. ${exitScoreText(exited, state.totalQuestions)}`, options: restartOption }],
       };
+    }
+    if (state.style === "conversational") {
+      if (state.phase === "closing" && (value === "finish_interview" || value === "exit_interview" || value === "exit_interview_inactive")) {
+        // Every answer is in: leaving now just ends the candidate's questions and makes the report.
+        const goodbye = await mockInterviewTurn(state.sessionToken, state.interviewId, { kind: "finish" }).catch(() => null);
+        const completed = await finish(state);
+        return { ...completed, messages: [...(goodbye?.reply ? [{ text: goodbye.reply }] : []), ...completed.messages] };
+      }
+      if (value !== "exit_interview" && value !== "exit_interview_inactive") return conversationalTurn(state, text, timing);
+      // Leaving a conversation early: it ends there and the whole conversation so far
+      // is scored. With nothing answered yet there is nothing to score, so it just exits.
+      const wrapped = await mockInterviewTurn(state.sessionToken, state.interviewId, { kind: "finish", timeTakenSec: timing?.timeTakenSec }).catch(() => null);
+      if (wrapped && (wrapped.action === "done" || wrapped.done)) return applyTurn(state, wrapped);
     }
     if (value === "exit_interview" || value === "exit_interview_inactive") {
       try {
@@ -560,37 +523,16 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
           : "Answer saved. Detailed feedback will appear in your final report.",
       }];
       if (result.done || !result.question) {
-        if (state.conversationalFlow && !state.proctorSessionId) {
-          const closingPrompt = timing?.timedOut
-            ? "No worries. That was my last question. Do you have any questions or doubts? Reply when you’re ready, or choose View score and feedback to see your report."
-            : MOCK_INTERVIEW_CLOSING_PROMPT;
-          return {
-            state: {
-              ...state,
-              step: "awaiting_interview_close",
-              question: undefined,
-              conversationTransition: undefined,
-              conversationSpeech: closingPrompt,
-            },
-            messages: [...feedback, { text: closingPrompt, options: [SHOW_FEEDBACK_OPTION] }],
-          };
-        }
         const completed = await finish(state);
         return { ...completed, messages: [...feedback, ...completed.messages] };
       }
       const order = result.question_order ?? state.questionOrder + 1;
       const realIndex = result.real_question_index ?? (state.realQuestionIndex ?? state.questionOrder) + 1;
-      const conversationTransition = state.conversationalFlow
-        ? timing?.timedOut
-          ? "No worries. Let’s move on to the next question."
-          : NEXT_QUESTION_TRANSITIONS[(realIndex - 2 + NEXT_QUESTION_TRANSITIONS.length) % NEXT_QUESTION_TRANSITIONS.length]
-        : undefined;
       const next: MockInterviewFlowState = {
         ...state, question: result.question, questionOrder: order, realQuestionIndex: realIndex,
         totalQuestions: result.total_questions ?? state.totalQuestions,
-        conversationTransition,
       };
-      return { state: next, messages: [...feedback, questionMessage(result.question, order, next.totalQuestions, realIndex, conversationTransition)] };
+      return { state: next, messages: [...feedback, questionMessage(result.question, order, next.totalQuestions, realIndex)] };
     } catch (error) {
       return { state, messages: [{ text: `I couldn't save that answer: ${errorText(error)} Please retry.` }] };
     }

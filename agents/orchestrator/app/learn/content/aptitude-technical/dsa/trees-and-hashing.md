@@ -1,6 +1,10 @@
 ---
 title: Trees and hashing
 summary: Binary trees and traversals, binary search trees, balanced trees and heaps, and hash tables — hash functions, collisions, chaining, open addressing and load factor.
+agent_category: Technical Aptitude
+agent_topic:
+- Trees
+- Hashing
 takeaways:
 - Inorder traversal of a BST gives sorted order
 - A balanced BST (AVL, red-black) keeps search, insert and delete at O(log n)

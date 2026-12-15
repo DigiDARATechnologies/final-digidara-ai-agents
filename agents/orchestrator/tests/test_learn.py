@@ -4,10 +4,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.auth.security import create_access_token
+from app import config
 from app.courses import routes as course_routes
 from app.learn import routes as learn_routes
 from app.learn import service
-from app.models import LearnLicense, Organization, OrganizationMember, Payment, User
+from app.models import LearnLicense, LearnProgress, Organization, OrganizationMember, Payment, User
 
 
 def auth(user_id):
@@ -62,6 +63,61 @@ def test_front_matter_is_read():
         service.parse_front_matter("no front matter")
 
 
+def test_aptitude_lesson_context_extracts_bounded_source_material():
+    source = service.aptitude_lesson_context("aptitude-quant", "percentages")
+    assert source["title"] == "Percentages"
+    assert source["agent_category"] == "Quantitative Aptitude"
+    assert source["agent_topic"] == "Percentages"
+    assert source["takeaways"]
+    assert "Percentage change" in source["formulas"]
+    assert len(__import__("json").dumps(source, ensure_ascii=False)) <= 1500
+    with pytest.raises(service.LearnError):
+        service.aptitude_lesson_context("aptitude-practice", "quant-practice-set-1")
+
+
+def test_aptitude_catalog_and_completed_topics_use_mapped_lessons(api, database):
+    sources = service.aptitude_sources()
+    assert len(sources) >= 67
+    assert all(source["agent_topic"] and source["agent_category"] for source in sources)
+    with database() as session:
+        session.add(LearnProgress(user_id="buyer", course="aptitude-quant", lesson="percentages"))
+        session.add(LearnProgress(user_id="buyer", course="aptitude-practice", lesson="quant-practice-set-1"))
+        session.commit()
+    assert service.completed_aptitude_topics("buyer") == ["Percentages"]
+
+
+def test_completed_aptitude_topics_resolves_only_mapped_completed_lessons(monkeypatch):
+    monkeypatch.setattr(service, "_done", lambda user_id: {
+        ("aptitude-quant", "percentages"),
+        ("aptitude-practice", "quant-practice-set-1"),
+    })
+    assert service.completed_aptitude_topics("learner") == ["Percentages"]
+
+
+def test_new_aptitude_lesson_without_explicit_mapping_is_auto_mapped(monkeypatch, tmp_path):
+    import json
+    folder = tmp_path / "aptitude-quant" / "custom-ch"
+    folder.mkdir(parents=True)
+    (tmp_path / "_catalog.json").write_text(json.dumps({"tracks": [{"id": "aptitude", "title": "Aptitude"}], "paths": []}))
+    (tmp_path / "aptitude-quant" / "course.json").write_text(json.dumps({
+        "slug": "aptitude-quant", "title": "Quant", "track": "aptitude",
+        "chapters": [{"id": "custom-ch", "title": "Custom Chapter", "lessons": ["vedic-math"]}],
+    }))
+    (folder / "vedic-math.md").write_text("---\ntitle: Vedic Math\nsummary: Fast tricks\ntakeaways:\n- Multiply fast\n---\nBody\n")
+    monkeypatch.setattr(service, "CONTENT", tmp_path)
+    service.reload()
+    try:
+        ctx = service.aptitude_lesson_context("aptitude-quant", "vedic-math")
+        assert ctx["agent_category"] == "Quantitative Aptitude"
+        assert ctx["agent_topic"] == "Vedic Math"
+        outline = service._outline(service._course("aptitude-quant"), set())
+        assert outline["chapters"][0]["agent_category"] == "Quantitative Aptitude"
+        assert outline["chapters"][0]["agent_topics"] == ["Vedic Math"]
+    finally:
+        monkeypatch.undo()
+        service.reload()
+
+
 def test_reading_time_defaults_to_the_word_count():
     assert service._minutes({}, "word " * 400) == 3
     assert service._minutes({"minutes": "7"}, "x") == 7
@@ -96,6 +152,15 @@ def test_the_checker_reports_broken_content(monkeypatch, tmp_path):
 # --- who may read ---------------------------------------------------------------------
 
 def test_a_learner_who_never_bought_coins_is_locked(api):
+    assert service.access_for("free") == {"unlocked": False, "reason": "no_purchase"}
+
+
+def test_allowlisted_test_account_is_unlocked_only_in_dev_or_test(api, monkeypatch):
+    monkeypatch.setattr(config, "LEARNING_HUB_TEST_ACCESS_EMAILS", frozenset({"f@example.test"}))
+    monkeypatch.setattr(config, "ENV", "dev")
+    assert service.access_for("free") == {"unlocked": True, "reason": "test"}
+
+    monkeypatch.setattr(config, "ENV", "production")
     assert service.access_for("free") == {"unlocked": False, "reason": "no_purchase"}
 
 

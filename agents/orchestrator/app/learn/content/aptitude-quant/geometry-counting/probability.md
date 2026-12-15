@@ -1,6 +1,9 @@
 ---
 title: Probability
 summary: Compute probabilities for coins, dice, cards and bags, including the 'at least one' trick and events without replacement.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Probability
 takeaways:
 - Probability = favourable outcomes / total outcomes
 - For independent events multiply; for 'or' with no overlap, add

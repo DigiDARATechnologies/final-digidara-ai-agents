@@ -1,6 +1,9 @@
 ---
 title: Parts of speech and tenses
 summary: Recognise the eight parts of speech and use the twelve tenses correctly.
+agent_category: Verbal Ability
+agent_topic:
+- Basic Grammar
 takeaways:
 - Every word has a job: noun, pronoun, verb, adjective, adverb, preposition, conjunction, interjection
 - Tense shows time (past, present, future) and aspect (simple, continuous, perfect)

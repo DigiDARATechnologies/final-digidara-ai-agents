@@ -1,6 +1,11 @@
 ---
 title: Programming fundamentals, data types and operators
 summary: Variables, data types, type conversion, and arithmetic, comparison, logical and bitwise operators with precedence — the basis of every output-prediction question.
+agent_category: Technical Aptitude
+agent_topic:
+- Programming Fundamentals
+- Variables & Data Types
+- Operators & Expressions
 takeaways:
 - Integer division and modulo: 17 // 5 = 3, 17 % 5 = 2 (Python)
 - Precedence: ** then * / // % then + − then comparisons then not, and, or

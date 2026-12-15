@@ -1,6 +1,9 @@
 ---
 title: Partnership
 summary: Share profit fairly using the ratio of investment multiplied by time.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Partnership
 takeaways:
 - Profit is shared in the ratio of (investment x time)
 - When time is the same, the ratio is just the ratio of investments

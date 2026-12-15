@@ -28,6 +28,7 @@ class SpeakRequest(BaseModel):
     language: str = "auto"
     persona: str = tts.DEFAULT_PERSONA
     pace: str = "normal"
+    voice: str | None = None
 
 
 @router.get("/personas")
@@ -48,7 +49,7 @@ async def speak(req: SpeakRequest, request: Request, user_id: str = Depends(get_
     if VOICE_TOKENS_PER_CHAR and user is not None and user.spendable_tokens <= 0:
         raise HTTPException(402, "Not enough coins. Please top up to continue.")
     try:
-        audio, spoken_as, from_cache = await run_in_threadpool(tts.synthesize, req.text, req.language, req.persona, req.pace)
+        audio, spoken_as, from_cache = await run_in_threadpool(tts.synthesize, req.text, req.language, req.persona, req.pace, req.voice)
     except tts.VoiceError as exc:
         raise HTTPException(exc.status_code, exc.message) from exc
     if VOICE_TOKENS_PER_CHAR and not from_cache:
@@ -63,6 +64,7 @@ class TicketRequest(BaseModel):
     text: str = Field(min_length=1, max_length=tts.MAX_TEXT_CHARS)
     language: str = "auto"
     pace: str = "normal"
+    voice: str | None = None
 
 
 @router.post("/ticket")
@@ -73,10 +75,11 @@ def ticket(req: TicketRequest, request: Request, user_id: str = Depends(get_veri
     Charged here, exactly like /voice/speak; a cached sentence is free."""
     try:
         text, spoken_as = tts.prepare(req.text, req.language)
+        selected_voice = tts.resolve_voice(req.voice)
     except tts.VoiceError as exc:
         raise HTTPException(exc.status_code, exc.message) from exc
     pace = req.pace if req.pace in tts.PACES else "normal"
-    if tts.cached(text, spoken_as, tts.DEFAULT_PERSONA, pace) is None:
+    if tts.cached(text, spoken_as, tts.DEFAULT_PERSONA, pace, selected_voice) is None:
         user = auth_service.get_by_id(user_id)
         if VOICE_TOKENS_PER_CHAR and user is not None and user.spendable_tokens <= 0:
             raise HTTPException(402, "Not enough coins. Please top up to continue.")
@@ -84,7 +87,7 @@ def ticket(req: TicketRequest, request: Request, user_id: str = Depends(get_veri
             raise HTTPException(503, "Natural voice is not available right now.")
         if VOICE_TOKENS_PER_CHAR:
             auth_service.settle_tokens(user_id, len(text) * VOICE_TOKENS_PER_CHAR, "voice", "speak")
-    return {"url": f"/voice/stream/{tts.issue_ticket(text, spoken_as, pace)}", "language": spoken_as}
+    return {"url": f"/voice/stream/{tts.issue_ticket(text, spoken_as, pace, selected_voice)}", "language": spoken_as}
 
 
 @router.get("/stream/{ticket_id}")
@@ -95,12 +98,13 @@ def stream(ticket_id: str, request: Request) -> Response:
     if data is None:
         raise HTTPException(404, "This voice link has expired.")
     pace = data.get("pace", "normal")
-    hit = tts.cached(data["text"], data["language"], tts.DEFAULT_PERSONA, pace)
+    selected_voice = data.get("voice")
+    hit = tts.cached(data["text"], data["language"], tts.DEFAULT_PERSONA, pace, selected_voice)
     headers = {"Cache-Control": "no-store", "X-Voice-Language": data["language"]}
     if hit is not None:
         return Response(content=hit, media_type="audio/mpeg", headers=headers)
     try:
-        chunks = tts.open_stream(data["text"], data["language"], pace)
+        chunks = tts.open_stream(data["text"], data["language"], pace, selected_voice)
     except tts.VoiceError as exc:
         raise HTTPException(exc.status_code, exc.message) from exc
     return StreamingResponse(chunks, media_type="audio/mpeg", headers={**headers, "X-Accel-Buffering": "no"})

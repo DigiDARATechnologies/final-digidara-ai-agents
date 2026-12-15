@@ -1,14 +1,18 @@
 import json
+import hashlib
 import random
 import re
 import secrets
+import threading
 import time
 import uuid
 from decimal import Decimal, InvalidOperation
-from flask import current_app
+from flask import current_app, has_request_context, request
 from .ai_service import AIProviderError, empty_usage, json_completion, merge_usage
+from .usage_service import estimate_usage_cost
 ProviderError = AIProviderError
 from .question_validation import content_hash, structural_hash, numeric_pattern, validate_generated_item, questions_are_near_duplicates, questions_share_template, INTERNAL_TOKEN_PATTERN, _validate_slot_metadata
+from .question_diversity import assign_repeated_topic_focuses, rotate_slot_focus
 from ..utils.security import clean_text
 from ..utils.explanation import normalize_explanation
 from ..utils.code_formatting import apply_structured_code_fields, canonicalize_unlabelled_fences, normalize_fenced_text, validate_fenced_code
@@ -17,6 +21,35 @@ from ..topic_config import (
     select_weighted_topic_names,topic_definitions_for,
 )
 from .role_topics import LANGUAGE_FREE_FAMILIES, role_technical_context, role_topics_for_level, role_topics_for_category, role_skill_topics_for_level, skill_for_topic
+
+
+def _generation_call_records(usage, *, test_id, chunk_id, purpose, fallback_status="failed", fallback_model=None):
+    provider_calls = usage.get("provider_calls") or []
+    if not provider_calls:
+        provider_calls = [{
+            "provider": "openai", "model": usage.get("model") or fallback_model,
+            "input_tokens": usage.get("input_tokens", 0), "output_tokens": usage.get("output_tokens", 0),
+            "total_tokens": usage.get("total_tokens", 0), "cached_input_tokens": usage.get("cached_input_tokens", 0),
+            "usage_available": usage.get("usage_available", bool(usage)), "status": fallback_status,
+            "provider_attempt_number": 1,
+        }]
+    records = []
+    for index, call in enumerate(provider_calls, 1):
+        model = call.get("model") or usage.get("model") or fallback_model
+        cost, cost_status = estimate_usage_cost(model, call)
+        attempt_number = int(call.get("provider_attempt_number", index) or index)
+        records.append({
+            "test_id": test_id, "chunk_id": chunk_id,
+            "generation_purpose": purpose, "provider": call.get("provider", "openai"),
+            "model": model, "input_tokens": int(call.get("input_tokens", 0) or 0),
+            "output_tokens": int(call.get("output_tokens", 0) or 0),
+            "total_tokens": int(call.get("total_tokens", 0) or 0),
+            "cached_input_tokens": int(call.get("cached_input_tokens", 0) or 0),
+            "provider_attempt_count": 1, "provider_attempt_number": attempt_number,
+            "provider_retry_count": max(0, attempt_number - 1), "status": call.get("status", fallback_status),
+            "cost_usd": float(cost) if cost is not None else None, "cost_status": cost_status,
+        })
+    return records
 
 CATEGORIES={
     category:tuple(item["name"] for item in topic_definitions_for(category))
@@ -138,15 +171,15 @@ def _batch_response_schema(slots):
                 "items":{
                     "type":"object",
                     "properties":{
-                        "question":{"type":"string","minLength":12,"maxLength":280,"description":"A concise self-contained MCQ stem. Quantitative stems must ask a directly calculable value."},
-                        "correct_option":{**option,"description":"The complete text of the one correct option."},
-                        "distractors":{"type":"array","minItems":3,"maxItems":3,"items":option,"description":"Exactly three distinct incorrect options."},
-                        "reason":{"type":"string","maxLength":220,"description":"For non-quantitative questions, one or two full sentences (at least 8 words) explaining why correct_option is right. Never empty for them. Empty for quantitative questions."},
-                        "calculation_step_1":{"type":"string","maxLength":140,"description":"For quantitative questions, show the first numeric calculation with digits. Empty otherwise."},
-                        "calculation_step_2":{"type":"string","minLength":1,"maxLength":140,"description":"For quantitative questions, explicitly calculate the final numeric value and include the exact digits and formatting of correct_option. Example correct_option 50: `20% of 250 = 50`. Empty otherwise."},
-                        "question_code":{**code_value,"description":"Raw source code for a Technical Aptitude stem, or null. Never include Markdown fences."},
-                        "correct_option_code":{**code_value,"description":"Raw source code for correct_option, or null."},
-                        "distractor_codes":{"type":"array","minItems":3,"maxItems":3,"items":code_value,"description":"Code matching each distractor, normally three null values."},
+                        "question":{"type":"string","minLength":12,"description":"Concise self-contained MCQ stem."},
+                        "correct_option":{**option,"description":"Exact correct option text."},
+                        "distractors":{"type":"array","minItems":3,"maxItems":3,"items":option,"description":"Three distinct wrong options."},
+                        "reason":{"type":"string","maxLength":220,"description":"Non-quant only: 1-2 sentences (>=8 words) explaining why correct_option is right. Empty for quant."},
+                        "calculation_step_1":{"type":"string","maxLength":140,"description":"Quant only: first numeric calculation with digits. Use 'N/A' otherwise."},
+                        "calculation_step_2":{"type":"string","maxLength":140,"description":"Quant only: final numeric derivation matching correct_option. Use 'N/A' otherwise."},
+                        "question_code":{**code_value,"description":"Raw code for Technical Aptitude stem, or null."},
+                        "correct_option_code":{**code_value,"description":"Raw code for correct_option, or null."},
+                        "distractor_codes":{"type":"array","minItems":3,"maxItems":3,"items":code_value,"description":"Code per distractor, usually [null,null,null]."},
                         "category":{"type":"string","enum":list(dict.fromkeys(slot["category"] for slot in slots))},
                         "topic":{"type":"string","enum":list(dict.fromkeys(slot["topic"] for slot in slots))},
                         "difficulty":{"type":"string","enum":["Easy","Medium","Hard"]},
@@ -173,7 +206,7 @@ def _canonicalize_batch_item(item,slot):
     choices=[correct,*[clean_text(value,140) for value in distractors]]
     if any(not value for value in choices) or len({value.casefold() for value in choices})!=4:
         raise ValueError("correct option and distractors must be distinct and non-empty")
-    question=clean_text(item.get("question"),280)
+    question=clean_text(item.get("question"),600)
     offset=int(content_hash(question)[:2],16)%4
     ordered=choices[1:]
     ordered.insert(offset,correct)
@@ -201,7 +234,34 @@ def _canonicalize_batch_item(item,slot):
         derived_keys={numeric_key(value) for value in derived_numbers}
         option_keys={numeric_key(value) for value in option_numbers}
         if option_numbers and not option_keys.issubset(derived_keys):
-            raise ValueError("quantitative calculation does not derive correct option")
+            step_2_rhs=step_2.split("=")[-1] if "=" in step_2 else step_2
+            step_2_resolved={numeric_key(value) for value in numeric_pattern(step_2_rhs)}
+            matching_indices=[]
+            if step_2_resolved:
+                for idx,choice in enumerate(choices):
+                    choice_keys={numeric_key(value) for value in numeric_pattern(choice)}
+                    if choice_keys and choice_keys.issubset(step_2_resolved):
+                        matching_indices.append(idx)
+            if len(matching_indices)==1:
+                repaired_idx=matching_indices[0]
+                old_correct=choices[0]
+                choices[0],choices[repaired_idx]=choices[repaired_idx],choices[0]
+                correct=choices[0]
+                ordered=choices[1:]
+                ordered.insert(offset,correct)
+                options=dict(zip("ABCD",ordered))
+                answer="ABCD"[offset]
+                option_numbers=set(numeric_pattern(correct))
+                option_keys={numeric_key(value) for value in option_numbers}
+                try:
+                    current_app.logger.warning(
+                        "Repaired quantitative correct_option from calculation_step_2: %r -> %r",
+                        old_correct,correct,
+                    )
+                except RuntimeError:
+                    pass
+            else:
+                raise ValueError("quantitative calculation does not derive correct option")
         step_2_keys={numeric_key(value) for value in numeric_pattern(step_2)}
         if option_numbers and not option_keys.issubset(step_2_keys):
             step_2=f"{step_2.rstrip('.')} = {correct}."
@@ -213,7 +273,8 @@ def _canonicalize_batch_item(item,slot):
             # often writes its working in the calculation fields and leaves
             # reason empty; that working is the explanation.
             steps=[clean_text(item.get(key),140) for key in ("calculation_step_1","calculation_step_2")]
-            reason=" ".join(f"{step.rstrip('.')}." for step in steps if step)
+            steps=[step for step in steps if step and step.upper() not in {"N/A","NA","-","NONE"}]
+            reason=" ".join(f"{step.rstrip('.')}." for step in steps)
         explanation=f"{reason} Answer = {correct.rstrip('.')}."
     return {**item,"question":question,"options":options,"correct_answer":answer,"explanation":explanation,"option_code":option_code}
 
@@ -280,7 +341,7 @@ def _slot(category,topic,difficulty,technical_language=None,rigor=None,technical
     return row
 
 
-def build_slots(category=None,seed=None,category_counts=None,technical_language=None,topics_by_category=None,difficulty=None,rigor=None,technical_role=None,technical_skills=()):
+def build_slots(category=None,seed=None,category_counts=None,technical_language=None,topics_by_category=None,difficulty=None,rigor=None,technical_role=None,technical_skills=(),allow_repeated_topics=False,preserve_source_topics=False):
     rng=_topic_rng(seed)
     if category:
         difficulties=["Easy","Easy","Medium","Medium","Hard"]
@@ -307,6 +368,7 @@ def build_slots(category=None,seed=None,category_counts=None,technical_language=
             selected=list(supplied[:count])
             if len(selected)!=count or (
                 category != "Technical Aptitude"
+                and not allow_repeated_topics
                 and len({topic.casefold() for topic in selected}) != count
             ):
                 raise ValueError(f"Mixed Test topic schedule is invalid for {category}")
@@ -316,7 +378,7 @@ def build_slots(category=None,seed=None,category_counts=None,technical_language=
             # resulting slot is impossible to validate and exhausts all
             # provider retries.  Reconcile stale technical schedules to the
             # current skill-specific pool before constructing slots.
-            if category == "Technical Aptitude" and technical_role and technical_skills:
+            if category == "Technical Aptitude" and technical_role and technical_skills and not preserve_source_topics:
                 skill_topics = list(role_skill_topics_for_level(
                     technical_role, technical_skills,
                     {"Easy": "Beginner", "Medium": "Intermediate", "Hard": "Advanced"}.get(difficulty, "Beginner"),
@@ -351,7 +413,7 @@ def build_slots(category=None,seed=None,category_counts=None,technical_language=
     return slots
 
 
-def build_category_slots(category,level,topics=None,seed=None,technical_language=None,rigor=None,technical_role=None,technical_skills=(),keep_topics=False):
+def build_category_slots(category,level,topics=None,seed=None,technical_language=None,rigor=None,technical_role=None,technical_skills=(),keep_topics=False,preserve_explicit_topic_schedule=False):
     if category not in CATEGORIES:raise ValueError("Choose a valid aptitude category")
     if level not in CATEGORY_LEVELS:raise ValueError("Choose Beginner, Intermediate or Advanced")
     # Explicit topics are already a history-aware attempt schedule selected by
@@ -368,7 +430,7 @@ def build_category_slots(category,level,topics=None,seed=None,technical_language
         ))
     # keep_topics: a Company Prep lesson chose these topics (e.g. Pseudocode),
     # so the saved-skill schedule below must not replace them.
-    if category == "Technical Aptitude" and technical_role and technical_skills and not keep_topics:
+    if category == "Technical Aptitude" and technical_role and technical_skills and not (keep_topics or preserve_explicit_topic_schedule):
         skill_topics = list(role_skill_topics_for_level(technical_role, technical_skills, level))
         if skill_topics:
             # Always construct the category schedule from the saved-skill
@@ -380,13 +442,14 @@ def build_category_slots(category,level,topics=None,seed=None,technical_language
             topics = [skill_topics[index % len(skill_topics)] for index in range(CATEGORY_PRACTICE_QUESTION_COUNT)]
     if not topics:raise ValueError("Choose at least one Category Practice topic")
     difficulty=CATEGORY_LEVELS[level]
-    return [_slot(category,topics[index%len(topics)],difficulty,technical_language,rigor,technical_role,technical_skills,
+    slots = [_slot(category,topics[index%len(topics)],difficulty,technical_language,rigor,technical_role,technical_skills,
                   skill_for_topic(topics[index % len(topics)], technical_skills, index)
                   if category == "Technical Aptitude" and technical_skills else None)
             for index in range(CATEGORY_PRACTICE_QUESTION_COUNT)]
+    return assign_repeated_topic_focuses(slots)
 
 
-def _minimal_safe_item(item,slot,internal_values=()):
+def _minimal_safe_item(item,slot,internal_values=(),slot_index=None):
     """Return a structurally safe last candidate for a deadline fallback.
 
     Full validation remains authoritative. This deliberately narrow fallback
@@ -425,55 +488,113 @@ def _minimal_safe_item(item,slot,internal_values=()):
             {**slot,"question":question,"options":options,"correct_answer":answer,"explanation":explanation},
             slot,
             internal_values=internal_values,
+            slot_index=slot_index,
         )
     except ValueError:
         return None
+
+
+def _prompt_source_representation(prompt_slots):
+    """Serialize each distinct lesson excerpt once and reference it by stable ID."""
+    sources={}
+    serialized_slots=[]
+    for slot in prompt_slots:
+        prompt_slot=dict(slot)
+        source=prompt_slot.pop("source_context",None)
+        if isinstance(source,dict) and source:
+            canonical=json.dumps(source,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+            source_id="src_"+hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+            sources.setdefault(source_id,source)
+            prompt_slot["source_id"]=source_id
+        serialized_slots.append(prompt_slot)
+    return serialized_slots,[{"source_id":source_id,"context":source} for source_id,source in sources.items()]
+
+
+def _current_request_id():
+    if has_request_context():
+        return request.environ.get("aptitude.request_id") or request.headers.get("X-Request-ID")
+    return getattr(current_app,"request_id",None)
 
 
 def _batch_prompt(prompt_slots,blocked_patterns,forbidden_questions,batch_id):
     """The generation prompt for exactly these slots (all of a batch, or just the
     ones still needing a valid question on a partial retry)."""
     count=len(prompt_slots)
-    return f"""Generate exactly {count} original four-option aptitude MCQs: one for each of the {count} ordered slots below.
-The questions array MUST contain exactly {count} objects in slot order. Do not stop early, skip a slot, add a slot, or return partial output.
-Copy each slot's category, topic, and difficulty exactly. Omit all seed fields. Keep question text under 280 characters, every option under 140 characters, and every explanation under 300 characters. Use concise options and compact JSON.
-For each item, put the answer text in correct_option and the three wrong choices in distractors. Do not output option letters. Fill reason for every item whose category is not Quantitative Aptitude -- including Analytical Reasoning caselets, charts and data questions whose answer is a number: there, reason says in words which figures are combined and how. Use calculation_step_1 and calculation_step_2 only for Quantitative Aptitude. Set all code fields to null unless raw source code is essential.
+    forbidden_questions=list(forbidden_questions or [])[:PROMPT_RECENT_EXCLUSIONS_LIMIT]
+    serialized_slots,sources=_prompt_source_representation(prompt_slots)
+    source_section=(
+        "Learning Hub source records (each source appears once; use only the source_id assigned to a slot): "
+        +json.dumps(sources,ensure_ascii=False,separators=(",",":"))
+        if sources else "Learning Hub source records: []"
+    )
+    technical_slots=[slot for slot in prompt_slots if slot.get("category")=="Technical Aptitude"]
+    technical_instructions=""
+    if technical_slots:
+        technical_rules=[
+            "- For Technical Aptitude, prefer a conceptual question. If code is essential, keep prose code-free and put raw code only in question_code, correct_option_code, or the matching distractor_codes entry. Use the slot's selected technical_language only when one is present; for generic roles, do not assume a language and avoid language-specific syntax. The application converts raw code fields to labelled Markdown fences; never put multiline code directly in prose or options.",
+            "- For Technical Aptitude slots with technical_role context, make the question relevant to that role and its listed role terms. Do not introduce an unrelated language or framework merely because the formatter has an internal fallback language.",
+            "- For Technical Aptitude, the question must be written using exactly the slot's selected technical_language when one is provided; do not substitute another language.",
+        ]
+        if any(slot.get("technical_skill") for slot in technical_slots):
+            technical_rules.append("- When a Technical Aptitude slot includes technical_skill, the question stem or its explanation must explicitly assess that saved skill (for example, mention Python, SQL, Machine Learning, Power BI, Flask, or React). Do not attach a skill label to a generic programming question without evidence.")
+        families={slot.get("technical_role_family") for slot in technical_slots}
+        if "marketing" in families:
+            technical_rules.append("- For technical_role_family \"marketing\", ask about digital marketing only (SEO, SEM, Google Ads, social media, content, email, analytics metrics such as CTR, CPC, CPA, ROAS and conversion rate, campaign planning); use concrete brands and numbers; never ask about programming or code.")
+        if "prompt" in families:
+            technical_rules.append("- For technical_role_family \"prompt\", ask about prompt engineering only (how LLMs behave, prompt structure, zero/few-shot, step-by-step prompting, structured output, evaluating outputs and hallucinations, RAG, AI agents, prompt injection); a question may quote a short prompt in its text but must not require programming.")
+        if "generic" in families:
+            technical_rules.append("- For technical_role_family \"generic\", use the listed common technical terms as a configurable pool across programming, OOP, data structures, databases, networking, operating systems, software engineering, web/API fundamentals, and problem solving. Keep questions language-neutral unless the slot explicitly supplies a language.")
+        technical_instructions="\n".join(technical_rules)
+    return f"""Generate exactly {count} original 4-option aptitude MCQs matching the ordered slots below.
+Return all {count} objects in slot order. Copy category, topic, and difficulty exactly. Keep question <=280 chars, options <=140 chars, explanation <=300 chars.
+Put answer text in correct_option and 3 wrong choices in distractors (no option letters). For non-Quantitative items (including Analytical Reasoning numeric caselets), fill reason (>=8 words) and set calculation_step_1 and calculation_step_2 to "N/A". For Quantitative Aptitude, leave reason empty and show digit calculations in calculation_step_1 and calculation_step_2 ending with exact correct_option (e.g. "Final value = 50"). Set code fields to null unless raw source code is essential.
 
-Difficulty (each question must genuinely match its slot's difficulty, and its rigor when present):
-- Easy: one step on a single familiar concept, with numbers that work out mentally; a fresher solves it in under a minute.
-- Medium: two or three steps, or two concepts combined; typical campus placement test level.
-- Hard: multi-step reasoning, a less obvious approach or several conditions to track; top-tier placement test level.
-- rigor "professional": above Hard -- competitive-exam and senior-assessment grade (CAT, GMAT, GRE): combine several concepts in a realistic business, data or engineering scenario, and build distractors from the mistakes a strong candidate would make. Never a one-step question.
+Difficulty:
+- Easy: 1 step, mental math, <1 min.
+- Medium: 2-3 steps or 2 combined concepts; campus placement level.
+- Hard: multi-step reasoning or multiple conditions; top-tier placement level.
+- rigor "professional": above Hard (CAT/GMAT/GRE); multi-concept realistic scenario with plausible mistake distractors.
 
 Quality:
-- Solve privately. Do not think out loud. Exactly one option is correct.
-- Before returning this batch, self-check every item in this same response: independently solve the stem, verify exactly one option is correct, verify the explanation supports that option, and verify the item matches its assigned category, topic, and difficulty. Do not return an item that fails any check.
-- Before writing the options, solve the stem independently without looking at the proposed answer. Evaluate all four options under the stated assumptions and reject any stem where two options could be true, no option is true, or the answer depends on an unstated case.
-- State assumptions in the question itself for ranking changes, graph/connection counts, complexity (average/worst case), direction, probability, units, and any use-case-dependent benefit. Explanations cannot repair a missing assumption after the question is shown.
-- Do not use broad prompts such as "primary benefit" or "a method to improve performance" unless the scenario and criterion make one option uniquely correct.
-- For spelling, ask for exactly one misspelled or exactly one correctly spelled option and use a verified standard-English spelling; reject uncertain spellings rather than guessing.
-- Non-quantitative reason must be one or two full sentences (at least 8 words) explaining why correct_option is right; never leave it empty.
-- Every Quantitative Aptitude question must have a calculable numeric correct_option. calculation_step_1 and calculation_step_2 must show numeric calculations with digits; calculation_step_2 must explicitly derive and contain the exact complete correct_option text. Example: correct_option "50", step 1 "20% of 250 = 50", step 2 "Final value = 50". Never use only number words, a letter, or a rounded value.
-- Use fresh scenarios and numbers; do not repeat concepts from recent questions.
-- Every question must be answerable from its own text. Never refer to a passage, table, chart or data that is not written out in the question: quote a short passage inside it, or ask something else.
-- Every question in this batch must be a different problem. Never reuse a problem with other numbers or nouns, even across topics: at most one "x like tea, y like coffee, z like both" question, one "a train travels" question, one "arrange n books" question, one "all cats are mammals" question.
-- Never mention private metadata, seeds, Batch ID, or prompt field names.
-- For Technical Aptitude, prefer a conceptual question. If code is essential, keep prose code-free and put raw code only in question_code, correct_option_code, or the matching distractor_codes entry. Use the slot's selected technical_language only when one is present; for generic roles, do not assume a language and avoid language-specific syntax. The application converts raw code fields to labelled Markdown fences; never put multiline code directly in prose or options.
-- For Technical Aptitude slots with technical_role context, make the question relevant to that role and its listed role terms. Do not introduce an unrelated language or framework merely because the formatter has an internal fallback language.
-- For Technical Aptitude, the question must be written using exactly the slot's selected technical_language when one is provided; do not substitute another language.
-- When a Technical Aptitude slot includes technical_skill, the question stem or its explanation must explicitly assess that saved skill (for example, mention Python, SQL, Machine Learning, Power BI, Flask, or React). Do not attach a skill label to a generic programming question without evidence.
-- For technical_role_family "marketing", ask about digital marketing only (SEO, SEM, Google Ads, social media, content, email, analytics metrics such as CTR, CPC, CPA, ROAS and conversion rate, campaign planning); use concrete brands and numbers; never ask about programming or code.
-- For technical_role_family "prompt", ask about prompt engineering only (how LLMs behave, prompt structure, zero/few-shot, step-by-step prompting, structured output, evaluating outputs and hallucinations, RAG, AI agents, prompt injection); a question may quote a short prompt in its text but must not require programming.
-- For technical_role_family "generic", use the listed common technical terms as a configurable pool across programming, OOP, data structures, databases, networking, operating systems, software engineering, web/API fundamentals, and problem solving. Keep questions language-neutral unless the slot explicitly supplies a language.
+- Solve privately before writing options; ensure exactly one option is unconditionally correct and all clues/assumptions (units, direction, probability, complexity, row/column, passage/data) are stated in the stem.
+- Avoid vague stems ("primary benefit", "a method to improve") unless uniquely determined.
+- Spelling items: ask for 1 misspelled or 1 correctly spelled verified standard-English word.
+- Use fresh scenarios and numbers; never repeat a problem with changed numbers/nouns.
+- Write plain text only: never use LaTeX or backslash commands (\\overline, \\frac, \\sqrt, $...$); write repeating decimals as "0.474747... (47 repeating)".
+- If `source_id` is present, ground the question in that Learning Hub source without copying its worked example or introducing outside facts; honor `question_focus` when present.
+{technical_instructions}
 - Avoid these recent typed number patterns: {json.dumps(blocked_patterns,separators=(',',':'))}.
 - Recent questions to avoid: {json.dumps(forbidden_questions,ensure_ascii=False,separators=(',',':'))}.
 
 Batch ID: {batch_id}
-Ordered slots ({count} total): {json.dumps(prompt_slots,separators=(',',':'))}
+{source_section}
+Ordered slots ({count} total): {json.dumps(serialized_slots,ensure_ascii=False,separators=(',',':'))}
 Return all {count} questions in one complete response."""
 
 
 TEMPLATE_REPEAT_REASON="same problem with other numbers"
+PROMPT_RECENT_EXCLUSIONS_LIMIT=10
+IN_TEST_REPEAT_REASON="repeats an in-test question concept"
+
+
+class ProviderCallBudget:
+    """Thread-safe per-test cap on provider calls across chunks and retries."""
+
+    def __init__(self, limit):
+        self.limit = max(1, int(limit))
+        self.used = 0
+        self._lock = threading.Lock()
+
+    def try_consume(self):
+        with self._lock:
+            if self.used >= self.limit:
+                return False
+            self.used += 1
+            return True
+
+    def exhausted(self):
+        with self._lock:
+            return self.used >= self.limit
 
 
 def _offender_message(reason):
@@ -482,6 +603,7 @@ def _offender_message(reason):
         "structurally duplicate numeric questions":"response contains structurally duplicate numeric questions",
         "near-duplicate question concepts":"response contains near-duplicate question concepts",
         "repeats a recent or in-test question concept":"response repeats a recent or in-test question concept",
+        IN_TEST_REPEAT_REASON:"response repeats an in-test question concept",
         TEMPLATE_REPEAT_REASON:"response reuses one problem with other numbers or nouns; write a different kind of problem",
     }[reason]
 
@@ -489,7 +611,7 @@ def _offender_message(reason):
 RECENT_REPEAT_REASON="repeats a recent or in-test question concept"
 
 
-def _cross_check_offenders(validated,fresh,forbidden_questions,*,return_reasons=False):
+def _cross_check_offenders(validated,fresh,forbidden_questions,*,in_test_questions=None,return_reasons=False):
     """Indexes of questions to regenerate because they duplicate another question
     in the test or a recent one, plus a short reason for the first offender.
 
@@ -522,6 +644,9 @@ def _cross_check_offenders(validated,fresh,forbidden_questions,*,return_reasons=
                 blame(earlier,index,TEMPLATE_REPEAT_REASON)
     for index,item in enumerate(validated):
         if index in offenders:continue
+        if in_test_questions and any(questions_are_near_duplicates(item["question"],seen) for seen in in_test_questions):
+            offenders.add(index);reasons.setdefault(index,IN_TEST_REPEAT_REASON)
+            continue
         if any(questions_are_near_duplicates(item["question"],seen) for seen in forbidden_questions):
             offenders.add(index);reasons.setdefault(index,"repeats a recent or in-test question concept")
     if not offenders:return (set(),"",{}) if return_reasons else (set(),"")
@@ -562,7 +687,7 @@ def _drop_repeats(accepted):
             kept.append(item)
 
 
-def _rescue_failed_slots(slots,accepted,last_error,enabled,*,avoid_questions,avoid_number_patterns,deadline,background,request_timeout):
+def _rescue_failed_slots(slots,accepted,last_error,enabled,*,avoid_questions,avoid_number_patterns,deadline,background,request_timeout,call_budget=None):
     """Fill the few slots that failed every attempt with a question on another topic.
 
     The model sometimes cannot write a valid question for one particular topic
@@ -589,9 +714,9 @@ def _rescue_failed_slots(slots,accepted,last_error,enabled,*,avoid_questions,avo
             allow_demo_fallback=False,deadline=deadline,max_validation_attempts=2,
             background=background,request_timeout=request_timeout,_rescue=False,
             # The "avoid" list holds this test's own questions: never accept a repeat of one.
-            _lenient_history=False,
+            _lenient_history=False,call_budget=call_budget,
         )
-    except (ValueError,TimeoutError) as exc:
+    except (ValueError,TimeoutError,AIProviderError) as exc:
         current_app.logger.warning("Batch generation rescue failed: %s",str(exc)[:200])
         # A Technical Aptitude slot can be tied to a saved skill that does not
         # fit its topic (e.g. Excel for "OOP Four Pillars"); the model then
@@ -616,10 +741,10 @@ def _rescue_failed_slots(slots,accepted,last_error,enabled,*,avoid_questions,avo
                     fallback,avoid_questions=keep,avoid_number_patterns=avoid_number_patterns,
                     allow_demo_fallback=False,deadline=deadline,max_validation_attempts=2,
                     background=background,request_timeout=request_timeout,_rescue=False,
-                    _lenient_history=False,
+                    _lenient_history=False,call_budget=call_budget,
                 )
                 break
-            except (ValueError,TimeoutError) as retry_exc:
+            except (ValueError,TimeoutError,AIProviderError) as retry_exc:
                 current_app.logger.warning("Batch generation fallback failed: %s",str(retry_exc)[:200])
         else:
             return None
@@ -638,8 +763,22 @@ def _rescue_failed_slots(slots,accepted,last_error,enabled,*,avoid_questions,avo
     return usage,model
 
 
-def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, allow_demo_fallback=True, *, deadline=None, max_validation_attempts=3, background=False, request_timeout=None, _rescue=True, _lenient_history=True, fill_missing=None):
+def _max_completion_tokens_for_slots(slot_count):
+    per_slot = int(current_app.config.get("QUESTION_GENERATION_TOKENS_PER_SLOT", 1500))
+    floor = int(current_app.config.get("QUESTION_GENERATION_MIN_COMPLETION_TOKENS", 1500))
+    ceiling = int(current_app.config.get("QUESTION_GENERATION_MAX_COMPLETION_TOKENS", 16000))
+    return max(floor, min(ceiling, max(1, int(slot_count)) * per_slot))
+
+
+def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, allow_demo_fallback=True, *, deadline=None, max_validation_attempts=3, background=False, request_timeout=None, _rescue=True, _lenient_history=True, fill_missing=None, test_id=None, chunk_id="chunk-0001", generation_purpose="initial", in_test_exclusions=None, in_test_questions=None, call_budget=None):
     total_started=time.perf_counter()
+    source_grounded=any(slot.get("source_context") for slot in slots)
+    if source_grounded:
+        # Source-grounded tests must fail closed rather than silently switching
+        # to demo questions, old question-bank rows, or generic rescue topics.
+        allow_demo_fallback=False
+        _rescue=False
+        fill_missing=None
     if not current_app.config.get("OPENAI_API_KEY"):
         if allow_demo_fallback and current_app.config["ALLOW_DEMO_QUESTIONS"]: return demo_questions(slots,avoid_questions), "demo-fixture", empty_usage()
         raise RuntimeError("OpenAI question generation is unavailable")
@@ -649,13 +788,16 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
     # near-duplicate validator. This prevents the model from colliding with a
     # question that validation checks but generation was never told about.
     forbidden_questions=_normalized_exclusions(avoid_questions)
+    in_test_texts=_normalized_exclusions(in_test_questions)
+    prompt_in_test_exclusions=_normalized_exclusions(in_test_exclusions) or in_test_texts
+    prompt_forbidden_questions=(prompt_in_test_exclusions+forbidden_questions)[:PROMPT_RECENT_EXCLUSIONS_LIMIT]
     recent_count=len(forbidden_questions)
     blocked_patterns=(avoid_number_patterns or [])[:24]
     count=len(slots)
-    prompt=_batch_prompt(prompt_slots,blocked_patterns,forbidden_questions,batch_id)
+    prompt=_batch_prompt(prompt_slots,blocked_patterns,prompt_forbidden_questions,batch_id)
     current_app.logger.info(
-        "Batch generation timing step=prompt_build duration_ms=%.2f slots=%s prompt_chars=%s recent_exclusions=%s",
-        (time.perf_counter()-total_started)*1000,len(slots),len(prompt),len(forbidden_questions),
+        "Batch generation timing step=prompt_build duration_ms=%.2f slots=%s prompt_chars=%s recent_exclusions=%s history_exclusions=%s",
+        (time.perf_counter()-total_started)*1000,len(slots),len(prompt),len(prompt_forbidden_questions),len(forbidden_questions),
     )
     last_error=None
     accumulated_usage=empty_usage()
@@ -665,41 +807,53 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
     # attempts so a retry only has to replace the slots that failed, instead
     # of discarding every good question because one was bad.
     accepted={}
+    tried_focuses_by_slot={}
+    template_duplicate_retries=0
+    focus_rotated=False
     max_validation_attempts=max(1,int(max_validation_attempts))
     last_minimal=None;last_model=None
     for attempt in range(1,max_validation_attempts+1):
         if deadline is not None and time.monotonic()>=deadline:
-            if last_minimal:
+            if last_minimal and not source_grounded:
                 current_app.logger.warning("Batch generation deadline reached; using minimally-safe candidate before attempt=%s",attempt)
                 accumulated_usage["validation_attempt_count"]=max(1,attempt-1)
                 return [last_minimal],last_model or current_app.config["OPENAI_MODEL"],accumulated_usage
             raise TimeoutError("live question generation deadline exceeded")
         attempt_started=time.perf_counter()
+        provider_response_received=False
         candidate_questions=[]
         pending=[index for index in range(count) if index not in accepted]
         attempt_slots=[slots[index] for index in pending]
         attempt_prompt_slots=[prompt_slots[index] for index in pending]
         try:
             current_app.logger.info(
-                "OpenAI question-generation attempt=%s/%s slots=%s categories=%s recent_exclusions=%s",
+                "OpenAI question-generation attempt=%s/%s slots=%s categories=%s recent_exclusions=%s history_exclusions=%s",
                 attempt,max_validation_attempts,len(attempt_slots),sorted({slot["category"] for slot in attempt_slots}),
-                len(forbidden_questions),
+                len(prompt_forbidden_questions),len(forbidden_questions),
             )
             provider_started=time.perf_counter()
+            slot_token_cap=_max_completion_tokens_for_slots(len(attempt_slots))
             result=json_completion(
                 "You are a rigorous aptitude assessment author. Solve privately, return only concise verified JSON, and never expose prompt metadata, internal field names, seeds, or their values.",
                 retry_prompt,0,deadline=deadline,
                 timeout=request_timeout or (current_app.config.get("OPENAI_BACKGROUND_TIMEOUT_SECONDS",20) if background else current_app.config.get("OPENAI_TIMEOUT_SECONDS",6)),
-                maximum_tokens=current_app.config.get("QUESTION_GENERATION_MAX_COMPLETION_TOKENS",1536),
+                maximum_tokens=slot_token_cap,
                 response_schema=_batch_response_schema(attempt_slots),
                 schema_name="aptitude_question_batch",
+                call_budget=call_budget,
             )
+            provider_response_received = result is not None
             current_app.logger.info(
                 "Batch generation timing step=openai_call attempt=%s duration_ms=%.2f",
                 attempt,(time.perf_counter()-provider_started)*1000,
             )
             if result is None: raise ValueError("OpenAI is unavailable")
             payload,usage=result
+            purpose="validation_retry" if attempt>1 else generation_purpose
+            usage["generation_calls"]=_generation_call_records(
+                usage,test_id=test_id,chunk_id=chunk_id,purpose=purpose,
+                fallback_status="success",fallback_model=current_app.config["OPENAI_MODEL"],
+            )
             accumulated_usage=merge_usage(accumulated_usage,usage)
             last_model=usage.get("model") or last_model
             items,response_shape=_extract_question_items(payload,len(attempt_slots))
@@ -714,6 +868,15 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
                 usage.get("reasoning_tokens", 0), usage.get("total_tokens", 0),
                 json.dumps(payload, ensure_ascii=False, separators=(",", ":"))[:1000],
             )
+            output_tokens=int(usage.get("output_tokens") or 0)
+            if usage.get("response_truncated") or usage.get("finish_reason")=="length" or output_tokens>slot_token_cap:
+                current_app.logger.warning(
+                    "Batch generation hit completion token cap internal_code=OUTPUT_TOO_LONG slots=%s max_tokens=%s output_tokens=%s finish_reason=%s",
+                    len(attempt_slots), slot_token_cap, output_tokens, usage.get("finish_reason"),
+                )
+                too_long_err=ValueError("output exceeded completion token cap")
+                too_long_err.error_code="OUTPUT_TOO_LONG"
+                raise too_long_err
             candidate_questions=_candidate_question_texts(items)
             # One malformed item (e.g. its calculation does not derive its own
             # answer) fails only its own slot. It used to raise here and throw
@@ -726,11 +889,17 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
                     canonical_items.append(item if isinstance(item,dict) else {})
                     canonical_errors[position]=exc
             if len(items)==len(attempt_slots) and not canonical_errors:
-                minimal=[_minimal_safe_item(item,slot,(prompt_slot["variation_seed"],prompt_slot["scenario_seed"],batch_id)) for item,slot,prompt_slot in zip(canonical_items,attempt_slots,attempt_prompt_slots)]
+                minimal=[
+                    _minimal_safe_item(
+                        item,slot,(prompt_slot["variation_seed"],prompt_slot["scenario_seed"],batch_id),
+                        slot_index=pending[position],
+                    )
+                    for position,(item,slot,prompt_slot) in enumerate(zip(canonical_items,attempt_slots,attempt_prompt_slots))
+                ]
                 if all(minimal) and not any(questions_are_near_duplicates(item["question"],seen) for item in minimal for seen in forbidden_questions):
                     # Keep the singleton fallback used by callers outside the
                     # complete-test flow. Batch callers require an exact count.
-                    if count==1:last_minimal=minimal[0]
+                    if count==1 and not source_grounded:last_minimal=minimal[0]
             if len(items)!=len(attempt_slots): raise ValueError(f"expected {len(attempt_slots)} questions")
             validation_started=time.perf_counter()
             new_items={}
@@ -745,17 +914,11 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
                     # that returns the wrong category/topic/difficulty would
                     # be silently relabelled and published.
                     _validate_slot_metadata(item, slot)
+                    clean_slot={key:value for key,value in slot.items() if key!="question_focus"}
                     new_items[slot_index]=validate_generated_item(
-                    # category/topic/difficulty (and technical_language) are
-                    # already known server-side from `slot` — the model is
-                    # asked to echo them back, but that's an unforced,
-                    # sometimes-dropped field rather than real content, so
-                    # `slot` always wins on overlap instead of failing
-                    # validation when the model omits or restates them.
-                    # Matches the same precedent already used by
-                    # `_minimal_safe_item` above.
-                    {**item,**slot},slot,
+                        {**item,**clean_slot},clean_slot,
                         internal_values=(prompt_slot["variation_seed"],prompt_slot["scenario_seed"],batch_id),
+                        slot_index=slot_index,
                     )
                 except ValueError as exc:
                     # validate_generated_item's messages are fixed strings shared
@@ -768,9 +931,9 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
                     # raise sites. No learner data: these are AI-generated
                     # aptitude questions, not user input.
                     current_app.logger.error(
-                        "Question validation failed reason=%s attempt=%s item_index=%s category=%s topic=%s "
+                        "Question validation failed request_id=%s validator_rule=%s reason=%s attempt=%s slot_index=%s item_index=%s category=%s topic=%s "
                         "question=%r question_code=%r explanation=%r correct_answer=%r options=%r",
-                        str(exc),attempt,slot_index+1,slot.get("category"),slot.get("topic"),
+                        _current_request_id(),str(exc).split(":")[0],str(exc),attempt,slot_index,slot_index+1,slot.get("category"),slot.get("topic"),
                         str(item.get("question",""))[:600],str(item.get("question_code") or "")[:400],
                         str(item.get("explanation",""))[:400],item.get("correct_answer"),item.get("options"),
                     )
@@ -782,33 +945,64 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
             # the next attempt asks only for the slots still missing.
             accepted.update(new_items)
             if first_failure is not None:
+                for failed_index in pending:
+                    if failed_index in new_items:
+                        continue
+                    if prompt_slots[failed_index].get("source_context"):
+                        tried=tried_focuses_by_slot.setdefault(failed_index,set())
+                        if prompt_slots[failed_index].get("question_focus"):
+                            tried.add(prompt_slots[failed_index]["question_focus"])
+                        accepted_focuses={
+                            prompt_slots[pos].get("question_focus")
+                            for pos in accepted if prompt_slots[pos].get("question_focus")
+                        }
+                        rotated=rotate_slot_focus(prompt_slots[failed_index],used_focuses=tried|accepted_focuses)
+                        if rotated:
+                            slots[failed_index]["question_focus"]=rotated
                 current_app.logger.warning(
                     "Batch generation kept %s/%s valid questions; %s slot(s) still need a valid question",
                     len(accepted),count,count-len(accepted),
                 )
                 raise first_failure
             validated=[accepted[index] for index in range(count)]
-            offenders,reason,offender_reasons=_cross_check_offenders(validated,set(new_items),forbidden_questions,return_reasons=True)
-            offender_kinds={offender_reasons.get(index) for index in offenders}
-            # Only a reused template (always) or a resemblance to history (when allowed) is left.
-            acceptable_at_last_attempt=bool(offenders) and offender_kinds<={TEMPLATE_REPEAT_REASON,*([RECENT_REPEAT_REASON] if _lenient_history else [])}
-            if acceptable_at_last_attempt and attempt==max_validation_attempts:
-                # Resembling a question the learner saw before is a soft preference, not a
-                # defect: these questions are valid and differ from every other question in
-                # this test. With a long history the model can fail to avoid all of it on every
-                # attempt, and that used to fail the whole test ("We could not prepare a quality
-                # assessment") -- so on the last attempt they are accepted instead.
-                current_app.logger.warning(
-                    "Batch generation accepting %s question(s) that resemble another question after %s attempts (history=%s)",
-                    len(offenders),attempt,len(forbidden_questions),
-                )
-                offenders=set()
+            offenders,reason,offender_reasons=_cross_check_offenders(validated,set(new_items),forbidden_questions,in_test_questions=in_test_texts,return_reasons=True)
+            if _lenient_history and attempt==max_validation_attempts:
+                accepted_repeat_slots={
+                    index for index in offenders
+                    if offender_reasons.get(index)==RECENT_REPEAT_REASON
+                }
+                if accepted_repeat_slots:
+                    # Resembling a question the learner saw before is a soft preference, not a
+                    # defect: these questions are valid and differ from every other question in
+                    # this test. With a long history the model can fail to avoid all of it on every
+                    # attempt, and that used to fail the whole test ("We could not prepare a quality
+                    # assessment") -- so on the last attempt they are accepted instead.
+                    current_app.logger.warning(
+                        "Batch generation accepting %s question(s) that resemble another question after %s attempts (history=%s)",
+                        len(accepted_repeat_slots),attempt,len(forbidden_questions),
+                    )
+                    offenders=offenders-accepted_repeat_slots
+                    if offenders:
+                        reason=offender_reasons[min(offenders)]
             if offenders:
                 # Duplicates involve two questions, so name the one to replace
                 # (a fresh one when possible) and keep the rest instead of
                 # discarding a whole batch of good questions.
                 for index in offenders:
                     del accepted[index]
+                    if prompt_slots[index].get("source_context"):
+                        tried=tried_focuses_by_slot.setdefault(index,set())
+                        if prompt_slots[index].get("question_focus"):
+                            tried.add(prompt_slots[index]["question_focus"])
+                        accepted_focuses={
+                            prompt_slots[pos].get("question_focus")
+                            for pos in accepted if prompt_slots[pos].get("question_focus")
+                        }
+                        rotated=rotate_slot_focus(prompt_slots[index],used_focuses=tried|accepted_focuses)
+                        if rotated:
+                            slots[index]["question_focus"]=rotated
+                            focus_rotated=True
+                template_duplicate_retries+=1
                 current_app.logger.warning(
                     "Batch generation kept %s/%s questions; replacing %s that %s",
                     len(accepted),count,len(offenders),reason,
@@ -824,12 +1018,26 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
             )
             accepted_model=usage.get("model") or current_app.config["OPENAI_MODEL"]
             accumulated_usage["validation_attempt_count"]=attempt
+            accumulated_usage["template_duplicate_retry_count"]=template_duplicate_retries
+            if template_duplicate_retries:
+                current_app.logger.info(
+                    "Batch generation template_duplicate_retries=%s slots=%s",
+                    template_duplicate_retries, count,
+                )
             return validated,accepted_model,accumulated_usage
         except ProviderError as exc:
+            if not provider_response_received:
+                failed_usage=getattr(exc,"provider_usage",{}) or {}
+                failed_usage["provider_calls"] = getattr(exc,"provider_calls",failed_usage.get("provider_calls",[]))
+                purpose="validation_retry" if attempt>1 else generation_purpose
+                accumulated_usage.setdefault("generation_calls",[]).extend(_generation_call_records(
+                    failed_usage,test_id=test_id,chunk_id=chunk_id,purpose=purpose,
+                    fallback_status="failed",fallback_model=getattr(exc,"model",None),
+                ))
             # A provider outage or quota response cannot be fixed by asking
             # for another wording variation. Preserve it for the route so the
             # learner receives the real retryable reason.
-            if exc.kind=="deadline_exceeded" and last_minimal:
+            if exc.kind=="deadline_exceeded" and last_minimal and not source_grounded:
                 current_app.logger.warning("Batch generation provider deadline reached; using minimally-safe candidate")
                 accumulated_usage["validation_attempt_count"]=attempt
                 return [last_minimal],last_model or current_app.config["OPENAI_MODEL"],accumulated_usage
@@ -840,8 +1048,25 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
                 )
                 accumulated_usage["validation_attempt_count"]=attempt
                 return demo_questions(slots,avoid_questions),"demo-fixture-provider-fallback",accumulated_usage
+            exc.accepted_questions=dict(accepted)
+            exc.accumulated_usage=accumulated_usage
+            exc.last_model=last_model
+            exc.generation_calls=accumulated_usage.get("generation_calls",[])
             raise
         except Exception as exc:
+            if not provider_response_received:
+                failed_usage=getattr(exc,"provider_usage",{}) or {}
+                failed_usage["provider_calls"] = getattr(exc,"provider_calls",failed_usage.get("provider_calls",[]))
+                purpose="validation_retry" if attempt>1 else generation_purpose
+                accumulated_usage.setdefault("generation_calls",[]).extend(_generation_call_records(
+                    failed_usage,test_id=test_id,chunk_id=chunk_id,purpose=purpose,
+                    fallback_status="failed",fallback_model=getattr(exc,"model",None),
+                ))
+                if getattr(exc,"error_code",None)=="OUTPUT_TOO_LONG" or failed_usage.get("response_truncated") or failed_usage.get("finish_reason")=="length":
+                    current_app.logger.warning(
+                        "Batch generation hit completion token cap internal_code=OUTPUT_TOO_LONG slots=%s max_tokens=%s output_tokens=%s finish_reason=%s",
+                        len(attempt_slots), slot_token_cap, failed_usage.get("output_tokens", 0), failed_usage.get("finish_reason"),
+                    )
             last_error=exc
             for question in candidate_questions:
                 if question.casefold() not in {row.casefold() for row in rejected_questions}:
@@ -852,19 +1077,22 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
             )
             current_app.logger.warning("OpenAI question validation attempt %s/%s failed: %s",attempt,max_validation_attempts,str(exc)[:240])
             pending_now=[index for index in range(count) if index not in accepted]
-            if len(pending_now)==count:
+            if len(pending_now)==count and not focus_rotated:
                 retry_base=prompt
             else:
                 # Ask only for the slots without a valid question, and tell the
                 # model about the ones already accepted so replacements can't
                 # repeat them.
+                retry_in_test=_normalized_exclusions([accepted[index]["question"] for index in sorted(accepted)])
+                retry_exclusions=(retry_in_test+prompt_in_test_exclusions+prompt_forbidden_questions)[:PROMPT_RECENT_EXCLUSIONS_LIMIT]
                 retry_base=_batch_prompt(
                     [prompt_slots[index] for index in pending_now],blocked_patterns,
-                    forbidden_questions+_normalized_exclusions([accepted[index]["question"] for index in sorted(accepted)]),batch_id,
+                    retry_exclusions,batch_id,
                 )
+                focus_rotated=False
             # The prompt being built is for attempt+1; flag it when that is the last one.
             retry_prompt=_retry_context(retry_base,exc,rejected_questions,attempt,final=attempt+1>=max_validation_attempts)
-            if deadline is not None and time.monotonic()>=deadline and last_minimal:
+            if deadline is not None and time.monotonic()>=deadline and last_minimal and not source_grounded:
                 current_app.logger.warning("Batch generation validation deadline reached; using minimally-safe candidate")
                 accumulated_usage["validation_attempt_count"]=attempt
                 return [last_minimal],last_model or current_app.config["OPENAI_MODEL"],accumulated_usage
@@ -876,6 +1104,7 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
         slots,accepted,last_error,_rescue,
         avoid_questions=avoid_questions,avoid_number_patterns=avoid_number_patterns,
         deadline=deadline,background=background,request_timeout=request_timeout,
+        call_budget=call_budget,
     )
     if rescued is not None:
         rescue_usage,model=rescued
@@ -991,7 +1220,13 @@ def generate_questions(slots, avoid_questions=None, avoid_number_patterns=None, 
                 blocked.append(candidate["question"])
             return completed, "deterministic-partial-fallback", accumulated_usage
         return demo_questions(slots,avoid_questions), "demo-fixture-fallback", accumulated_usage
-    raise ValueError(f"OpenAI output failed validation after {max_validation_attempts} attempts: {last_error}") from last_error
+    error=ValueError(f"OpenAI output failed validation after {max_validation_attempts} attempts: {last_error}")
+    error.generation_calls=accumulated_usage.get("generation_calls",[])
+    error.accepted_questions=dict(accepted)
+    error.accumulated_usage=accumulated_usage
+    error.last_model=last_model
+    error.error_code="VALIDATION_EXHAUSTED"
+    raise error from last_error
 
 
 def _meaningful_demo_item(slot, index=0):

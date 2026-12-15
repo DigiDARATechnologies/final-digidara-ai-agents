@@ -14,11 +14,15 @@ export function exitScoreText(result: { answered_count?: number; correct_count?:
   return `Test exited. ${score}\n\nYou can start a new Category or Mixed Test.`;
 }
 
-export interface AptitudeFlowState { step: AptitudeStep; mode?: "mixed" | "category_practice"; category?: string; level?: "Beginner" | "Intermediate" | "Advanced"; technicalLanguage?: TechnicalLanguage; sessionToken?: string; testId?: string; question?: AptitudeQuestion; score?: number; totalQuestions?: number; hintsRemaining?: number; hintText?: string; hintError?: string; startError?: string; tokenInterrupted?: boolean;
+export interface AptitudeFlowState { step: AptitudeStep; mode?: "mixed" | "category_practice"; category?: string; level?: "Beginner" | "Intermediate" | "Advanced"; technicalLanguage?: TechnicalLanguage; sessionToken?: string; testId?: string; question?: AptitudeQuestion; score?: number; totalQuestions?: number; hintsRemaining?: number; hintText?: string; hintError?: string; startError?: string; connectError?: string; tokenInterrupted?: boolean;
   /** Company Prep: the lesson's topics for Category Practice (sent only when set). */
   topics?: string[];
   /** Company Prep: the box this chat was opened from, until the learner picks a start. */
-  practice?: PracticeContext; }
+  practice?: PracticeContext;
+  /** Learning Hub lesson source used for contextual practice and review. */
+  contextualLesson?: { course: string; lesson: string; title?: string; category?: string; topic?: string };
+  /** Learning Hub chapter source used for full-chapter practice. */
+  contextualChapter?: { course: string; chapter: string; title: string; category: string; topics: string[]; returnLesson?: string }; }
 export interface AptitudeFlowMessage { text: string; options?: ChatOption[]; }
 const categories = ["Quantitative Aptitude", "Logical Reasoning", "Verbal Ability", "Analytical Reasoning", "Computer Fundamentals", "Technical Aptitude"];
 const categoryOptions = categories.map((value) => ({ label: value, value }));
@@ -103,6 +107,7 @@ const resumeOptions = [{ label: "Continue Test", value: "continue test" }];
  * not automatically issue a second paid generation request; the learner can
  * retry with the same configuration via RETRY_START_TEST. */
 export const RETRY_START_TEST = "retry_start_test";
+export const RETRY_CONNECT_APTITUDE = "retry_connect_aptitude";
 export const createInitialAptitudeState = (): AptitudeFlowState => ({ step: "awaiting_mode" });
 export const initialAptitudeMessage = (user: User): AptitudeFlowMessage => ({ text: learnerGoal()
   ? `Hi ${user.name.split(" ")[0]}! Aptitude rounds are a common first filter for ${displayRole(learnerGoal()!.targetRole)} roles. Start with a test built for your role, or choose your own.`
@@ -112,12 +117,25 @@ const isTimeExpired = (error: unknown) => /assessment time has expired/i.test((e
 const isTestEnded = (error: unknown) => /assessment is not active/i.test((error as Error)?.message || "");
 const isTimeRemaining = (error: unknown) => /time remains on this assessment/i.test((error as Error)?.message || "");
 const downloadReportOption = { label: "Download PDF report", value: "download report" };
+export const START_CONTEXTUAL_LESSON = "start_contextual_lesson";
+export const START_CONTEXTUAL_CHAPTER = "start_contextual_chapter";
+function contextualLessonReadyMessage(lesson: NonNullable<AptitudeFlowState["contextualLesson"]>): AptitudeFlowMessage {
+  const category = lesson.category || "Aptitude Practice";
+  return {
+    text: `Your ${lesson.topic || lesson.title || "lesson"} practice is ready. Select the ${category} card above to start 10 questions from this lesson.`,
+  };
+}
+function contextualChapterReadyMessage(chapter: NonNullable<AptitudeFlowState["contextualChapter"]>): AptitudeFlowMessage {
+  return {
+    text: `Every lesson in **${chapter.title}** is complete. Select the ${chapter.category} card above to start 10 questions across the full chapter.`,
+  };
+}
 
 /** A test only ends early when its whole clock runs out: say that plainly. */
 function timeUpMessage(results: Record<string, any>, state: AptitudeFlowState): AptitudeFlowMessage {
   const total = results.total_questions ?? results.total ?? state.totalQuestions;
   const answered = Math.max(0, Number(results.answered_count ?? 0) - Number(results.timed_out ?? 0));
-  return { text: `Time is up for this test, so it has ended. You answered ${answered} of ${total} questions; the rest count as not answered.\n\nYour score is ${results.score ?? "-"}/${total}.`, options: [downloadReportOption] };
+  return { text: `Time is up for this test, so it has ended. You answered ${answered} of ${total} questions; the rest count as not answered.\n\nYour score is ${results.score ?? "-"}/${total}.${lessonReviewText(results, state)}`, options: [downloadReportOption, ...lessonReviewOptions(state)] };
 }
 
 function submittedTestMessage(results: Record<string, any>, state: AptitudeFlowState): AptitudeFlowMessage {
@@ -125,7 +143,35 @@ function submittedTestMessage(results: Record<string, any>, state: AptitudeFlowS
   const answered = Math.max(0, Number(results.answered_count ?? 0) - Number(results.timed_out ?? 0));
   const unanswered = Math.max(0, total - answered);
   const note = unanswered ? ` ${unanswered} unanswered ${unanswered === 1 ? "question was" : "questions were"} not scored.` : "";
-  return { text: `Test submitted. Your score is ${results.score ?? "-"}/${total}.${note}`, options: [downloadReportOption] };
+  return { text: `Test submitted. Your score is ${results.score ?? "-"}/${total}.${note}${lessonReviewText(results, state)}`, options: [downloadReportOption, ...lessonReviewOptions(state)] };
+}
+
+function lessonReviewText(results: Record<string, any>, state: AptitudeFlowState): string {
+  if (!state.contextualLesson && !state.contextualChapter) return "";
+  const rows = Array.isArray(results.questions) ? results.questions : [];
+  const total = rows.length;
+  const correct = rows.filter((row: any) => row.is_correct).length;
+  const topic = rows[0]?.topic || state.question?.topic || "this topic";
+  return `\n\n${total && correct / total < 0.7 ? `Review focus: ${topic} (${correct}/${total} correct).` : `You practised ${topic} (${correct}/${total} correct).`}`;
+}
+
+function lessonReviewOptions(state: AptitudeFlowState) {
+  const course = state.contextualLesson?.course || state.contextualChapter?.course;
+  const lesson = state.contextualLesson?.lesson || state.contextualChapter?.returnLesson;
+  return course && lesson ? [{ label: "Back to lesson", value: `revise_lesson:${course}:${lesson}` }] : [];
+}
+
+function exitResetState(state: AptitudeFlowState): AptitudeFlowState {
+  return {
+    step: "awaiting_mode",
+    sessionToken: state.sessionToken,
+    ...(state.contextualLesson ? { contextualLesson: state.contextualLesson } : {}),
+    ...(state.contextualChapter ? { contextualChapter: state.contextualChapter } : {}),
+  };
+}
+
+function exitResetOptions(state: AptitudeFlowState): ChatOption[] {
+  return [...MODE_OPTIONS, ...lessonReviewOptions(state)];
 }
 
 async function finishExpiredTest(state: AptitudeFlowState) {
@@ -160,6 +206,8 @@ async function startTest(state: AptitudeFlowState, user?: User) {
     learner_level: learnerLevel("aptitude_agent"),
     ...(goal ? { target_role: goal.targetRole, target_skills: goal.skills } : {}),
   };
+  if (state.contextualLesson) payload.contextual_lesson = state.contextualLesson;
+  if (state.contextualChapter) payload.contextual_chapter = state.contextualChapter;
   if (state.mode === "category_practice") Object.assign(payload, { category: state.category, level: state.level, ...(state.topics?.length ? { topics: state.topics } : {}) });
   const created = await createAptitudeTest(state.sessionToken!, payload);
   const question = await getAptitudeQuestion(state.sessionToken!, created.test_id);
@@ -190,16 +238,43 @@ async function handleCompanyPractice(state: AptitudeFlowState, practice: Practic
 }
 
 /** `practice` is set only when a Company Prep lesson opens the chat; without it this is the usual opening. */
-export async function openAptitudeChat(user: User, practice?: PracticeContext) {
-  const state = createInitialAptitudeState();
-  try { const { sessionToken } = await ensureAptitudeSession(user); localStorage.setItem(`digidara_aptitude_token_${user.email.toLowerCase()}`, sessionToken);
-    if (practice) return { state: { ...state, sessionToken, practice }, messages: [practiceWelcome(practice, user.name.split(" ")[0])] };
-    return { state: { ...state, sessionToken }, messages: [initialAptitudeMessage(user)] }; }
-  catch (error) { return { state, messages: [{ text: `I could not connect to Aptitude: ${(error as Error).message}`, options: [{ label: "Try again", value: "retry" }] }] }; }
+export async function openAptitudeChat(user: User, context?: PracticeContext | { course: string; lesson: string; title?: string; category?: string; topic?: string } | { course: string; chapter: string; title: string; category: string; topics: string[]; returnLesson?: string }) {
+  const practice = context && "source" in context ? context : undefined;
+  const contextualChapter = context && "chapter" in context ? context : undefined;
+  const contextualLesson = context && !("source" in context) && "lesson" in context ? context : undefined;
+  const state: AptitudeFlowState = {
+    ...createInitialAptitudeState(),
+    ...(practice ? { practice } : {}),
+    ...(contextualChapter ? { contextualChapter } : {}),
+    ...(contextualLesson ? { contextualLesson } : {}),
+  };
+  try {
+    const { sessionToken } = await ensureAptitudeSession(user);
+    localStorage.setItem(`digidara_aptitude_token_${user.email.toLowerCase()}`, sessionToken);
+    if (practice) return { state: { ...state, sessionToken }, messages: [practiceWelcome(practice, user.name.split(" ")[0])] };
+    if (contextualChapter) {
+      return { state: { ...state, sessionToken }, messages: [contextualChapterReadyMessage(contextualChapter)] };
+    }
+    if (contextualLesson) {
+      return { state: { ...state, sessionToken }, messages: [contextualLessonReadyMessage(contextualLesson)] };
+    }
+    return { state: { ...state, sessionToken }, messages: [initialAptitudeMessage(user)] };
+  }
+  catch (error) {
+    return {
+      state: { ...state, connectError: (error as Error).message },
+      messages: [{ text: `I could not connect to Aptitude: ${(error as Error).message}`, options: [{ label: "Try again", value: RETRY_CONNECT_APTITUDE }] }],
+    };
+  }
 }
 
 export async function handleAptitudeText(state: AptitudeFlowState, text: string, user?: User): Promise<{ state: AptitudeFlowState; messages: AptitudeFlowMessage[] }> {
   const value = text.trim();
+  if (value === RETRY_CONNECT_APTITUDE) {
+    if (state.sessionToken && !state.connectError) return { state, messages: [] };
+    if (!user) return { state, messages: [{ text: "Please sign in to connect to Aptitude." }] };
+    return await openAptitudeChat(user, state.practice ?? state.contextualChapter ?? state.contextualLesson);
+  }
   // Company Prep start: handled once, then the chat is an ordinary Aptitude chat.
   if (state.practice) {
     const practice = state.practice;
@@ -207,10 +282,32 @@ export async function handleAptitudeText(state: AptitudeFlowState, text: string,
     if (value.startsWith(`${PRACTICE_START}:`)) return await handleCompanyPractice(state, practice, value, user);
     if (value === PRACTICE_MENU) return { state, messages: [user ? initialAptitudeMessage(user) : { text: "What would you like to practice?", options: MODE_OPTIONS }] };
   }
+  if ((state.contextualLesson || state.contextualChapter) && state.step === "awaiting_mode") {
+    if (state.contextualChapter && value === START_CONTEXTUAL_CHAPTER) {
+      return await startTestWithRetry({ ...state, mode: "category_practice" }, user);
+    }
+    if (state.contextualLesson && value === START_CONTEXTUAL_LESSON) {
+      return await startTestWithRetry({ ...state, mode: "category_practice" }, user);
+    }
+    if (value !== RETRY_START_TEST) {
+      if (/^(?:mixed|category_practice|category practice)$/i.test(value)) {
+        state = { ...state, contextualLesson: undefined, contextualChapter: undefined };
+      } else {
+        return { state, messages: [state.contextualChapter
+          ? contextualChapterReadyMessage(state.contextualChapter)
+          : contextualLessonReadyMessage(state.contextualLesson!)] };
+      }
+    }
+  }
   try {
     // Reuses the already-chosen mode/category/level/language on `state` -- the student
     // never has to reconfigure the test just because generation failed once.
-    if (value === RETRY_START_TEST) return await startTestWithRetry(state, user);
+    if (value === RETRY_START_TEST) {
+      if (state.testId && (state.step === "awaiting_question" || state.step === "awaiting_next_question")) {
+        return { state, messages: state.question ? [questionMessage(state.question)] : [] };
+      }
+      return await startTestWithRetry(state, user);
+    }
     const restartRequested = /^(?:(?:start|begin|take)\s+(?:a\s+)?(?:new|another)\s+(?:test|practice)|restart(?:\s+(?:test|practice))?|new\s+(?:test|practice))$/i.test(value);
     if (restartRequested) {
       if (state.testId && state.sessionToken && state.step !== "completed") {
@@ -232,16 +329,16 @@ export async function handleAptitudeText(state: AptitudeFlowState, text: string,
         // learner still needs the Exit action to dismiss the stale panel.
         if (/test_not_active|test_timed_out|cannot be exited|assessment time has expired/i.test((error as Error).message || "")) {
           return {
-            state: { step: "awaiting_mode" as const, sessionToken: state.sessionToken },
-            messages: [{ text: "This test has already ended. You can start a new Category or Mixed Test.", options: [{ label: "Mixed Test", value: "mixed" }, { label: "Category Practice", value: "category_practice" }] }],
+            state: exitResetState(state),
+            messages: [{ text: "This test has already ended. You can start a new Category or Mixed Test.", options: exitResetOptions(state) }],
           };
         }
         throw error;
       }
       if (result.status !== "abandoned") throw new Error("The test could not be exited. Please try again.");
       return {
-        state: { step: "awaiting_mode" as const, sessionToken: state.sessionToken },
-        messages: [{ text: exitScoreText(result), options: [{ label: "Mixed Test", value: "mixed" }, { label: "Category Practice", value: "category_practice" }] }],
+        state: exitResetState(state),
+        messages: [{ text: exitScoreText(result), options: exitResetOptions(state) }],
       };
     }
     if (/^finish test$/i.test(value) && state.testId && state.sessionToken && state.step === "awaiting_question") {
@@ -257,7 +354,8 @@ export async function handleAptitudeText(state: AptitudeFlowState, text: string,
       const binary = Uint8Array.from(atob(report.data), (character) => character.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([binary], { type: "application/pdf" }));
       const link = document.createElement("a"); link.href = url; link.download = report.filename || "aptitude-report.pdf"; link.click(); URL.revokeObjectURL(url);
-      return { state, messages: [{ text: "Your Aptitude test report has been downloaded." }] };
+      const backOptions = lessonReviewOptions(state);
+      return { state, messages: [{ text: "Your Aptitude test report has been downloaded.", ...(backOptions.length ? { options: backOptions } : {}) }] };
     }
     if (state.tokenInterrupted) {
       if (!/continue|resume/i.test(value)) return { state, messages: [{ text: "Top up your points, then choose Continue Test to restore the current question and timer.", options: resumeOptions }] };
@@ -374,8 +472,8 @@ export async function handleAptitudeText(state: AptitudeFlowState, text: string,
     }
     if (state.testId && isTestEnded(error)) {
       return {
-        state: { step: "awaiting_mode" as const, sessionToken: state.sessionToken },
-        messages: [{ text: "This test has already ended, for example because a new test was started. You can start a new Category or Mixed Test.", options: [{ label: "Mixed Test", value: "mixed" }, { label: "Category Practice", value: "category_practice" }] }],
+        state: exitResetState(state),
+        messages: [{ text: "This test has already ended, for example because a new test was started. You can start a new Category or Mixed Test.", options: exitResetOptions(state) }],
       };
     }
     return { state, messages: [{ text: `Aptitude request failed: ${(error as Error).message}` }] };

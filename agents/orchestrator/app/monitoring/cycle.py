@@ -17,6 +17,9 @@ _LINE = re.compile(r"^(?P<service>[\w-]+?)(?:-\d+)?\s+\|\s?(?P<text>.*)$")
 _ERROR = re.compile(r'\b(?:ERROR|CRITICAL|FATAL)\b|"(?:level|severity)"\s*:\s*"(?:error|critical)"', re.IGNORECASE)
 _EXCEPTION = re.compile(r"^(?:[\w.]+\.)?\w*(?:Error|Exception|Timeout|Refused)\b.*")
 # Logged as errors, handled by retrying, and not a failure the learner sees.
+# A structured log line that states its own routine level is not a failure,
+# even when its text contains the word "error" (a field name, a request path).
+_ROUTINE_LEVEL = re.compile(r'^\{.*"(?:level|severity)"\s*:\s*"(?:debug|info)"', re.IGNORECASE)
 _EXPECTED = re.compile(r"Question validation failed|sqlalche\.me/")
 # A heartbeat that fails during a deploy's restart, and is simply sent again next
 # time: its message and whole traceback are not a failure.
@@ -56,7 +59,7 @@ def read_logs(lines) -> list[tuple[str, str, str]]:
             # The last line of a traceback says what actually went wrong.
             in_traceback.discard(name)
             found.append((service.ERROR, name, text))
-        elif name not in in_traceback and _ERROR.search(text) and not _EXPECTED.search(text):
+        elif name not in in_traceback and _ERROR.search(text) and not _EXPECTED.search(text) and not _ROUTINE_LEVEL.match(text):
             found.append((service.WARNING, name, text))
     return found
 

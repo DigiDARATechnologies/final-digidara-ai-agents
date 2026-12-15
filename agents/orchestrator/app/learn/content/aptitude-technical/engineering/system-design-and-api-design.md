@@ -1,6 +1,10 @@
 ---
 title: System design and API design fundamentals
 summary: How to approach a system design question — requirements, estimates, components, data model, scaling — with a URL shortener example, and REST API design: resources, methods, status codes, versioning, pagination and security.
+agent_category: Technical Aptitude
+agent_topic:
+- System Design Fundamentals
+- API Design
 takeaways:
 - Start with requirements and rough numbers before drawing boxes
 - Typical building blocks: load balancer, app servers, cache, database, queue, CDN

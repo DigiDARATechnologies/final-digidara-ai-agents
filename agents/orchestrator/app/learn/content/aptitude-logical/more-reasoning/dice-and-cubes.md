@@ -1,6 +1,9 @@
 ---
 title: Dice and cubes
 summary: Solve questions on opposite faces of a dice and on painted cubes cut into smaller cubes.
+agent_category: Logical Reasoning
+agent_topic:
+- Grid Shifting & Cubes
 takeaways:
 - On a standard die, opposite faces add to 7
 - A painted cube cut into n x n x n small cubes has 8 corners with three painted faces

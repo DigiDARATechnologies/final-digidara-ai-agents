@@ -1,6 +1,9 @@
 ---
 title: Problems on trains
 summary: Handle trains crossing poles, platforms and each other, with unit conversion between km/h and m/s.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Trains
 takeaways:
 - km/h to m/s: multiply by 5/18; m/s to km/h: multiply by 18/5
 - Crossing a pole means covering its own length; crossing a platform means length plus platform

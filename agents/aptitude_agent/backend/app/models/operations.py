@@ -147,7 +147,7 @@ class AIUsageEvent(db.Model):
     input_tokens = db.Column(db.Integer, default=0, nullable=False)
     output_tokens = db.Column(db.Integer, default=0, nullable=False)
     total_tokens = db.Column(db.Integer, default=0, nullable=False)
-    estimated_cost_usd = db.Column(db.Numeric(14, 8), default=0, nullable=False)
+    estimated_cost_usd = db.Column(db.Numeric(14, 8), default=0, nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     __table_args__ = (
         db.Index("ix_ai_usage_student_created", "student_id", "created_at"),

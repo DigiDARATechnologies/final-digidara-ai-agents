@@ -1,4 +1,4 @@
-import { releaseWarmMicrophone, warmMicrophone } from "../lib/micWarm";
+import { releaseWarmMicrophone, SPEAKING_MICROPHONE_CONSTRAINTS, warmMicrophone } from "../lib/micWarm";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Agent, Chat, ChatOption, User } from "../types";
 import { DEFAULT_AGENT, findAgent } from "../data/agents";
@@ -11,7 +11,7 @@ import { GdLiveRoom } from "./GdLiveRoom";
 import type { GdTurnItem } from "../lib/communicationApi";
 import { playCoachSpeech, stopCoachAudio } from "../lib/coachVoice";
 import { isSpeaking, speakNatural, stopSpeaking } from "../lib/voiceEngine";
-import { watchForSpeech } from "../lib/voiceActivity";
+import { watchSpeakingBargeIn } from "../lib/speakingBargeIn";
 import { recognitionLocale } from "../lib/voicePrefs";
 import { parseSpeakingTurn, speakingTurnSpeech } from "../lib/speakingTurn";
 import { isHoldRequest, joinAnswer, withoutHoldPhrase } from "../lib/holdPhrase";
@@ -225,6 +225,7 @@ export default function ChatView({
   // result callback recognize and drop those now-stale updates.
   const voiceSessionRef = useRef(0);
   const immersiveInterruptRef = useRef<(() => void) | null>(null);
+  const immersiveRetryRef = useRef<(() => void) | null>(null);
   const silenceTimerRef = useRef<number | undefined>(undefined);
 
   const orbRef = useRef<HTMLButtonElement | null>(null);
@@ -281,6 +282,14 @@ export default function ChatView({
     const now = Date.now();
     if (voiceOnly && now - lastMicTapRef.current < MIC_DOUBLE_TAP_MS) return;
     lastMicTapRef.current = now;
+    if (immersiveSpeaking && agentSpeaking && immersiveInterruptRef.current) {
+      immersiveInterruptRef.current();
+      return;
+    }
+    if (immersiveSpeaking && !speech.listening && !speech.transcribing && immersiveRetryRef.current) {
+      immersiveRetryRef.current();
+      return;
+    }
     stopCoachAudio();
     setAgentSpeaking(false);
     if (speech.transcribing) return;
@@ -511,12 +520,23 @@ export default function ChatView({
             setHolding(false);
           }
           // Recording mode delivers the whole answer once, after the pause that
-          // ended the recording: send it straight away.
-          if (final && next && speech.recordingMode) submitSpokenTurn();
+          // ended the recording: send it straight away. If it came back empty,
+          // rebase the silence timer so "Are you here?" does not fire immediately.
+          if (final && speech.recordingMode) {
+            if (next) {
+              submitSpokenTurn();
+            } else {
+              promptFinishedAt = Date.now();
+            }
+          }
         },
         {
           autoStopOnSilence: true,
           silenceMs: SPEAKING_AUTO_SEND_MS,
+          requireSpeech: true,
+          noiseGate: true,
+          microphoneConstraints: SPEAKING_MICROPHONE_CONSTRAINTS,
+          vadOptions: { minLevel: 0.02, aboveNoise: 2.8, voiceBand: 0.48, holdFrames: 4 },
           // The live transcript taken as they went quiet is the answer: no wait.
           finalFromPreview: true,
           onSilenceCountdown: setAutoSendIn,
@@ -573,14 +593,14 @@ export default function ChatView({
                 if (!submitted && coachAudioActive && voiceSessionRef.current === session) setAgentSpeaking(true);
               },
               onEnd: () => {
-                if (!coachAudioActive) return;
+                if (!coachAudioActive || submitted || voiceSessionRef.current !== session) return;
                 coachAudioActive = false;
                 isNudging = false;
                 promptFinishedAt = Date.now();
                 window.setTimeout(startListening, 300);
               },
               onError: () => {
-                if (!coachAudioActive) return;
+                if (!coachAudioActive || submitted || voiceSessionRef.current !== session) return;
                 coachAudioActive = false;
                 isNudging = false;
                 promptFinishedAt = Date.now();
@@ -608,14 +628,14 @@ export default function ChatView({
                 if (!submitted && coachAudioActive && voiceSessionRef.current === session) setAgentSpeaking(true);
               },
               onEnd: () => {
-                if (!coachAudioActive) return;
+                if (!coachAudioActive || submitted || voiceSessionRef.current !== session) return;
                 coachAudioActive = false;
                 isNudging = false;
                 promptFinishedAt = Date.now();
                 window.setTimeout(startListening, 300);
               },
               onError: () => {
-                if (!coachAudioActive) return;
+                if (!coachAudioActive || submitted || voiceSessionRef.current !== session) return;
                 coachAudioActive = false;
                 isNudging = false;
                 promptFinishedAt = Date.now();
@@ -626,6 +646,12 @@ export default function ChatView({
           }
         }
       }, 250);
+    };
+
+    immersiveRetryRef.current = () => {
+      if (submitted || voiceSessionRef.current !== session) return;
+      promptFinishedAt = Date.now();
+      startListening();
     };
 
     immersiveInterruptRef.current = () => {
@@ -644,7 +670,7 @@ export default function ChatView({
     };
 
     const handleCoachDone = () => {
-      if (!coachAudioActive) return;
+      if (!coachAudioActive || submitted || voiceSessionRef.current !== session) return;
       coachAudioActive = false;
       beginListening();
     };
@@ -664,6 +690,7 @@ export default function ChatView({
       submitted = true;
       coachAudioActive = false;
       if (immersiveInterruptRef.current) immersiveInterruptRef.current = null;
+      if (immersiveRetryRef.current) immersiveRetryRef.current = null;
       window.clearInterval(silenceCheck);
       stopCoachAudio();
       setAgentSpeaking(false);
@@ -678,7 +705,7 @@ export default function ChatView({
   // speaking while the coach is talking, stop playback and listen at once.
   useEffect(() => {
     if (!immersiveSpeaking || !agentSpeaking || typing || !speech.supported) return;
-    return watchForSpeech(() => {
+    return watchSpeakingBargeIn(() => {
       immersiveInterruptRef.current?.();
     });
   }, [immersiveSpeaking, agentSpeaking, typing, speech.supported]);
@@ -732,8 +759,9 @@ export default function ChatView({
         {immersiveSpeaking && <div className="speaking-stage"><div className="speaking-stage-copy"><span>Speaking Practice</span>{speakingTurn ? <div className="speaking-turn">
           {speakingTurn.said && <div className="speaking-turn-card said"><b>You said</b><p>{speakingTurn.said}</p></div>}
           {speakingTurn.better && <div className="speaking-turn-card better"><b>Better way to say it</b><p>{speakingTurn.better}</p></div>}
+          {speakingTurn.corrected && <div className="speaking-turn-card corrected"><p>{speakingTurn.corrected}</p></div>}
           {speakingTurn.comment && <p className="speaking-turn-comment">{speakingTurn.comment}</p>}
-          <div className="speaking-turn-card next"><b>Next question</b><h2>{speakingTurn.next}</h2></div>
+          {speakingTurn.next && <div className="speaking-turn-card next"><b>Next question</b><h2>{speakingTurn.next}</h2></div>}
         </div> : <h2>{activeSpeakingPrompt}</h2>}<p>{typing ? "Coach is preparing the next question..." : agentSpeaking ? "Coach is speaking..." : speech.transcribing ? "Turning your answer into text..." : holding ? "Take your time - I'm still listening. Carry on when you're ready." : speech.listening && autoSendIn !== null ? `Sending your answer in ${autoSendIn}s - keep talking to continue.` : speech.listening ? "Listening... stop talking for 3 seconds, or tap the orb, to send. Say 'just a minute' if you need more time." : speech.error ? speech.error : speech.recordingMode ? "Tap the orb and speak your answer." : "Starting conversation..."}</p></div><button ref={orbRef} type="button" aria-label={speech.listening ? "Tap to send answer" : agentSpeaking ? "Interrupt coach" : "Start speaking"} title={speech.listening ? "Tap to send answer immediately" : agentSpeaking ? "Tap to interrupt coach" : "Tap to speak"} className={`speaking-orb${speech.listening ? " listening" : ""}`} onClick={handleMicClick} /><button type="button" className="speaking-end" onClick={() => onChooseOption("end_session")}>End Session</button></div>}
         {gdLive?.active && (
           <GdLiveRoom
@@ -807,12 +835,12 @@ export default function ChatView({
                     {!hasContextPanel && !!visibleOptions?.length && (
                       <div className="chat-options">
                         {visibleOptions.map((option) => option.href ? (
-                          <a key={option.value} className="chat-option-link" href={option.href} download={option.download ?? ""}>
+                          <a key={`${option.value}:${option.label}`} className="chat-option-link" href={option.href} download={option.download ?? ""}>
                             <strong>{option.label}</strong>
                             {option.description && <span>{option.description}</span>}
                           </a>
                         ) : (
-                          <button key={option.value} type="button" className={option.tone === "danger" ? "chat-option-danger" : undefined} disabled={!optionsActive} onClick={() => { if (agent.kind === "mock-interview") unlockSpeechSynthesis(); onChooseOption(option.value, option.label); }}>
+                          <button key={`${option.value}:${option.label}`} type="button" className={option.tone === "danger" ? "chat-option-danger" : undefined} disabled={!optionsActive} onClick={() => { if (agent.kind === "mock-interview") unlockSpeechSynthesis(); onChooseOption(option.value, option.label); }}>
                             <strong>{option.suggested && <span className="chat-option-star" aria-label="Suggested">★ </span>}{option.label}</strong>
                             {option.description && <span>{option.description}</span>}
                           </button>

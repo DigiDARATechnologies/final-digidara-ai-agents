@@ -1,6 +1,9 @@
 ---
 title: Graph algorithms
 summary: Graph representations, BFS and DFS, shortest paths (Dijkstra, Bellman–Ford, Floyd–Warshall), minimum spanning trees (Prim, Kruskal), topological sort and cycle detection.
+agent_category: Technical Aptitude
+agent_topic:
+- Graph Algorithms
 takeaways:
 - BFS finds shortest paths in unweighted graphs; DFS explores deep first and finds cycles and components
 - Dijkstra needs non-negative weights; Bellman–Ford handles negative weights

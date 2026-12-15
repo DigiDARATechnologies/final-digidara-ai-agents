@@ -33,6 +33,6 @@ def test_create_test_reads_topics_only_for_category_practice():
     source = (ROOT / "app" / "routes" / "assessment.py").read_text(encoding="utf-8")
     creation = source[source.index("def create_test"):source.index("def status")]
     assert 'if mode=="category_practice" and isinstance(raw_topics,list) else []' in creation
-    # Without topics the pool is exactly what it was before.
-    assert "topic_pool=(lesson_topics or (role_topics_for_level(" in creation
+    assert "eligible_topics=[topic for topic in eligible_topics if topic.casefold() in lesson_topic_pool]" in creation
+    assert "topic_pool=eligible_topics,strict_topic_pool=True" in creation
     assert "keep_topics=bool(lesson_topics)" in creation

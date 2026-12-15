@@ -43,6 +43,7 @@ export type CommunicationStep =
   | "awaiting_pronunciation_mode"
   | "awaiting_gd_difficulty"
   | "awaiting_gd_topic"
+  | "awaiting_gd_custom_topic"
   | "writing_turn"
   | "writing_result"
   | "writing_chat_turn"
@@ -190,10 +191,34 @@ function deduplicateReaction(reaction: string, nextQuestion: string): string {
 function speakingCoachReply(answer: string, feedback: SpeakingTurnResult["feedback"], nextQuestion: string): string {
   const rawReaction = String(feedback?.reaction || "You're doing well!").trim();
   const reaction = deduplicateReaction(rawReaction, nextQuestion);
-  const corrected = String(feedback?.corrected_answer || "").trim();
-  const hasCorrection = Boolean(corrected && normalizedSentence(corrected) !== normalizedSentence(answer));
+  const severity = String(feedback?.severity || "").trim().toLowerCase();
+  const rawCorrected = String(feedback?.corrected_answer || "").trim();
+  const rawBetter = String(feedback?.better_natural_answer || rawCorrected || "").trim();
+
+  let better = "";
+  let corrected = "";
+  if (severity === "none" || severity === "minor") {
+    better = "";
+    corrected = "";
+  } else if (severity === "major") {
+    if (rawCorrected && normalizedSentence(rawCorrected) !== normalizedSentence(answer)) {
+      corrected = rawCorrected;
+    }
+  } else {
+    const candidate = rawBetter || rawCorrected;
+    if (candidate && normalizedSentence(candidate) !== normalizedSentence(answer)) {
+      better = candidate;
+    }
+  }
+
   // Shown as separate parts in Speaking Practice (lib/speakingTurn.ts).
-  return formatSpeakingTurn({ said: answer.trim(), better: hasCorrection ? corrected : "", comment: reaction, next: nextQuestion });
+  return formatSpeakingTurn({
+    said: answer.trim(),
+    better,
+    ...(corrected ? { corrected } : {}),
+    comment: reaction,
+    next: nextQuestion,
+  });
 }
 
 
@@ -740,11 +765,18 @@ export async function handleCommunicationText(
     const selectedDiff: Difficulty = (["easy", "medium", "hard"].includes(command) ? command : "medium") as Difficulty;
     try {
       const { topics } = await getGdTopics(state.authToken!, selectedDiff);
-      const topicOptions: ChatOption[] = (topics || []).slice(0, 6).map((t, idx) => ({
-        label: t.title,
-        value: `gd_topic_${idx}`,
-        description: t.description,
-      }));
+      const topicOptions: ChatOption[] = [
+        ...(topics || []).slice(0, 6).map((t, idx) => ({
+          label: t.title,
+          value: `gd_topic_${idx}`,
+          description: t.description,
+        })),
+        {
+          label: "Custom Topic",
+          value: "gd_custom_topic",
+          description: "Enter your own Group Discussion topic",
+        },
+      ];
       return {
         state: { ...state, difficulty: selectedDiff, step: "awaiting_gd_topic", gdTopics: topics },
         messages: [{
@@ -758,9 +790,23 @@ export async function handleCommunicationText(
   }
 
   if (state.step === "awaiting_gd_topic") {
+    if (command === "gd_custom_topic") {
+      return {
+        state: { ...state, step: "awaiting_gd_custom_topic" },
+        messages: [{
+          text: "Enter your custom Group Discussion topic below and click Start Discussion.",
+        }],
+      };
+    }
     const match = /^gd_topic_(\d+)$/.exec(command);
     const chosen = match ? state.gdTopics?.[Number(match[1])] : undefined;
     const topicTitle = chosen?.title || trimmed;
+    if (!topicTitle) {
+      return {
+        state,
+        messages: [{ text: "Please select a topic or click Custom Topic to enter your own." }],
+      };
+    }
     const topicDescription = chosen?.description || `Discuss: ${topicTitle}`;
     const topicSource = chosen?.source || "custom";
     try {
@@ -769,6 +815,66 @@ export async function handleCommunicationText(
         topicTitle,
         topicDescription,
         topicSource,
+        totalRounds: 3,
+      });
+      return {
+        state: {
+          ...state,
+          step: "gd_turn",
+          activeModule: "gd",
+          sessionId: result.session_id,
+          turnNumber: result.current_round,
+          totalTurns: result.total_rounds,
+          gdTopicTitle: topicTitle,
+          gdTopics: undefined,
+          gdTurns: result.turns,
+          gdNewTurns: result.turns,
+        },
+        messages: [{
+          text: `**Topic:** ${topicTitle}\n\n${formatGdTurns(result.turns, result.current_round, result.total_rounds)}`,
+          options: [{ label: "End session", value: "end_session" }],
+        }],
+      };
+    } catch (error) {
+      return showMenu(state, `Could not start Group Discussion: ${(error as Error).message}`);
+    }
+  }
+
+  if (state.step === "awaiting_gd_custom_topic") {
+    if (command === "gd_back_to_topics") {
+      const topicOptions: ChatOption[] = [
+        ...(state.gdTopics || []).slice(0, 6).map((t, idx) => ({
+          label: t.title,
+          value: `gd_topic_${idx}`,
+          description: t.description,
+        })),
+        {
+          label: "Custom Topic",
+          value: "gd_custom_topic",
+          description: "Enter your own Group Discussion topic",
+        },
+      ];
+      return {
+        state: { ...state, step: "awaiting_gd_topic" },
+        messages: [{
+          text: `Pick a Group Discussion topic below, or click Custom Topic:`,
+          options: topicOptions,
+        }],
+      };
+    }
+    if (!trimmed) {
+      return {
+        state,
+        messages: [{ text: "Please enter a topic before starting the discussion." }],
+      };
+    }
+    const topicTitle = trimmed.slice(0, 200);
+    try {
+      const result = await startGd(state.authToken!, {
+        difficulty: state.difficulty,
+        topicTitle,
+        topicDescription: `Discuss: ${topicTitle}`,
+        topicSource: "custom",
         totalRounds: 3,
       });
       return {
@@ -1070,7 +1176,7 @@ export async function handleCommunicationText(
           }],
         };
       }
-      const nextQuestion = result.next_question || "Tell me more.";
+      const nextQuestion = result.next_question ?? "";
       const coachReply = speakingCoachReply(trimmed, result.feedback, nextQuestion);
       return {
         state: {

@@ -1,6 +1,9 @@
 ---
 title: Para jumbles and sentence ordering
 summary: Put jumbled sentences in the right order by finding the opening, the links and the conclusion.
+agent_category: Verbal Ability
+agent_topic:
+- Para Jumbles
 takeaways:
 - Find the sentence that introduces the topic; it needs no earlier sentence
 - Pronouns and connectors show the link between sentences

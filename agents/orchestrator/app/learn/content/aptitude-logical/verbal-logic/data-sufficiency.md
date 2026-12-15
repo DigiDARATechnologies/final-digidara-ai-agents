@@ -1,6 +1,9 @@
 ---
 title: Data sufficiency
 summary: Decide whether the given statements are enough to answer a question, without necessarily solving it.
+agent_category: Logical Reasoning
+agent_topic:
+- Data Sufficiency
 takeaways:
 - You only decide if the data is enough; you do not need the final answer
 - Test each statement alone, then both together

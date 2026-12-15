@@ -1,6 +1,9 @@
 ---
 title: Problems on ages
 summary: Turn age sentences into equations: present, past and future ages and ratios.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Ages
 takeaways:
 - Let the unknown age be x and write every other age in terms of x
 - After n years add n to each person; n years ago subtract n

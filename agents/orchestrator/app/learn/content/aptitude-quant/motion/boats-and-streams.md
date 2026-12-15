@@ -1,6 +1,9 @@
 ---
 title: Boats and streams
 summary: Work with downstream and upstream speeds to find the boat's speed in still water and the speed of the stream.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Boats & Streams
 takeaways:
 - Downstream speed = boat + stream; upstream speed = boat - stream
 - Boat speed = (downstream + upstream) / 2; stream speed = (downstream - upstream) / 2

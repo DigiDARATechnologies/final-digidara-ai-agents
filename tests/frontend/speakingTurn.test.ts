@@ -19,6 +19,19 @@ test('without a correction only the other parts are shown', () => {
   expect(parsed).toEqual({ ...turn, better: '' });
 });
 
+test('statement-only turns without a next question format, parse, and speak cleanly', () => {
+  const statementTurn = {
+    said: 'Tell me something interesting.',
+    better: '',
+    comment: 'Octopuses have three hearts and two stop beating when they swim.',
+    next: '',
+  };
+  const formatted = formatSpeakingTurn(statementTurn);
+  expect(formatted).not.toContain('Next question:');
+  expect(parseSpeakingTurn(formatted)).toEqual(statementTurn);
+  expect(speakingTurnSpeech(statementTurn)).toBe('Octopuses have three hearts and two stop beating when they swim.');
+});
+
 test('other messages are not speaking turns', () => {
   expect(parseSpeakingTurn('Tell me about yourself.')).toBeNull();
 });
@@ -77,4 +90,36 @@ test('"hold on, I am not completing" is a continuation of the previous question'
   // An ordinary new question is not a continuation.
   expect(isContinuation('what is the resume builder')).toBe(false);
   expect(isContinuation('how long should I wait for results')).toBe(false);
+});
+
+test('severity-based speakingTurn handles none/minor, medium, and major corrections', () => {
+  const { formatSpeakingTurn, parseSpeakingTurn, speakingTurnSpeech } =
+    jest.requireActual('../../src/lib/speakingTurn') as typeof import('../../src/lib/speakingTurn');
+
+  // None / Minor: no correction displayed or spoken
+  const cleanTurn = { said: 'I am having two brothers.', better: '', comment: 'Nice!', next: 'Are you close?' };
+  expect(speakingTurnSpeech(cleanTurn)).toBe('Nice! Are you close?');
+  expect(parseSpeakingTurn(formatSpeakingTurn(cleanTurn))).toEqual(cleanTurn);
+
+  // Medium: "Better way to say it" displayed and spoken with prefix
+  const mediumTurn = {
+    said: 'Yesterday I go to office.',
+    better: 'Yesterday, I went to the office.',
+    comment: 'Good!',
+    next: 'What did you work on?',
+  };
+  expect(speakingTurnSpeech(mediumTurn)).toBe('Good! A better way to say it: Yesterday, I went to the office. What did you work on?');
+
+  // Major: corrected sentence only, spoken without "A better way to say it:" prefix
+  const majorTurn = {
+    said: "I didn't went there because I was not know.",
+    better: '',
+    corrected: "I didn't go there because I didn't know.",
+    comment: 'I understand!',
+    next: 'What happened next?',
+  };
+  const formattedMajor = formatSpeakingTurn(majorTurn);
+  expect(formattedMajor).not.toContain('Better way to say it');
+  expect(parseSpeakingTurn(formattedMajor)).toEqual(majorTurn);
+  expect(speakingTurnSpeech(majorTurn)).toBe("I understand! I didn't go there because I didn't know. What happened next?");
 });

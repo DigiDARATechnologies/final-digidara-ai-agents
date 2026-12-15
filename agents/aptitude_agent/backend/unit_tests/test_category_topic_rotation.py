@@ -241,3 +241,25 @@ def test_mixed_and_category_sessions_have_no_duplicate_topics_and_balance_over_t
             assert .30<=ratio<=.40
         else:
             assert .35<=ratio<=.65
+
+
+def test_single_slot_mixed_category_with_preferred_topics_does_not_fail(monkeypatch):
+    from types import SimpleNamespace
+    from backend.app.services import topic_selection_service
+
+    monkeypatch.setattr(topic_selection_service, "_recent_history_row", lambda *_: None)
+    monkeypatch.setattr(
+        topic_selection_service,
+        "current_app",
+        SimpleNamespace(logger=SimpleNamespace(info=lambda *a, **k: None)),
+    )
+    selected = topic_selection_service.select_topics_for_attempt(
+        "learner-1",
+        "Verbal Ability",
+        "Mixed",
+        1,
+        apply_priority_weighting=False,
+        preferred_topics={"spelling"},
+    )
+    assert len(selected) == 1
+    assert selected[0].casefold() == "spelling"

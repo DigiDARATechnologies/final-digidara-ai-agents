@@ -1,6 +1,9 @@
 ---
 title: Ranking and order
 summary: Find positions from the left and right, count people in between, and order people by comparing them.
+agent_category: Logical Reasoning
+agent_topic:
+- Ranking & Ordering
 takeaways:
 - Total = position from one end + position from the other end - 1
 - People between two positions = difference of positions - 1

@@ -1,6 +1,9 @@
 ---
 title: Reading comprehension
 summary: Read faster and answer main idea, detail, inference and vocabulary questions with confidence.
+agent_category: Verbal Ability
+agent_topic:
+- Reading Comprehension
 takeaways:
 - Read the passage once for the main idea, then answer by locating the proof
 - Eliminate options that are too extreme, out of scope or opposite

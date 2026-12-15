@@ -197,6 +197,64 @@ def _add_proctoring_context(agent_name: str, envelope: dict, user_id: str) -> No
         envelope["proctoring"] = state
 
 
+def _add_aptitude_sources(envelope: dict, user_id: str) -> None:
+    """Attach only server-resolved Learning Hub material to Aptitude tests."""
+    if envelope.get("action") != "create_test":
+        return
+    from app.learn import service as learn_service
+
+    payload = envelope.get("payload")
+    if not isinstance(payload, dict):
+        return
+    # Browser-supplied markdown, source catalogs, and completion claims are never trusted.
+    payload.pop("aptitude_sources", None)
+    payload.pop("studied_topics", None)
+    payload.pop("lesson_context", None)
+    payload.pop("chapter_contexts", None)
+    contextual = payload.get("contextual_lesson")
+    contextual_chapter = payload.get("contextual_chapter")
+    if contextual and contextual_chapter:
+        raise HTTPException(400, "Choose either lesson practice or chapter practice.")
+    if contextual:
+        if not isinstance(contextual, dict):
+            raise HTTPException(400, "The selected Learning Hub lesson is invalid.")
+        course = str(contextual.get("course") or "")
+        lesson_id = str(contextual.get("lesson") or "")
+        try:
+            resolved_lesson = learn_service.aptitude_lesson_context(
+                course, lesson_id, user_id=user_id
+            )
+        except learn_service.LearnError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        payload["contextual_lesson"] = {
+            "course": resolved_lesson["course"],
+            "lesson": resolved_lesson["lesson"],
+            "title": resolved_lesson["title"],
+            "category": resolved_lesson["agent_category"],
+            "topic": resolved_lesson["agent_topic"],
+        }
+        payload["lesson_context"] = resolved_lesson
+    if contextual_chapter:
+        if not isinstance(contextual_chapter, dict):
+            raise HTTPException(400, "The selected Learning Hub chapter is invalid.")
+        try:
+            resolved_chapter = learn_service.aptitude_chapter_context(
+                user_id,
+                str(contextual_chapter.get("course") or ""),
+                str(contextual_chapter.get("chapter") or ""),
+            )
+        except learn_service.LearnError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        payload["contextual_chapter"] = {
+            "course": resolved_chapter["course"],
+            "chapter": resolved_chapter["chapter"],
+            "title": resolved_chapter["title"],
+        }
+        payload["chapter_contexts"] = resolved_chapter["lessons"]
+    payload["aptitude_sources"] = learn_service.aptitude_sources()
+    payload["studied_topics"] = learn_service.completed_aptitude_topics(user_id)
+
+
 @router.post("/agents/{agent_name}/invoke")
 async def invoke_registered_agent(agent_name: str, request: Request) -> Response:
     """Forward JSON or multipart bodies only to a live registry endpoint."""
@@ -350,6 +408,8 @@ def _prepare(agent_name: str, body: bytes, envelope, user, content_type: str | N
             logger.warning("assessment settings not applied: agent=%s action=%s", agent_name, action_name, exc_info=True)
         _add_learner_context(agent_name, envelope, user_id, user_org.id if user_org else None)
         _add_proctoring_context(agent_name, envelope, user_id)
+        if agent_name == "aptitude_agent":
+            _add_aptitude_sources(envelope, user_id)
         body = json.dumps(envelope).encode("utf-8")
     return user_id, action_name, payer_id, charge_org_id, is_free_action, is_billable, is_multipart, headers, body
 

@@ -1,6 +1,10 @@
 ---
 title: Greedy algorithms and dynamic programming
 summary: When a greedy choice works (activity selection, fractional knapsack, Huffman) and when you need dynamic programming — overlapping subproblems, memoisation and tabulation, with climbing stairs, coin change, 0/1 knapsack and LCS.
+agent_category: Technical Aptitude
+agent_topic:
+- Greedy Algorithms
+- Dynamic Programming
 takeaways:
 - Greedy picks the best option now and never looks back; it works only when that is provably optimal
 - DP solves each subproblem once and stores the result

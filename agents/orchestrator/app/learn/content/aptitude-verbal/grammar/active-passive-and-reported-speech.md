@@ -1,6 +1,10 @@
 ---
 title: Active and passive voice, reported speech
 summary: Convert between active and passive voice, and between direct and indirect speech.
+agent_category: Verbal Ability
+agent_topic:
+- Active & Passive Voice
+- Direct & Indirect Speech
 takeaways:
 - Passive voice puts the receiver of the action first: be + past participle
 - Keep the same tense when changing voice

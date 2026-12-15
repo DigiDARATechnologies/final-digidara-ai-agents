@@ -1,6 +1,9 @@
 ---
 title: Mensuration: area and volume
 summary: Use the standard formulas for 2D shapes and 3D solids, including circles, cylinders, cones and spheres.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Mensuration
 takeaways:
 - Learn the area and perimeter formulas for rectangle, triangle and circle
 - Volume of a cylinder is pi r squared h; a cone is one third of that

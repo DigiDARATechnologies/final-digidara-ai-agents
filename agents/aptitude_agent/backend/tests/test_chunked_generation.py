@@ -56,6 +56,7 @@ def test_a_small_test_keeps_its_single_request(app, monkeypatch):
 
 def test_a_ten_question_test_is_written_three_questions_per_request(app, monkeypatch):
     calls = []
+    app.config["QUESTION_GENERATION_CHUNK_SIZE"] = 3
     monkeypatch.setattr(service, "generate_questions", fake_generator(calls))
     with app.app_context():
         questions, _, _ = service.generate_question_set([slot(i) for i in range(10)], avoid_questions=[], deadline=time.monotonic() + 60)
@@ -65,6 +66,7 @@ def test_a_ten_question_test_is_written_three_questions_per_request(app, monkeyp
 
 def test_a_sixty_question_test_is_twenty_parallel_chunks_in_order(app, monkeypatch):
     calls = []
+    app.config["QUESTION_GENERATION_CHUNK_SIZE"] = 3
     monkeypatch.setattr(service, "generate_questions", fake_generator(calls))
     with app.app_context():
         questions, model, usage = service.generate_question_set([slot(i) for i in range(60)], avoid_questions=[], deadline=time.monotonic() + 60)
@@ -75,11 +77,77 @@ def test_a_sixty_question_test_is_twenty_parallel_chunks_in_order(app, monkeypat
 
 def test_a_failed_chunk_is_retried_once_instead_of_failing_the_test(app, monkeypatch):
     calls = []
+    app.config["QUESTION_GENERATION_CHUNK_SIZE"] = 3
     monkeypatch.setattr(service, "generate_questions", fake_generator(calls, fail_first_call_for="Topic 21"))
     with app.app_context():
         questions, _, _ = service.generate_question_set([slot(i) for i in range(30)], avoid_questions=[], deadline=time.monotonic() + 60)
     assert len(questions) == 30
-    assert sum(1 for c in calls if c[0] == "Topic 21") == 2
+    assert calls.count(["Topic 21", "Topic 22", "Topic 23"]) == 1
+    # The retry keeps the failed slots but rotates them to fresh topics.
+    assert len(calls) == 11
+
+
+def test_source_context_stays_with_slots_across_chunk_retry_and_duplicate_repair(app, monkeypatch):
+    calls = []
+    app.config["QUESTION_GENERATION_CHUNK_SIZE"] = 3
+    prompts = []
+    attempts_by_chunk = {}
+
+    def source_aware_generator(slots, avoid_questions=None, generation_purpose=None, **_):
+        from backend.app.services.test_generation import _batch_prompt
+        prompts.append(_batch_prompt(slots, [], [], "test-batch"))
+        batch = [(s["topic"], dict(s["source_context"])) for s in slots]
+        calls.append(batch)
+        key = tuple(topic for topic, _ in batch)
+        attempts_by_chunk[key] = attempts_by_chunk.get(key, 0) + 1
+        if key == ("Topic 0", "Topic 1", "Topic 2") and attempts_by_chunk[key] == 1:
+            raise ValueError("transient validation failure")
+
+        generated = []
+        for slot in slots:
+            topic = slot["topic"]
+            if topic in {"Topic 0", "Topic 3"} and generation_purpose != "duplicate_repair":
+                text = "Repeated source question"
+            else:
+                text = wording(topic)
+            generated.append(item(text))
+        return generated, "mocked-llm", {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+
+    monkeypatch.setattr(service, "generate_questions", source_aware_generator)
+    source_slots = [
+        {
+            **slot(index),
+            "source_context": {
+                "title": f"Lesson {index}",
+                "takeaways": [f"Unique lesson evidence {index}"],
+            },
+        }
+        for index in range(6)
+    ]
+
+    with app.app_context():
+        questions, _, _ = service.generate_question_set(
+            source_slots, avoid_questions=[], deadline=time.monotonic() + 60,
+        )
+
+    first_chunk_context = [(f"Topic {i}", {"title": f"Lesson {i}", "takeaways": [f"Unique lesson evidence {i}"]}) for i in range(3)]
+    duplicate_slot_context = [("Topic 3", {"title": "Lesson 3", "takeaways": ["Unique lesson evidence 3"]})]
+    assert calls.count(first_chunk_context) == 2  # original generation plus retry
+    assert duplicate_slot_context in calls  # duplicate repair retained the original source
+    assert len(questions) == 6
+    for prompt in prompts:
+        assert "source_id" in prompt
+        assert "source_context\"" not in prompt
+    first_source_id = prompts[0].split('"source_id":"', 1)[1].split('"', 1)[0]
+    retried_first_prompt = next(prompt for prompt in prompts if '"Topic 0"' in prompt)
+    assert first_source_id in retried_first_prompt
+    assert retried_first_prompt.count("Unique lesson evidence 0") == 1
+    repair_prompt = next(prompt for prompt in prompts if '"Topic 3"' in prompt and '"Topic 0"' not in prompt)
+    from backend.app.services.test_generation import _prompt_source_representation
+    topic_three_source_id = _prompt_source_representation([source_slots[3]])[1][0]["source_id"]
+    assert topic_three_source_id in repair_prompt
+    assert repair_prompt.count("Unique lesson evidence 3") == 1
+    assert "Unique lesson evidence 0" not in repair_prompt
 
 
 def test_a_chunk_that_fails_twice_still_fails_the_test(app, monkeypatch):
@@ -92,13 +160,15 @@ def test_a_chunk_that_fails_twice_still_fails_the_test(app, monkeypatch):
 
 def test_a_question_repeated_across_chunks_is_replaced(app, monkeypatch):
     calls = []
+    app.config["QUESTION_GENERATION_CHUNK_SIZE"] = 3
     # Topic 3 (chunk 1) and Topic 15 (chunk 2) both come back as the same question.
     monkeypatch.setattr(service, "generate_questions", fake_generator(calls, duplicate=("Same question", {"Topic 3", "Topic 15"})))
     with app.app_context():
         questions, _, _ = service.generate_question_set([slot(i) for i in range(20)], avoid_questions=[], deadline=time.monotonic() + 60)
     texts = [q["question"] for q in questions]
     assert texts.count("Same question") == 1
-    assert calls[-1] == ["Topic 15"]  # only the repeat was regenerated
+    assert ["Topic 15"] in calls  # first repair keeps the original colliding slot
+    assert calls[-1][0] not in {"Topic 3", "Topic 15"}  # stubborn repeats rotate to a fresh topic
 
 
 def test_a_repeat_that_comes_back_on_its_topic_is_replaced_on_another_topic(app, monkeypatch):
@@ -147,10 +217,13 @@ def test_the_same_problem_in_two_chunks_is_replaced(app, monkeypatch):
     assert CHOCOLATE not in [q["question"] for q in questions]
 
 
-def test_a_failed_template_repair_keeps_the_question_and_the_test(app, monkeypatch):
+def test_a_failed_template_repair_drops_only_the_duplicate_slot(app, monkeypatch):
     monkeypatch.setattr(service, "generate_questions", template_generator([], fail_repair=True))
     with app.app_context():
         app.config["QUESTION_GENERATION_CHUNK_SIZE"] = 5
         questions, _, _ = service.generate_question_set(
             [slot(i) for i in range(10)], avoid_questions=[], deadline=time.monotonic() + 30)
-    assert CHOCOLATE in [q["question"] for q in questions]
+    question_texts = [q["question"] for q in questions]
+    assert len(question_texts) == 9
+    assert TEA in question_texts
+    assert CHOCOLATE not in question_texts

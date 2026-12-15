@@ -1,6 +1,9 @@
 ---
 title: Fractions and decimals
 summary: Convert between fractions and decimals (including recurring decimals), compare and order fractions, and solve 'fraction of a number' questions.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Fractions & Decimals
 takeaways:
 - A fraction terminates as a decimal only if its denominator has no prime factors other than 2 and 5
 - A recurring block of n digits becomes that block over n nines

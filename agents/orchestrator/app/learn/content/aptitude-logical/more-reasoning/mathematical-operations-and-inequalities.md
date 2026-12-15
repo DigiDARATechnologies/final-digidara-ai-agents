@@ -1,6 +1,9 @@
 ---
 title: Mathematical operations and coded inequalities
 summary: Solve questions where symbols are swapped, and read chains of inequality signs to find what must be true.
+agent_category: Logical Reasoning
+agent_topic:
+- Symbolic & Coded Inequalities
 takeaways:
 - First replace the symbols, then follow BODMAS
 - In a chain of inequalities, a conclusion holds only if it is true through the whole chain

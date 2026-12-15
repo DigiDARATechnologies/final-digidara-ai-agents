@@ -1,6 +1,10 @@
 ---
 title: Debugging and exception handling
 summary: Types of errors, a step-by-step debugging method, common bugs (off-by-one, wrong comparisons, mutation), and try–except–finally handling in Python and Java.
+agent_category: Technical Aptitude
+agent_topic:
+- Debugging Basics
+- Exception Handling
 takeaways:
 - Syntax errors stop the program from running; runtime errors crash it; logic errors give wrong answers silently
 - Debug by reproducing, isolating, inspecting values, fixing and re-testing

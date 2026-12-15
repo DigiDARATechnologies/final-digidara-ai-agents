@@ -1,6 +1,9 @@
 ---
 title: Subject-verb agreement
 summary: Make the verb match its subject in number, including tricky cases like 'each', 'neither', collective nouns and 'there is'.
+agent_category: Verbal Ability
+agent_topic:
+- Subject-Verb Agreement
 takeaways:
 - A singular subject takes a singular verb, a plural subject a plural verb
 - Ignore words between the subject and verb when finding the real subject

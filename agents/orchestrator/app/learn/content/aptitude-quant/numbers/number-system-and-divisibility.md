@@ -1,6 +1,9 @@
 ---
 title: Number system and divisibility
 summary: Learn the types of numbers, quick divisibility tests, unit digits, number of factors and remainders.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Number Systems
 takeaways:
 - Use divisibility rules to test a number without dividing
 - Unit digits of powers repeat in short cycles

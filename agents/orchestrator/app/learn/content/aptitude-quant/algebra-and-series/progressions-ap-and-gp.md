@@ -1,6 +1,9 @@
 ---
 title: Progressions: AP and GP
 summary: Find terms and sums of arithmetic and geometric progressions, and count terms in a list.
+agent_category: Quantitative Aptitude
+agent_topic:
+- Sequences & Series
 takeaways:
 - AP adds the same number each time; GP multiplies by the same number
 - nth term of AP = a + (n - 1)d; sum = n/2 x (first + last)

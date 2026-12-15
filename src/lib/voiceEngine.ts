@@ -28,6 +28,10 @@ export interface SpeakHandlers {
   speed?: number;
   /** "brisk": the voice itself is made at a quick conversational pace (Boss). */
   pace?: "normal" | "brisk";
+  /** Optional OpenAI TTS voice identifier (e.g. "onyx" or "nova"). */
+  voice?: string;
+  /** When true, let the caller handle its own browser SpeechSynthesis fallback. */
+  skipBrowserFallback?: boolean;
 }
 
 const BASE = VOICE_API_BASE;
@@ -59,21 +63,21 @@ export function stopSpeaking(): void {
 
 /** One retry on a failed chunk, so a brief network blip does not switch the
  * learner to a different (device) voice halfway through a reply. */
-async function fetchChunk(text: string, prefs: VoicePrefs, pace = "normal"): Promise<Blob> {
+async function fetchChunk(text: string, prefs: VoicePrefs, pace = "normal", voice?: string): Promise<Blob> {
   try {
-    return await fetchChunkOnce(text, prefs, pace);
+    return await fetchChunkOnce(text, prefs, pace, voice);
   } catch (error) {
     if (error instanceof Error && /voice (401|402|403|503)/.test(error.message)) throw error;
-    return fetchChunkOnce(text, prefs, pace);
+    return fetchChunkOnce(text, prefs, pace, voice);
   }
 }
 
-async function fetchChunkOnce(text: string, prefs: VoicePrefs, pace: string): Promise<Blob> {
+async function fetchChunkOnce(text: string, prefs: VoicePrefs, pace: string, voice?: string): Promise<Blob> {
   const token = sessionToken() || "";
   const response = await fetch(`${BASE}/voice/speak`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ text, language: prefs.language, persona: prefs.persona, pace }),
+    body: JSON.stringify({ text, language: prefs.language, persona: prefs.persona, pace, ...(voice ? { voice } : {}) }),
   });
   if (!response.ok) throw new Error(`voice ${response.status}`);
   return response.blob();
@@ -146,11 +150,11 @@ function stopContextPlayback(): void {
   }
 }
 
-async function playThroughContext(text: string, prefs: VoicePrefs, pace: string, onFirstPlay: () => void): Promise<void> {
+async function playThroughContext(text: string, prefs: VoicePrefs, pace: string, onFirstPlay: () => void, voice?: string): Promise<void> {
   const context = boostContext;
   if (!context) throw new Error("no audio context");
   if (context.state !== "running") await context.resume();
-  const blob = await fetchChunk(text, prefs, pace);
+  const blob = await fetchChunk(text, prefs, pace, voice);
   const buffer = await context.decodeAudioData(await blob.arrayBuffer());
   await new Promise<void>((resolve) => {
     const source = context.createBufferSource();
@@ -215,12 +219,12 @@ function release(audio: HTMLAudioElement | null): void {
 
 /** A one-use link the audio element streams the voice from: it starts
  * playing as soon as the first words are generated. */
-async function ticketUrl(text: string, prefs: VoicePrefs, pace: string): Promise<string> {
+async function ticketUrl(text: string, prefs: VoicePrefs, pace: string, voice?: string): Promise<string> {
   const token = sessionToken() || "";
   const response = await fetch(`${BASE}/voice/ticket`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ text, language: prefs.language, pace }),
+    body: JSON.stringify({ text, language: prefs.language, pace, ...(voice ? { voice } : {}) }),
   });
   if (!response.ok) throw new Error(`voice ${response.status}`);
   const body = (await response.json()) as { url: string };
@@ -244,10 +248,10 @@ function audioElement(src: string, prefs: VoicePrefs, blobUrl = false): HTMLAudi
 
 /** The natural voice for one piece of text, already downloading; null when
  * it cannot be reached (the device voice then says that piece). */
-async function prepareVoice(text: string, prefs: VoicePrefs, pace: string): Promise<HTMLAudioElement | null> {
+async function prepareVoice(text: string, prefs: VoicePrefs, pace: string, voice?: string): Promise<HTMLAudioElement | null> {
   if (streamingAvailable) {
     try {
-      return audioElement(await ticketUrl(text, prefs, pace), prefs);
+      return audioElement(await ticketUrl(text, prefs, pace, voice), prefs);
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (/voice (404|405)/.test(message)) streamingAvailable = false;
@@ -255,7 +259,7 @@ async function prepareVoice(text: string, prefs: VoicePrefs, pace: string): Prom
     }
   }
   try {
-    return audioElement(URL.createObjectURL(await fetchChunk(text, prefs, pace)), prefs, true);
+    return audioElement(URL.createObjectURL(await fetchChunk(text, prefs, pace, voice)), prefs, true);
   } catch {
     return null;
   }
@@ -304,8 +308,9 @@ export interface SpeechQueue {
 export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): SpeechQueue {
   stopSpeaking();
   const prefs = loadVoicePrefs();
-  if (handlers.speed) prefs.speed = handlers.speed;
+  if (handlers.speed) prefs.speed = Math.min(1.3, Math.max(0.75, handlers.speed));
   const pace = handlers.pace ?? "normal";
+  const voice = handlers.voice;
   const enabled = prefs.enabled || force;
   const mySession = session;
   const texts: string[] = [];
@@ -340,7 +345,7 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
       texts.splice(at, 2, `${texts[at]} ${texts[at + 1]}`);
       prepared.splice(at + 1, 1);
     }
-    prepared[at] = prepareVoice(texts[at], prefs, pace);
+    prepared[at] = prepareVoice(texts[at], prefs, pace, voice);
   };
 
   // The next piece is made while this one plays -- not as soon as its first
@@ -388,7 +393,8 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
       // cannot play it (for example, before a mobile browser is unlocked).
       if (!heard && audio && !pieceStarted && mySession === session) {
         try {
-          await playThroughContext(texts[index], prefs, pace, onPlay);
+          await playThroughContext(texts[index], prefs, pace, onPlay, voice);
+          heard = true;
         } catch {
           // Fall through to the device voice below.
         }
@@ -397,7 +403,7 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
       // has no OPENAI_API_KEY). Speak the same question with the browser voice
       // instead of silently skipping it. Never replay a piece that already
       // began, even if its audio element subsequently reports an error.
-      if (!heard && !pieceStarted && mySession === session) {
+      if (!heard && !pieceStarted && !handlers.skipBrowserFallback && mySession === session) {
         try {
           await playThroughBrowser(texts[index], onPlay);
         } catch {
