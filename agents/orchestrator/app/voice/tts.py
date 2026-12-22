@@ -40,6 +40,7 @@ SHARED_CACHE_MAX_CHARS = 400
 # the same Indian woman, so learners always hear one familiar character.
 # A persona sent by an older client is accepted but always mapped to her.
 VOICE = os.environ.get("OPENAI_TTS_VOICE", "nova")
+ALLOWED_VOICES = ("alloy", "echo", "fable", "onyx", "nova", "shimmer")
 PERSONAS: dict[str, dict[str, str]] = {
     "nila": {"voice": VOICE, "label": "Nila", "description": "Friendly Indian coach"},
 }
@@ -82,7 +83,25 @@ _BRISK_STYLE = (
 )
 
 
-def instructions_for(language: str, pace: str = "normal") -> str:
+_NEUTRAL_STYLE = (
+    "Voice: A clear, articulate English speaker in a live discussion. Speak clearly and naturally at a moderate, "
+    "steady conversational pace with short pauses between sentences. Never rushed, never robotic."
+)
+
+
+def resolve_voice(requested: str | None = None) -> str:
+    if requested is None or not str(requested).strip():
+        return VOICE
+    candidate = str(requested).strip().lower()
+    if candidate not in ALLOWED_VOICES:
+        raise VoiceError(400, f"Unsupported voice: {requested!r}")
+    return candidate
+
+
+def instructions_for(language: str, pace: str = "normal", voice: str | None = None) -> str:
+    selected_voice = resolve_voice(voice)
+    if selected_voice != VOICE:
+        return f"{_NEUTRAL_STYLE} {_LANGUAGE_STYLE.get(language, _LANGUAGE_STYLE['en'])}"
     base = _BRISK_STYLE if pace == "brisk" else _BASE_STYLE
     return f"{base} {_LANGUAGE_STYLE.get(language, _LANGUAGE_STYLE['en'])}"
 
@@ -107,7 +126,7 @@ def _shared():
 
 def _cache_key(text: str, language: str, voice: str, pace: str = "normal") -> str:
     # The style is part of the key: a changed voice never replays old audio.
-    style = hashlib.sha256(instructions_for(language, pace).encode()).hexdigest()[:12]
+    style = hashlib.sha256(instructions_for(language, pace, voice).encode()).hexdigest()[:12]
     return hashlib.sha256(f"{TTS_MODEL}|{voice}|{style}|{language}|{text}".encode()).hexdigest()
 
 
@@ -124,8 +143,9 @@ def _remember(key: str, audio: bytes, text: str) -> None:
             logger.warning("voice shared cache write failed", exc_info=True)
 
 
-def cached(text: str, language: str, persona: str, pace: str = "normal") -> bytes | None:
-    key = _cache_key(text, language, VOICE, pace)
+def cached(text: str, language: str, persona: str, pace: str = "normal", voice: str | None = None) -> bytes | None:
+    selected_voice = resolve_voice(voice)
+    key = _cache_key(text, language, selected_voice, pace)
     with _cache_lock:
         audio = _cache.get(key)
         if audio is not None:
@@ -151,7 +171,13 @@ def resolve_language(text: str, requested: str) -> str:
     return "en"
 
 
-def synthesize(text: str, language: str = "auto", persona: str = DEFAULT_PERSONA, pace: str = "normal") -> tuple[bytes, str, bool]:
+def synthesize(
+    text: str,
+    language: str = "auto",
+    persona: str = DEFAULT_PERSONA,
+    pace: str = "normal",
+    voice: str | None = None,
+) -> tuple[bytes, str, bool]:
     """(mp3 bytes, the language it was spoken as, whether it came from cache)."""
     text = " ".join(text.split())
     if not text:
@@ -159,13 +185,13 @@ def synthesize(text: str, language: str = "auto", persona: str = DEFAULT_PERSONA
     if len(text) > MAX_TEXT_CHARS:
         raise VoiceError(413, f"Send at most {MAX_TEXT_CHARS} characters at a time.")
     persona = DEFAULT_PERSONA
+    selected_voice = resolve_voice(voice)
     pace = pace if pace in PACES else "normal"
     spoken_as = resolve_language(text, language if language in LANGUAGES else "auto")
-    hit = cached(text, spoken_as, persona, pace)
+    hit = cached(text, spoken_as, persona, pace, selected_voice)
     if hit is not None:
         return hit, spoken_as, True
-    voice = VOICE
-    response, first, rest = _hedged_open(text, spoken_as, pace)
+    response, first, rest = _hedged_open(text, spoken_as, pace, selected_voice)
     try:
         audio = first + b"".join(rest)
     except httpx.HTTPError as exc:
@@ -173,8 +199,8 @@ def synthesize(text: str, language: str = "auto", persona: str = DEFAULT_PERSONA
         raise VoiceError(502, "The voice could not be generated. Please try again.") from exc
     finally:
         response.close()
-    _remember(_cache_key(text, spoken_as, voice, pace), audio, text)
-    logger.info("tts %d chars as %s with %s -> %d bytes", len(text), spoken_as, persona, len(audio))
+    _remember(_cache_key(text, spoken_as, selected_voice, pace), audio, text)
+    logger.info("tts %d chars as %s with %s (%s) -> %d bytes", len(text), spoken_as, persona, selected_voice, len(audio))
     return audio, spoken_as, False
 
 
@@ -201,13 +227,14 @@ def prepare(text: str, language: str = "auto") -> tuple[str, str]:
     return text, resolve_language(text, language if language in LANGUAGES else "auto")
 
 
-def issue_ticket(text: str, spoken_as: str, pace: str = "normal") -> str:
+def issue_ticket(text: str, spoken_as: str, pace: str = "normal", voice: str | None = None) -> str:
     import secrets
     import json as _json
     import time as _time
 
+    selected_voice = resolve_voice(voice)
     ticket = secrets.token_urlsafe(24)
-    data = {"text": text, "language": spoken_as, "pace": pace if pace in PACES else "normal"}
+    data = {"text": text, "language": spoken_as, "pace": pace if pace in PACES else "normal", "voice": selected_voice}
     client = _shared()
     if client is not None:
         try:
@@ -267,12 +294,13 @@ HEDGE_SCHEDULE: tuple[tuple[float, str], ...] = ((0.0, TTS_MODEL), (0.0, TTS_MOD
 HEDGE_DEADLINE_SECONDS = 10.0
 
 
-def _hedged_open(text: str, spoken_as: str, pace: str):
+def _hedged_open(text: str, spoken_as: str, pace: str, voice: str | None = None):
     """(open response, its first mp3 chunk, the rest as an iterator) from the
     first of the HEDGE_SCHEDULE requests to send audio, or VoiceError."""
     import queue as _queue
     import time as _time
 
+    selected_voice = resolve_voice(voice)
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise VoiceError(503, "Natural voice is not available right now.")
@@ -282,9 +310,9 @@ def _hedged_open(text: str, spoken_as: str, pace: str):
     state = {"won": False}
 
     def attempt(number: int, model: str) -> None:
-        payload = {"model": model, "voice": VOICE, "input": text, "response_format": "mp3"}
+        payload = {"model": model, "voice": selected_voice, "input": text, "response_format": "mp3"}
         if model != "tts-1":  # tts-1 takes no style instructions
-            payload["instructions"] = instructions_for(spoken_as, pace)
+            payload["instructions"] = instructions_for(spoken_as, pace, selected_voice)
         response = None
         try:
             request = client.build_request(
@@ -341,10 +369,11 @@ def _hedged_open(text: str, spoken_as: str, pace: str):
         failed += 1
 
 
-def open_stream(text: str, spoken_as: str, pace: str = "normal"):
+def open_stream(text: str, spoken_as: str, pace: str = "normal", voice: str | None = None):
     """An iterator of mp3 bytes as OpenAI produces them (cached once complete),
     or VoiceError before any byte is sent."""
-    response, first, rest = _hedged_open(text, spoken_as, pace)
+    selected_voice = resolve_voice(voice)
+    response, first, rest = _hedged_open(text, spoken_as, pace, selected_voice)
 
     def chunks():
         parts: list[bytes] = [first]
@@ -361,7 +390,7 @@ def open_stream(text: str, spoken_as: str, pace: str = "normal"):
             response.close()
             if complete and parts:
                 audio = b"".join(parts)
-                _remember(_cache_key(text, spoken_as, VOICE, pace), audio, text)
-                logger.info("tts streamed %d chars as %s -> %d bytes", len(text), spoken_as, len(audio))
+                _remember(_cache_key(text, spoken_as, selected_voice, pace), audio, text)
+                logger.info("tts streamed %d chars as %s (%s) -> %d bytes", len(text), spoken_as, selected_voice, len(audio))
 
     return chunks()

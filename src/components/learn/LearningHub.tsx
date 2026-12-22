@@ -6,7 +6,7 @@ import {
 import { outlineOf, parseBlocks } from "../../lib/learnMarkdown";
 import { logoFor } from "./courseLogos";
 import LessonBody, { type OpenAgent } from "./LessonBody";
-import { companyOfCourse, parsePracticeArg } from "../../lib/companyPractice";
+import { companyOfCourse } from "../../lib/companyPractice";
 import "./Learn.css";
 
 export interface LearningHubProps {
@@ -388,22 +388,6 @@ function Reader({ course, data, onNavigate, onBack, onToggle, onOpenAgent }: {
   }, [course.slug, lesson.title]);
   const currentChapter = course.chapters.find((chapter) => chapter.id === lesson.chapter);
   const chapterComplete = Boolean(currentChapter?.lessons.length && currentChapter.lessons.every((item) => item.done));
-  const practiceText = useMemo(() => {
-    const findPractice = (blocks: ReturnType<typeof parseBlocks>): string | undefined => {
-      for (const block of blocks) {
-        if (block.t !== "callout") continue;
-        if (block.kind === "practice" && parsePracticeArg(block.arg).agentId === "aptitude") {
-          const text = block.blocks.filter((item) => item.t === "p").map((item) => item.t === "p" ? item.text : "").filter(Boolean).join(" ").trim();
-          if (text) return text;
-        }
-        const nested = findPractice(block.blocks);
-        if (nested) return nested;
-      }
-      return undefined;
-    };
-    return findPractice(parseBlocks(lesson.body))
-      || `Try questions on ${lesson.agent_topic || "this topic"} in the Aptitude Trainer to build speed.`;
-  }, [lesson.body, lesson.agent_topic]);
   const [railOpen, setRailOpen] = useState(false);
   const toc = useMemo(() => (lesson.kind === "qa" ? [] : outlineOf(parseBlocks(lesson.body))), [lesson.body, lesson.kind]);
   const percent = course.lessons ? Math.round((course.completed / course.lessons) * 100) : 0;

@@ -24,8 +24,10 @@
     "@fontsource-variable/roboto": "5.3.0",
     "@fontsource/opendyslexic": "5.3.0",
     "@fontsource/poppins": "5.3.0",
+    "@ricky0123/vad-web": "^0.0.31",
     "html2canvas-pro": "1.6.7",
     "jszip": "^3.10.2",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

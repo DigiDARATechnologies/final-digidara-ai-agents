@@ -43,7 +43,8 @@ export function GdLiveRoom({
 }: GdLiveRoomProps) {
   const [activeSpeaker, setActiveSpeaker] = useState<SpeakerRole>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const startedBatchesRef = useRef<Set<string>>(new Set());
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const completedBatchesRef = useRef<Set<string>>(new Set());
   const playbackRunRef = useRef(0);
 
   const pendingAiTurns = newTurns.filter(
@@ -57,18 +58,24 @@ export function GdLiveRoom({
       return;
     }
 
-    if (!batchKey || startedBatchesRef.current.has(batchKey)) {
+    if (!batchKey) {
+      setActiveSpeaker("human");
       return;
     }
-    startedBatchesRef.current.add(batchKey);
+
+    if (completedBatchesRef.current.has(batchKey)) {
+      return;
+    }
 
     const pending = [...pendingAiTurns];
     const runId = ++playbackRunRef.current;
     let idx = 0;
+    setAudioError(null);
 
     const playNext = () => {
       if (playbackRunRef.current !== runId) return;
       if (idx >= pending.length) {
+        completedBatchesRef.current.add(batchKey);
         setActiveSpeaker("human");
         return;
       }
@@ -77,9 +84,9 @@ export function GdLiveRoom({
       const isArjun = turn.speaker === "agent_1";
       setActiveSpeaker(isArjun ? "agent_1" : "agent_2");
 
-      playCoachSpeech(turn.content, {
-        rate: isArjun ? 0.94 : 0.96,
-        voiceName: isArjun ? "alloy" : "nova",
+      void playCoachSpeech(turn.content, {
+        rate: 0.92,
+        voiceName: isArjun ? "onyx" : "nova",
         speakerGender: isArjun ? "male" : "female",
         onStart: () => {
           if (playbackRunRef.current === runId) {
@@ -93,7 +100,11 @@ export function GdLiveRoom({
         },
         onError: () => {
           if (playbackRunRef.current === runId) {
-            window.setTimeout(playNext, 220);
+            completedBatchesRef.current.add(batchKey);
+            setAudioError(
+              `Audio playback failed for ${isArjun ? "Arjun" : "Meera"}. Please open View Transcript or continue.`,
+            );
+            setActiveSpeaker("human");
           }
         },
       });
@@ -204,7 +215,11 @@ export function GdLiveRoom({
       </div>
 
       <div className="gd-stage-controls">
-        <p className="gd-status-text">{statusText}</p>
+        {audioError ? (
+          <p className="gd-status-text" role="alert">{audioError}</p>
+        ) : (
+          <p className="gd-status-text">{statusText}</p>
+        )}
         {listening && liveTranscript ? (
           <p className="gd-live-caption">“{liveTranscript}”</p>
         ) : null}

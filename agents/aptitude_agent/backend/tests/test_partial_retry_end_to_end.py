@@ -4,6 +4,7 @@ Only the OpenAI call is faked. Everything else -- slot planning, the model's
 real response format, canonicalizing, validation, the retry, storing 21
 questions -- is the production path.
 """
+import itertools
 import json
 import re
 
@@ -26,21 +27,22 @@ class ScriptedProvider:
     except the first Quantitative slot of the first call, which gets the
     exact degenerate output seen in production."""
 
+    _word_seq = itertools.count(1)
+
     def __init__(self, duplicate_last=False):
         self.duplicate_last = duplicate_last
         self.asked_for = []
         self.prompts = []
-        self._word = 0
 
     def _next_word(self):
-        self._word += 1
-        return "".join(chr(97 + (self._word * k + j) % 26) for j, k in enumerate((3, 5, 7, 11, 13, 17, 19)))
+        self._last_seq = next(self._word_seq)
+        return "".join(chr(97 + (self._last_seq * k + j) % 26) for j, k in enumerate((3, 5, 7, 11, 13, 17, 19)))
 
     def _good(self, slot):
         word = self._next_word()
         base = {"distractor_codes": [None, None, None], "correct_option_code": None}
         if slot["category"] == "Quantitative Aptitude":
-            a, b = 40 + self._word * 7, 13 + self._word * 3
+            a, b = 40 + self._last_seq * 7, 13 + self._last_seq * 3
             total = a + b
             other = word[::-1]
             return {**base, "question": f"{word.capitalize()} holds {a} {other} and {other[2:]} adds {b} more {other}. How many {other} are there in all?",
@@ -81,7 +83,7 @@ def test_one_degenerate_question_is_replaced_alone_and_the_test_is_created(app, 
     monkeypatch.setattr("backend.app.services.test_generation.json_completion", provider)
     monkeypatch.setitem(app.config, "OPENAI_API_KEY", "test-key")
     monkeypatch.setitem(app.config, "ALLOW_DEMO_QUESTIONS", False)
-    monkeypatch.setitem(app.config, "BATCH_GENERATION_MAX_ATTEMPTS", 2)
+    monkeypatch.setitem(app.config, "BATCH_GENERATION_MAX_ATTEMPTS", 3)
     # Keep the 21-question test as one request: this checks the retry inside a
     # single batch (large tests are otherwise split into chunks of 10; see
     # test_chunked_generation.py).
@@ -114,7 +116,7 @@ def test_two_duplicate_questions_replace_only_the_later_one_and_the_test_is_crea
     monkeypatch.setattr("backend.app.services.test_generation.json_completion", provider)
     monkeypatch.setitem(app.config, "OPENAI_API_KEY", "test-key")
     monkeypatch.setitem(app.config, "ALLOW_DEMO_QUESTIONS", False)
-    monkeypatch.setitem(app.config, "BATCH_GENERATION_MAX_ATTEMPTS", 2)
+    monkeypatch.setitem(app.config, "BATCH_GENERATION_MAX_ATTEMPTS", 3)
     # Keep the 21-question test as one request: this checks the retry inside a
     # single batch (large tests are otherwise split into chunks of 10; see
     # test_chunked_generation.py).
@@ -149,7 +151,9 @@ class TechnicalAlwaysFails(ScriptedProvider):
         return {"questions": items}, {"input_tokens": 100, "output_tokens": 200, "total_tokens": 300, "model": "test-model"}
 
 
-def test_questions_that_can_never_be_written_do_not_stop_the_test(app, client, auth_headers, monkeypatch):
+def test_too_many_unwritable_source_grounded_questions_fail_without_saving_partial_test(
+    app, client, auth_headers, monkeypatch
+):
     monkeypatch.setattr("backend.app.services.test_generation.json_completion", TechnicalAlwaysFails())
     monkeypatch.setitem(app.config, "OPENAI_API_KEY", "test-key")
     monkeypatch.setitem(app.config, "ALLOW_DEMO_QUESTIONS", False)
@@ -158,8 +162,12 @@ def test_questions_that_can_never_be_written_do_not_stop_the_test(app, client, a
 
     created = client.post("/api/aptitude/tests", headers=auth_headers, json={"mode": "mixed"})
 
-    assert created.status_code == 201, created.get_json()
+    # The fixture supplies Learning Hub sources. More invalid slots than the
+    # configured partial-test allowance must fail safely instead of inserting
+    # generic questions into this source-grounded assessment.
+    assert created.status_code == 503, created.get_json()
+    assert created.get_json()["code"] == "generation_failed"
     with app.app_context():
-        questions = AptitudeTestQuestion.query.filter_by(test_id=created.get_json()["test_id"]).all()
-        assert len(questions) == 21 and len({q.question_text for q in questions}) == 21
-        assert not [q for q in questions if q.category == "Technical Aptitude"]
+        test = AptitudeTest.query.one()
+        assert test.status == "failed"
+        assert AptitudeTestQuestion.query.filter_by(test_id=test.id).count() == 0

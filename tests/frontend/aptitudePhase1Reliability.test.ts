@@ -243,7 +243,6 @@ describe('Phase 1 reliability fixes', () => {
     try {
       jest.mocked(api.downloadAptitudeReport).mockResolvedValueOnce({
         filename: 'aptitude-report.pdf',
-        content_type: 'application/pdf',
         data: btoa('%PDF-1.4'),
       });
 

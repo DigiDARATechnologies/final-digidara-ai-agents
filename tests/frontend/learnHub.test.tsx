@@ -119,7 +119,7 @@ describe('interview question lessons', () => {
 describe('learning hub screens', () => {
   const course = (over: object = {}) => ({
     slug: 'python', title: 'Python', track: 'technical', level: 'Beginner', summary: 'Learn it', icon: 'Py', color: '#3776ab', status: 'live' as const,
-    kind: 'tutorial' as const, lessons: 2, chapters: 1, minutes: 5, completed: 0, ...over,
+    kind: 'tutorial' as const, lessons: 2, chapters: 1, minutes: 5, completed: 0, outcomes: [], ...over,
   });
   const catalog = (access: { unlocked: boolean; reason: LearnApiTypes.AccessReason } = { unlocked: true, reason: 'coins' }) => ({
     access,

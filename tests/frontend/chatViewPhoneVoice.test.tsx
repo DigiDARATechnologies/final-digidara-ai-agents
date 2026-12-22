@@ -37,6 +37,9 @@ const mockWatchForSpeech = jest.fn((cb: () => void) => {
 jest.mock('../../src/lib/voiceActivity', () => ({
   watchForSpeech: (cb: () => void) => mockWatchForSpeech(cb),
 }));
+jest.mock('../../src/lib/speakingBargeIn', () => ({
+  watchSpeakingBargeIn: (cb: () => void) => mockWatchForSpeech(cb),
+}));
 jest.mock('../../src/lib/coachVoice', () => ({
   // The coach finishes speaking at once, handing over to the microphone.
   playCoachSpeech: jest.fn((_text: string, options: { onEnd?: () => void }) => { options.onEnd?.(); return Promise.resolve(); }),
@@ -392,5 +395,70 @@ describe('voice barge-in during immersive speaking practice', () => {
     expect(mockWatchForSpeech).toHaveBeenCalledTimes(1);
     unmount();
     expect(mockWatchStop).toHaveBeenCalledTimes(1);
+  });
+
+  test('manual orb tap during AI playback uses immersive 3s listening config and ignores late onEnd', () => {
+    renderImmersive();
+    fireEvent.click(screen.getByLabelText('Interrupt coach'));
+    expect(coach.stopCoachAudio).toHaveBeenCalledTimes(1);
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockStart.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        silenceMs: 3000,
+        noiseGate: true,
+        requireSpeech: true,
+      }),
+    );
+
+    act(() => { activeHandlers?.onEnd?.(); });
+    expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+
+  test('empty recording rebases silence timer instead of immediately firing 9s nudge, while true silence still nudges', () => {
+    jest.useFakeTimers();
+    try {
+      renderImmersive();
+      act(() => { activeHandlers?.onEnd?.(); });
+      expect(mockStart).toHaveBeenCalledTimes(1);
+
+      // Advance 8s, then an empty recording completes -> rebases promptFinishedAt
+      act(() => { jest.advanceTimersByTime(8000); });
+      act(() => { mockStart.mock.calls[0][0]('', true); });
+
+      // 2s later (10s total, but only 2s since empty recording): nudge must NOT fire yet
+      act(() => { jest.advanceTimersByTime(2000); });
+      expect(coach.playCoachSpeech).toHaveBeenCalledTimes(1);
+
+      // After a full 9s of genuine silence from rebase, 9s nudge fires
+      act(() => { jest.advanceTimersByTime(7500); });
+      expect(coach.playCoachSpeech).toHaveBeenCalledTimes(2);
+      expect(coach.playCoachSpeech.mock.calls[1][0]).toContain('are you here?');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('advancing timers beyond 9s and 11s while AI is still speaking does not trigger silence nudges or start listening', () => {
+    jest.useFakeTimers();
+    try {
+      renderImmersive();
+      expect(coach.playCoachSpeech).toHaveBeenCalledTimes(1);
+      expect(mockStart).not.toHaveBeenCalled();
+
+      // Simulate a long multi-sentence AI response (>12s) still playing (onEnd not yet called)
+      act(() => { jest.advanceTimersByTime(15000); });
+      expect(coach.playCoachSpeech).toHaveBeenCalledTimes(1);
+      expect(mockStart).not.toHaveBeenCalled();
+
+      // Once AI finishes (onEnd fires), listening begins and genuine 9s silence triggers the nudge
+      act(() => { activeHandlers?.onEnd?.(); });
+      expect(mockStart).toHaveBeenCalledTimes(1);
+
+      act(() => { jest.advanceTimersByTime(9250); });
+      expect(coach.playCoachSpeech).toHaveBeenCalledTimes(2);
+      expect(coach.playCoachSpeech.mock.calls[1][0]).toContain('are you here?');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

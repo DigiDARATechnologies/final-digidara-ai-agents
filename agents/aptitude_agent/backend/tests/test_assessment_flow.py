@@ -167,6 +167,7 @@ def test_answer_evaluation_is_authoritative_and_local():
 def test_category_test_is_generated_once_and_navigation_uses_only_stored_rows(
     app, client, auth_headers, monkeypatch
 ):
+    app.config["QUESTION_GENERATION_CHUNK_SIZE"] = 3
     calls = []
     _install_batch_generator(monkeypatch, calls, "category")
     _recommendation(monkeypatch)
@@ -299,7 +300,7 @@ def test_missing_category_sources_return_before_the_provider_is_called(
 def test_mixed_category_with_no_mapped_topics_is_rejected_without_provider_call(
     app, client, auth_headers, monkeypatch,
 ):
-    from backend.app.routes import assessment as assessment_routes
+    assessment_routes = importlib.import_module("backend.app.routes.assessment")
 
     monkeypatch.setattr(
         assessment_routes, "mixed_counts_by_name",
@@ -329,7 +330,7 @@ def test_mixed_category_with_no_mapped_topics_is_rejected_without_provider_call(
 def test_mixed_distribution_attaches_source_for_each_selected_category(
     app, client, auth_headers, monkeypatch,
 ):
-    from backend.app.routes import assessment as assessment_routes
+    assessment_routes = importlib.import_module("backend.app.routes.assessment")
     from backend.app.topic_config import topic_definitions_for
 
     categories = {"Quantitative Aptitude": 2, "Logical Reasoning": 1, "Verbal Ability": 2}
@@ -360,6 +361,7 @@ def test_mixed_distribution_attaches_source_for_each_selected_category(
 def test_mixed_test_batch_has_fixed_weighted_difficulties(
     app, client, auth_headers, monkeypatch
 ):
+    app.config["QUESTION_GENERATION_CHUNK_SIZE"] = 3
     calls = []
     _install_batch_generator(monkeypatch, calls, "mixed")
     created = client.post(

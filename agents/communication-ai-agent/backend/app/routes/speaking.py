@@ -163,7 +163,7 @@ def _answered_turns(session):
 
 def _history(session):
     return [
-        {"question": turn.ai_question, "answer": turn.user_answer}
+        {"question": turn.ai_question, "reaction": turn.reaction, "answer": turn.user_answer}
         for turn in session.turns
         if turn.user_answer
     ]
@@ -1100,7 +1100,7 @@ def respond():
         return jsonify(_respond_daily(session, current_turn, answer, answer_time_seconds))
 
     history = _history(session)
-    previous_questions = [turn.ai_question for turn in session.turns]
+    previous_questions = [turn.ai_question for turn in session.turns if turn.ai_question]
     should_end = False
     use_engine = (
         not current_app.config.get("TESTING")
@@ -1222,7 +1222,7 @@ def respond():
         return jsonify(payload)
 
     next_turn_number = current_turn.turn_number + 1
-    next_turn = SpeakingTurn(session_id=session.id, turn_number=next_turn_number, ai_question=next_question)
+    next_turn = SpeakingTurn(session_id=session.id, turn_number=next_turn_number, ai_question=next_question or "")
     db.session.add(next_turn)
     payload = {
         "done": False,
