@@ -16,6 +16,8 @@ class FakeUtterance {
 
 describe('browser speech helpers', () => {
   const synthesis = {
+    speaking: false,
+    pending: false,
     getVoices: jest.fn(() => [{}]),
     resume: jest.fn(),
     cancel: jest.fn(),
@@ -26,6 +28,8 @@ describe('browser speech helpers', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    synthesis.speaking = false;
+    synthesis.pending = false;
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synthesis });
     Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance });
   });
@@ -37,6 +41,7 @@ describe('browser speech helpers', () => {
   });
 
   test('waits for the browser engine and reports a successful question read', async () => {
+    synthesis.speaking = true;
     synthesis.speak.mockImplementation((utterance: FakeUtterance) => {
       utterance.onstart?.();
       utterance.onend?.();
