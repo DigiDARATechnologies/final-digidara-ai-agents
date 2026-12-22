@@ -1,5 +1,10 @@
 ---
 title: Classification and rule matching
+agent_category: Analytical Reasoning
+agent_topic:
+- Classification Rules
+- Rule Matching
+- Multi-Step Classification
 summary: Group items by a rule, match items to rules, and apply multi-step classification where several conditions are checked in order.
 takeaways:
 - Find the single rule that all but one item share

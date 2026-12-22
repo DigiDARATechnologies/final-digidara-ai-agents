@@ -1,5 +1,9 @@
 ---
 title: Memory management and virtual memory
+agent_category: Computer Fundamentals
+agent_topic:
+- Memory Management
+- Memory Management & Virtual Memory
 summary: How the OS gives memory to programs — contiguous allocation, paging, segmentation, virtual memory, page faults and page replacement algorithms (FIFO, LRU, Optimal).
 takeaways:
 - Paging splits memory into fixed-size frames and removes external fragmentation

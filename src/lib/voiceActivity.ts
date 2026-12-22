@@ -111,7 +111,11 @@ export function analyserReader(analyser: AnalyserNode, detector: VoiceDetector):
  * voice; the bar is set higher than normal listening so leftover echo or
  * background noise does not interrupt. `onSpeech` fires once. Returns stop.
  */
-export function watchForSpeech(onSpeech: () => void, minMs = 300): () => void {
+export function watchForSpeech(
+  onSpeech: () => void,
+  minMs = 300,
+  options: VoiceDetectorOptions & { graceMs?: number; gapGraceMs?: number } = {},
+): () => void {
   let stopped = false;
   let cleanup = () => {};
   const stop = () => {
@@ -122,24 +126,48 @@ export function watchForSpeech(onSpeech: () => void, minMs = 300): () => void {
   const AudioContextCtor = window.AudioContext
     || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AudioContextCtor) return stop;
+  const startedAt = performance.now();
+  const graceMs = options.graceMs ?? 0;
+  const gapGraceMs = options.gapGraceMs ?? 80;
   void acquireMicrophone().then((stream) => {
     if (stopped) {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
     const context = new AudioContextCtor();
-    void context.resume?.();
+    const resumeContext = () => { void context.resume?.(); };
+    resumeContext();
+    if (typeof document !== "undefined") {
+      document.addEventListener("pointerdown", resumeContext, { passive: true });
+      document.addEventListener("touchstart", resumeContext, { passive: true });
+    }
     const analyser = context.createAnalyser();
     analyser.fftSize = 1024;
     context.createMediaStreamSource(stream).connect(analyser);
-    const detector = new VoiceDetector({ minLevel: 0.03, aboveNoise: 3.5, voiceBand: 0.5, holdFrames: 1 });
+    const detector = new VoiceDetector({
+      minLevel: options.minLevel ?? 0.03,
+      aboveNoise: options.aboveNoise ?? 3.5,
+      voiceBand: options.voiceBand ?? 0.5,
+      holdFrames: options.holdFrames ?? 1,
+    });
     const read = analyserReader(analyser, detector);
     let since = 0;
+    let lastSpokeAt = 0;
     const timer = window.setInterval(() => {
       if (stopped) return;
       const { speaking } = read();
       const now = performance.now();
-      since = speaking ? since || now : 0;
+      if (graceMs > 0 && now - startedAt < graceMs) {
+        since = 0;
+        lastSpokeAt = 0;
+        return;
+      }
+      if (speaking) {
+        since = since || now;
+        lastSpokeAt = now;
+      } else if (since && now - lastSpokeAt > gapGraceMs) {
+        since = 0;
+      }
       if (since && now - since >= minMs) {
         stop();
         onSpeech();
@@ -147,6 +175,10 @@ export function watchForSpeech(onSpeech: () => void, minMs = 300): () => void {
     }, 20);
     cleanup = () => {
       window.clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("pointerdown", resumeContext);
+        document.removeEventListener("touchstart", resumeContext);
+      }
       stream.getTracks().forEach((track) => track.stop());
       if (context.state !== "closed") void context.close();
     };

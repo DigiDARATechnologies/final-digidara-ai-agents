@@ -1,9 +1,9 @@
 ---
 title: Bar graphs and line graphs
-summary: Read values from bar and line charts, and answer questions on increase, decrease, comparison and trends.
 agent_category: Analytical Reasoning
 agent_topic:
-- Chart Interpretation
+- Visual Data Interpretation
+summary: Read values from bar and line charts, and answer questions on increase, decrease, comparison and trends.
 takeaways:
 - Read the scale and the axis labels carefully
 - A line graph shows change over time; compare slopes for faster or slower growth

@@ -1,5 +1,11 @@
 ---
 title: Argument analysis
+agent_category: Verbal Ability
+agent_topic:
+- Argument Analysis
+- Assumption Identification
+- Strengthen or Weaken Arguments
+- Logical Completion
 summary: Break an argument into claim, evidence and assumption, then answer assumption, strengthen, weaken, flaw and logical-completion questions.
 takeaways:
 - Claim = what the author wants you to believe; evidence = why

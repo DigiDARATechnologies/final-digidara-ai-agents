@@ -204,6 +204,7 @@ def generate_interview_report_pdf(interview, scorecard, total_marks, max_marks):
         display_verdict = (
             "Not answered (time expired)" if item.get("status") == "timed_out"
             else "Skipped" if item.get("status") == "skipped"
+            else "Revealed" if item.get("status") == "revealed"
             else _display_choice(item.get("verdict") or "Unrated")
         )
         header = Table([[

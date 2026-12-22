@@ -1,5 +1,9 @@
 ---
 title: Series completion
+agent_category: Logical Reasoning
+agent_topic:
+- Series Completion
+- Advanced Series Completion
 summary: Complete number, letter, mixed and figure series, find a missing or wrong term, and crack advanced two-level and formula-based series.
 takeaways:
 - Try differences, then ratios, then squares, cubes and primes

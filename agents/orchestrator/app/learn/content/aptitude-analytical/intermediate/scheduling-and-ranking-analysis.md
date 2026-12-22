@@ -1,5 +1,10 @@
 ---
 title: Scheduling and ranking analysis
+agent_category: Analytical Reasoning
+agent_topic:
+- Scheduling
+- Ranking Analysis
+- Complex Scheduling
 summary: Build schedules from time and order constraints, including complex multi-resource schedules, and work out ranks and positions from comparisons.
 takeaways:
 - Draw a timeline or a slot grid before placing anything

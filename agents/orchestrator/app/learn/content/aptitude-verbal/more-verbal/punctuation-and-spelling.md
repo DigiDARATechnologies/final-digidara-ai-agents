@@ -1,9 +1,10 @@
 ---
 title: Punctuation and spelling
-summary: Use commas, apostrophes, semicolons and colons correctly, and avoid the most common spelling mistakes.
 agent_category: Verbal Ability
 agent_topic:
 - Spelling
+- Spelling & Word Choice
+summary: Use commas, apostrophes, semicolons and colons correctly, and avoid the most common spelling mistakes.
 takeaways:
 - Punctuation shows structure and prevents confusion
 - Apostrophes mark belonging and missing letters, not plurals

@@ -86,6 +86,67 @@ def test_aptitude_catalog_and_completed_topics_use_mapped_lessons(api, database)
     assert service.completed_aptitude_topics("buyer") == ["Percentages"]
 
 
+def test_all_aptitude_lesson_mappings_are_explicit_and_match_the_agent_taxonomy():
+    import ast
+    import json
+    from pathlib import Path
+
+    repository = Path(__file__).resolve().parents[3]
+    taxonomy_file = repository / "agents/aptitude_agent/backend/app/topic_config.py"
+    tree = ast.parse(taxonomy_file.read_text(encoding="utf-8"))
+    taxonomy_assignment = next(
+        node for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "_TOPIC_NAMES_BY_LEVEL" for target in node.targets)
+    )
+    taxonomy = ast.literal_eval(taxonomy_assignment.value)
+    expected_categories = {
+        "aptitude-quant": "Quantitative Aptitude",
+        "aptitude-logical": "Logical Reasoning",
+        "aptitude-verbal": "Verbal Ability",
+        "aptitude-di": "Analytical Reasoning",
+        "aptitude-analytical": "Analytical Reasoning",
+        "aptitude-computer": "Computer Fundamentals",
+        "aptitude-technical": "Technical Aptitude",
+    }
+
+    for slug, expected_category in expected_categories.items():
+        folder = service.CONTENT / slug
+        course = json.loads((folder / "course.json").read_text(encoding="utf-8"))
+        known_topics = {
+            topic.casefold()
+            for topics in taxonomy[expected_category].values()
+            for topic in topics
+        }
+        for chapter in course["chapters"]:
+            for lesson_id in chapter["lessons"]:
+                metadata, _ = service.parse_front_matter(
+                    (folder / chapter["id"] / f"{lesson_id}.md").read_text(encoding="utf-8")
+                )
+                assert metadata.get("agent_category") == expected_category, f"{slug}/{lesson_id}"
+                raw_topics = metadata.get("agent_topic")
+                topics = raw_topics if isinstance(raw_topics, list) else [raw_topics]
+                topics = [topic.strip() for topic in topics if isinstance(topic, str) and topic.strip()]
+                assert topics, f"{slug}/{lesson_id} has no explicit agent_topic"
+                assert all(topic.casefold() in known_topics for topic in topics), f"{slug}/{lesson_id}: {topics}"
+
+    sources = service.aptitude_sources()
+    for category, levels in taxonomy.items():
+        available_topics = {
+            source["agent_topic"].casefold()
+            for source in sources
+            if source["agent_category"] == category
+        }
+        assert available_topics, f"No Learning Hub source for {category}"
+        for level, topics in levels.items():
+            assert available_topics.intersection(topic.casefold() for topic in topics), f"No {level} source for {category}"
+
+
+def test_aptitude_practice_question_sets_remain_unmapped():
+    course = service._load()["courses"]["aptitude-practice"]
+    assert all(not item["agent_category"] and not item["agent_topic"] for item in course["lessons"])
+
+
 def test_completed_aptitude_topics_resolves_only_mapped_completed_lessons(monkeypatch):
     monkeypatch.setattr(service, "_done", lambda user_id: {
         ("aptitude-quant", "percentages"),

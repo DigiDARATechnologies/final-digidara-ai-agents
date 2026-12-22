@@ -1,5 +1,10 @@
 ---
 title: Cryptography, security controls and system security
+agent_category: Computer Fundamentals
+agent_topic:
+- Cryptography Fundamentals
+- System Security
+- Security Controls
 summary: Symmetric and asymmetric encryption, hashing, digital signatures and certificates, TLS, security controls (preventive, detective, corrective), authentication and authorization, and common web attacks with their fixes.
 takeaways:
 - Symmetric encryption uses one shared key (AES); asymmetric uses a public–private pair (RSA, ECC)

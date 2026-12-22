@@ -1,5 +1,9 @@
 ---
 title: Relational databases and SQL fundamentals
+agent_category: Computer Fundamentals
+agent_topic:
+- Relational Databases
+- SQL Fundamentals
 summary: Tables, keys and relationships, SQL command groups (DDL, DML, DCL, TCL), and the core SELECT queries with WHERE, ORDER BY, GROUP BY, HAVING and aggregate functions.
 takeaways:
 - DDL defines structure (CREATE, ALTER, DROP); DML changes data (INSERT, UPDATE, DELETE)

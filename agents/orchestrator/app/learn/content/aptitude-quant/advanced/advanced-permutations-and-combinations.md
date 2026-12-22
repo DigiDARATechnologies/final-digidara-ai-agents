@@ -1,5 +1,8 @@
 ---
 title: Advanced permutations and combinations
+agent_category: Quantitative Aptitude
+agent_topic:
+- Advanced Permutations & Combinations
 summary: Circular arrangements, repeated letters, identical objects in boxes, derangements, word rank, restricted committees, diagonals and number of divisors.
 takeaways:
 - n people round a table: (n − 1)! ways; a necklace: (n − 1)!/2

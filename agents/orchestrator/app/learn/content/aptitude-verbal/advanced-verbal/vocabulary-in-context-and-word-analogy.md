@@ -1,5 +1,10 @@
 ---
 title: Vocabulary in context and word analogies
+agent_category: Verbal Ability
+agent_topic:
+- Vocabulary Nuance
+- Word Analogy
+- Contextual Vocabulary
 summary: Work out a word's meaning from the sentence around it, and solve word analogies by naming the exact relationship between the first pair.
 takeaways:
 - Replace the word with a blank and guess your own word first

@@ -1,5 +1,9 @@
 ---
 title: Matrix coding and selection criteria
+agent_category: Logical Reasoning
+agent_topic:
+- Matrix/Attributes Matching
+- Selection/Eligibility Criteria Tables
 summary: Code letters using row–column matrices, and decide whether candidates meet a set of selection rules, including the exceptions that send a case to a senior.
 takeaways:
 - In a matrix code, each letter is written as row number then column number

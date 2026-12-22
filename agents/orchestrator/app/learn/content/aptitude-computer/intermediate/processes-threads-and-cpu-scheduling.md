@@ -1,5 +1,10 @@
 ---
 title: Processes, threads and CPU scheduling
+agent_category: Computer Fundamentals
+agent_topic:
+- Process Management
+- Process vs Thread
+- CPU Scheduling Algorithms
 summary: Process states, process versus thread, and the CPU scheduling algorithms — FCFS, SJF, SRTF, priority and round robin — with waiting and turnaround time calculations.
 takeaways:
 - Turnaround time = completion − arrival; waiting time = turnaround − burst

@@ -1,5 +1,8 @@
 ---
 title: Vocabulary nuance
+agent_category: Verbal Ability
+agent_topic:
+- Vocabulary Nuance
 summary: Tell apart near-synonyms by strength, tone and usage, so you pick the exactly right word in fill-in-the-blank and word-usage questions.
 takeaways:
 - Near-synonyms differ in strength, connotation (positive or negative) and formality

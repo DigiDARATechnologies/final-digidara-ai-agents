@@ -1,5 +1,9 @@
 ---
 title: Cloud computing, web technologies and virtualization
+agent_category: Computer Fundamentals
+agent_topic:
+- Cloud Computing Basics
+- Web Technologies
 summary: Cloud service and deployment models, virtual machines versus containers, cloud architecture building blocks, and the web stack — HTML, CSS, JavaScript, client–server, REST and cookies.
 takeaways:
 - IaaS gives servers, PaaS gives a platform to deploy code, SaaS gives finished software

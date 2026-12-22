@@ -23,6 +23,8 @@ export interface SpeakHandlers {
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (error?: unknown) => void;
+  /** Fires as each sentence piece starts playing with remaining unspoken text. */
+  onPieceStart?: (index: number, pieceText: string, remainingText: string) => void;
   /** Playback speed for this speech, instead of the learner's voice setting
    * (Boss's voice conversation talks faster). */
   speed?: number;
@@ -149,7 +151,13 @@ function stopContextPlayback(): void {
 async function playThroughContext(text: string, prefs: VoicePrefs, pace: string, onFirstPlay: () => void): Promise<void> {
   const context = boostContext;
   if (!context) throw new Error("no audio context");
-  if (context.state !== "running") await context.resume();
+  if (context.state !== "running") {
+    await Promise.race([
+      context.resume(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 300)),
+    ]);
+    if (context.state !== "running") throw new Error("audio context suspended");
+  }
   const blob = await fetchChunk(text, prefs, pace);
   const buffer = await context.decodeAudioData(await blob.arrayBuffer());
   await new Promise<void>((resolve) => {
@@ -185,7 +193,7 @@ function playThroughBrowser(text: string, onFirstPlay: () => void): Promise<bool
     const timeout = window.setTimeout(() => finish(false), Math.max(15_000, Math.min(60_000, text.length * 180)));
     void speakBrowserText(text, {
       onStart: onFirstPlay,
-      onEnd: () => finish(true),
+      onEnd: () => { onFirstPlay(); finish(true); },
       onError: () => finish(false),
     }).then((started) => {
       if (!started) finish(false);
@@ -374,6 +382,7 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
         pieceStarted = true;
         markStarted();
         playing = index;
+        handlers.onPieceStart?.(index, texts[index], texts.slice(index).join(" "));
         prepareNext();
       };
       if (audio) {

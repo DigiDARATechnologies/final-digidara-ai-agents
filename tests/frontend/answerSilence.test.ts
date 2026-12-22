@@ -2,7 +2,9 @@ import { AFTER_PROMPT_END_MS, NO_SPEECH_PROMPT_MS, SPOKEN_PAUSE_SUBMIT_MS, secon
 
 const base = { now: 100_000, answeringSince: 100_000, lastVoiceAt: null, promptedAt: null, manual: false };
 
-test('after speaking, a 5 second pause submits the answer', () => {
+test('after speaking, 6 seconds of silence does not submit and 7 seconds submits', () => {
+  expect(SPOKEN_PAUSE_SUBMIT_MS).toBe(7_000);
+  expect(silenceAction({ ...base, now: 100_000 + 6_000, lastVoiceAt: 100_000 })).toBe('none');
   expect(silenceAction({ ...base, now: 100_000 + SPOKEN_PAUSE_SUBMIT_MS - 1, lastVoiceAt: 100_000 })).toBe('none');
   expect(silenceAction({ ...base, now: 100_000 + SPOKEN_PAUSE_SUBMIT_MS, lastVoiceAt: 100_000 })).toBe('submit');
 });
@@ -23,6 +25,6 @@ test('typing, a paused microphone, or no microphone stops every automatic action
 
 test('the countdown shows only in the last 3 seconds before submitting, and throughout after the prompt', () => {
   expect(secondsUntilAction({ ...base, now: 101_000, lastVoiceAt: 100_000 })).toBeNull();
-  expect(secondsUntilAction({ ...base, now: 102_500, lastVoiceAt: 100_000 })).toEqual({ action: 'submit', seconds: 3 });
+  expect(secondsUntilAction({ ...base, now: 104_500, lastVoiceAt: 100_000 })).toEqual({ action: 'submit', seconds: 3 });
   expect(secondsUntilAction({ ...base, now: 105_000, promptedAt: 100_000 })).toEqual({ action: 'end', seconds: 10 });
 });

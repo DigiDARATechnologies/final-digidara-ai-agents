@@ -1,5 +1,8 @@
 ---
 title: Functions and graphs
+agent_category: Quantitative Aptitude
+agent_topic:
+- Functions & Graphs
 summary: Evaluate and compose functions, find inverses and domains, tell even and odd functions apart, and read common graphs such as lines, parabolas and |x|.
 takeaways:
 - f(g(x)) means apply g first, then f

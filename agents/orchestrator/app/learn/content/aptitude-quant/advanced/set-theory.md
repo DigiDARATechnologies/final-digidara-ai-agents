@@ -1,5 +1,8 @@
 ---
 title: Set theory
+agent_category: Quantitative Aptitude
+agent_topic:
+- Set Theory
 summary: Sets, subsets, union and intersection, and the inclusion–exclusion formulas for two and three groups that solve 'how many like neither' questions.
 takeaways:
 - n(A ∪ B) = n(A) + n(B) − n(A ∩ B)

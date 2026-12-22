@@ -1,10 +1,11 @@
 ---
 title: Articles, prepositions and conjunctions
-summary: Choose a, an, the or no article; use common prepositions correctly; and join clauses with the right conjunction.
 agent_category: Verbal Ability
 agent_topic:
 - Articles
 - Prepositions & Conjunctions
+- Prepositions
+summary: Choose a, an, the or no article; use common prepositions correctly; and join clauses with the right conjunction.
 takeaways:
 - A and an are for general single nouns; the points to something specific
 - Prepositions of time and place follow fixed patterns

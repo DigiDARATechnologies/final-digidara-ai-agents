@@ -1,12 +1,28 @@
 import type { ChatOption, User } from "../types";
 import {
-  analyzeMockInterviewResume, answerMockInterviewClosingQuestion, endMockInterview, ensureMockInterviewSession, exitMockInterview, getActiveMockInterview, startMockInterview, submitMockInterviewAnswer,
-  type MockInterviewExit, type MockInterviewQuestion, type MockInterviewResumeContext, type MockInterviewSummary,
+  analyzeMockInterviewResume, answerMockInterviewClosingQuestion, clarifyMockInterviewQuestion, endMockInterview, ensureMockInterviewSession, exitMockInterview, getActiveMockInterview, startMockInterview, submitMockInterviewAnswer,
+  type MockInterviewAnswerResult, type MockInterviewExit, type MockInterviewQuestion, type MockInterviewResumeContext, type MockInterviewSummary,
 } from "./mockInterviewApi";
 import { beginnerToAdvanced, displayRole, learnerGoal } from "./learnerContext";
 import { levelDifficulty, takeAssessmentLaunch, type AssessmentLaunch } from "./proctoring";
 
-export type MockInterviewStep = "choose_round" | "choose_mode" | "choose_role" | "awaiting_role" | "awaiting_role_skills" | "awaiting_subject" | "awaiting_resume" | "choose_difficulty" | "choose_question_count" | "awaiting_introduction" | "in_interview" | "awaiting_interview_close" | "report_pending" | "completed" | "error";
+export type MockInterviewStep = "choose_round" | "choose_mode" | "choose_role" | "awaiting_role" | "awaiting_role_skills" | "awaiting_subject" | "awaiting_resume" | "choose_difficulty" | "choose_question_count" | "awaiting_confirmation" | "awaiting_greeting" | "awaiting_introduction" | "in_interview" | "awaiting_interview_close" | "report_pending" | "completed" | "error";
+export type MockInterviewConversationIntent =
+  | "greeting"
+  | "introduction"
+  | "awaiting_answer"
+  | "interview_answer"
+  | "repeat_question"
+  | "doubt"
+  | "clarification"
+  | "hint"
+  | "thinking_time"
+  | "confirm_continue"
+  | "skip_question"
+  | "reveal_and_advance"
+  | "repeat_previous_feedback"
+  | "closing"
+  | "completed";
 export interface MockInterviewFlowState {
   step: MockInterviewStep;
   previousStep?: MockInterviewStep;
@@ -17,6 +33,9 @@ export interface MockInterviewFlowState {
   topics?: string[];
   roleName?: string;
   customRoleSkills?: string[];
+  /** Explicit custom-role card flows ask the learner to supply skills. Roles
+   * entered as natural-language requests use the backend's existing role inference. */
+  roleSkillsRequired?: boolean;
   resumeName?: string;
   resumeContext?: MockInterviewResumeContext;
   difficulty?: "beginner" | "intermediate" | "advanced";
@@ -28,21 +47,34 @@ export interface MockInterviewFlowState {
   conversationSpeech?: string;
   candidateName?: string;
   introSkipped?: boolean;
+  introSkippedConfirmPending?: boolean;
   closingQuestionCount?: number;
   questionOrder?: number;
   realQuestionIndex?: number;
   totalQuestions?: number;
+  currentIntent?: MockInterviewConversationIntent;
+  awaitingCandidateAnswer?: boolean;
+  awaitingClarificationConfirmation?: boolean;
+  lastAgentMessage?: string;
+  agentTurnCount?: number;
+  conversationContext?: string[];
+  clarificationHistory?: Array<{ role: "candidate" | "interviewer"; text: string }>;
+  pendingReveal?: { questionOrder: number; text: string };
+  lastEvaluationFeedback?: { question: string; feedback: string; idealAnswer?: string };
   summary?: MockInterviewSummary;
   error?: string;
   /** An assessment link's attempt: the interview is proctored with its settings. */
   proctorSessionId?: string;
   assessmentTitle?: string;
+  /** True only after the candidate confirms the displayed interview setup. */
+  configurationConfirmed?: boolean;
 }
 export interface MockInterviewMessage { text: string; options?: ChatOption[]; }
 export interface MockInterviewFlowResult { state: MockInterviewFlowState; messages: MockInterviewMessage[]; }
 export interface MockInterviewAnswerTiming { timeTakenSec: number; timedOut?: boolean; }
 
 export const createInitialMockInterviewState = (): MockInterviewFlowState => ({ step: "choose_round" });
+export const FINALIZE_REVEAL_ACTION = "__finalize_reveal__";
 
 const roundOptions: ChatOption[] = [
   { label: "Technical interview", value: "technical", description: "Practice a job role or technical topic." },
@@ -104,9 +136,20 @@ function learnerDifficulty(): "beginner" | "intermediate" | "advanced" {
 }
 
 const HOW_MANY = "How many questions would you like?";
-export const MOCK_INTERVIEW_OPENING_PROMPT = "Before we begin, please briefly introduce yourself. This is a warm-up and will not count toward your score or question total.";
+const RESUME_UPLOAD_PROMPT = "Attach your resume as a text-based PDF, DOCX, or TXT file up to 5 MB, then press Send. I’ll use its skills, projects, work experience, and internships to build the interview.";
+export const MOCK_INTERVIEW_OPENING_PROMPT = "Before we begin, could you briefly introduce yourself? This is a warm-up and will not count toward your score or question total.";
 export const MOCK_INTERVIEW_CLOSING_PROMPT = "That was my last question. Do you have any questions or doubts? Reply when you’re ready, or choose View score and feedback to see your report.";
-export function mockInterviewOpeningPrompt(name?: string): string {
+export function mockInterviewGreetingPrompt(state: Pick<MockInterviewFlowState, "candidateName" | "roundType" | "roleName" | "subject" | "topics">): string {
+  const firstName = state.candidateName?.trim().split(/\s+/)[0];
+  const focus = state.roundType === "hr"
+    ? "HR"
+    : state.roleName || state.topics?.[0] || state.subject || "Technical";
+  return `Hello${firstName ? ` ${firstName}` : ""}! Welcome to your ${focus} mock interview. How are you doing today?`;
+}
+export function mockInterviewOpeningPrompt(name?: string, afterGreeting = false): string {
+  if (afterGreeting) {
+    return "That's great! Before we begin, could you briefly introduce yourself? This is a warm-up and will not count toward your score or question total.";
+  }
   const firstName = name?.trim().split(/\s+/)[0];
   return `Hi${firstName ? ` ${firstName}` : ""}, thanks for joining. I’m your interviewer. ${MOCK_INTERVIEW_OPENING_PROMPT}`;
 }
@@ -136,6 +179,160 @@ function roleChoices(): ChatOption[] {
   const role = displayRole(goal.targetRole);
   const others = roleOptions.filter((option) => option.value.toLowerCase() !== role.toLowerCase());
   return [{ label: `${role} (your target role)`, value: role }, ...others];
+}
+
+const startInterviewOption: ChatOption = { label: "Start interview", value: "start_configured_interview" };
+const editInterviewOption: ChatOption = { label: "Edit settings", value: "edit_configuration" };
+
+type SetupPatch = Partial<Pick<MockInterviewFlowState, "roundType" | "interviewMode" | "roleName" | "questionCount" | "subject" | "topics" | "customRoleSkills" | "roleSkillsRequired">>;
+interface SetupParse { patch: SetupPatch; issue?: string; recognized: boolean; }
+
+const JOB_TITLE_TERMS = /\b(engineer|developer|scientist|analyst|architect|designer|administrator|consultant|specialist|technician|researcher|tester|programmer|technologist|accountant|nurse|doctor|teacher|manager)\b/i;
+const KNOWN_INTERVIEW_SKILLS = new Set([
+  "python", "sql", "java", "javascript", "typescript", "react", "node.js", "excel",
+  "machine learning", "data science", "cloud computing", "cybersecurity", "autocad",
+]);
+
+function extractRoleCandidate(normalized: string): string | undefined {
+  const roleMatch = normalized.match(
+    /\b(?:for|as|want|need)\s+(?:a|an|the)?\s*([a-z][a-z0-9+#./ -]{1,80}?)(?=\s+(?:technical\s+)?interview\b|\s+(?:job\s+)?role\b|\s+with\s+(?:beginner|intermediate|advanced)\b|\s+\d+\s+questions?\b|[.!?,]|$)/,
+  ) ?? normalized.match(
+    /^(?:a|an|the)?\s*([a-z][a-z0-9+#./ -]{1,80}?)(?=\s+(?:technical\s+)?interview\b|\s+(?:job\s+)?role\b|\s+with\s+(?:beginner|intermediate|advanced)\b|\s+\d+\s+questions?\b|[.!?,]|$)/,
+  );
+  const candidate = roleMatch?.[1]
+    ?.trim()
+    .replace(/^(?:(?:i\s+)?(?:want|need|would\s+like)\s+)?(?:a|an|the)\s+/i, "")
+    .replace(/\s+(?:technical\s+)?interview\b.*$/i, "")
+    .replace(/\s+(?:job\s+)?role\b.*$/i, "")
+    .replace(/\s+(?:with|at)\s+.*$/i, "")
+    .replace(/[.!?,]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return candidate && candidate.length <= 80 ? candidate : undefined;
+}
+
+/** A deliberately small local parser for explicit setup values. It never calls
+ * an LLM and does not guess when the candidate's wording is ambiguous. */
+function parseSetupText(text: string, currentStep?: MockInterviewStep): SetupParse {
+  const normalized = text.toLocaleLowerCase().replace(/[’']/g, "'");
+  const patch: SetupPatch = {};
+  let recognized = false;
+  if (/\bhr\b|human\s+resources|behavio[u]?ral\s+interview/.test(normalized)) {
+    patch.roundType = "hr";
+    patch.interviewMode = "course";
+    recognized = true;
+  } else if (/\btechnical\b|\btech(?:nical)?\s+interview\b/.test(normalized)) {
+    patch.roundType = "technical";
+    recognized = true;
+  }
+
+  const numberWords: Record<string, number> = { five: 5, ten: 10, fifteen: 15, twenty: 20 };
+  let issue: string | undefined;
+  const countMatch = normalized.match(/\b(\d+|five|ten|fifteen|twenty)\s+questions?\b/);
+  if (countMatch) {
+    const count = Number(countMatch[1]) || numberWords[countMatch[1]];
+    recognized = true;
+    if (count === 5 || count === 10 || count === 15) patch.questionCount = count as 5 | 10 | 15;
+    else issue = "This interview currently supports 5, 10, or 15 questions. Please choose one of those counts.";
+  } else if (/\b(some|a few|many)\s+questions?\b/.test(normalized)) {
+    recognized = true;
+    issue = "How many questions would you like? Choose 5, 10, or 15.";
+  }
+
+  const goal = learnerGoal();
+  const knownRoles = [...roleOptions, ...(goal?.targetRole ? [{ label: "", value: displayRole(goal.targetRole) }] : [])];
+  const selectedRole = knownRoles.find((option) => normalized.includes(option.value.toLocaleLowerCase()));
+  if (selectedRole) {
+    patch.roleName = selectedRole.value;
+    patch.roleSkillsRequired = false;
+    if (patch.roundType !== "hr") {
+      patch.roundType = "technical";
+      patch.interviewMode = "role";
+    }
+    recognized = true;
+  } else {
+    const bareSkillRequest = normalized
+      .replace(/^(?:i\s+)?(?:want|need|would\s+like|let's\s+have|lets\s+have)\s+/, "")
+      .replace(/^(?:a|an|the)\s+/, "")
+      .replace(/\s+(?:technical\s+)?interview$/, "")
+      .trim();
+    const profileSkill = currentStep !== "awaiting_subject"
+      ? goal?.skills.find((skill) => skill.trim().toLocaleLowerCase() === bareSkillRequest)
+      : undefined;
+    if (profileSkill) {
+      if (patch.roundType !== "hr") {
+        patch.roundType = "technical";
+        patch.interviewMode = "custom_topic";
+        patch.subject = profileSkill.trim();
+      }
+      recognized = true;
+    }
+    const hrRoleTail = patch.roundType === "hr"
+      ? normalized.match(/\b(?:hr|human\s+resources|behavio[u]?ral)\s+interview\s+for\s+(.+)$/)?.[1]
+      : undefined;
+    const hrRole = hrRoleTail ? extractRoleCandidate(`for ${hrRoleTail}`) : undefined;
+    const candidateRole = profileSkill ? undefined : hrRole ?? extractRoleCandidate(normalized);
+    if (candidateRole && JOB_TITLE_TERMS.test(candidateRole)) {
+      if (/^(?:developer|engineer|software developer)$/i.test(candidateRole)) {
+        issue = "Which specific developer or engineering job role do you mean? For example, Python Fullstack Developer or AI Engineer.";
+        if (patch.roundType !== "hr") patch.roundType = "technical";
+        recognized = true;
+      } else {
+        patch.roleName = displayRole(candidateRole);
+        patch.roleSkillsRequired = false;
+        if (patch.roundType !== "hr") {
+          patch.roundType = "technical";
+          patch.interviewMode = "role";
+        }
+      }
+      recognized = true;
+    } else if (candidateRole && /\b(?:technical\s+)?interview\b/.test(normalized)
+      && (goal?.skills.some((skill) => skill.trim().toLocaleLowerCase() === candidateRole.toLocaleLowerCase())
+        || KNOWN_INTERVIEW_SKILLS.has(candidateRole.toLocaleLowerCase()))) {
+      if (patch.roundType !== "hr") {
+        patch.roundType = "technical";
+        patch.interviewMode = "custom_topic";
+        patch.subject = goal?.skills.find((skill) => skill.trim().toLocaleLowerCase() === candidateRole.toLocaleLowerCase())?.trim()
+          || displayRole(candidateRole);
+      }
+      recognized = true;
+    } else if (/\b(?:developer|engineer)\s+interview\b/.test(normalized)) {
+      recognized = true;
+      issue = "Which developer or engineering role do you mean? For example, Python Fullstack Developer or AI Engineer.";
+    }
+  }
+
+  return { patch, recognized, issue };
+}
+
+function isResumeSetupRequest(value: string): boolean {
+  return /\bresume(?:[- ]based)?\s+interview\b/.test(value)
+    || /\binterview\s+(?:based\s+)?on\s+(?:my\s+)?resume\b/.test(value)
+    || /\b(?:upload|use|analy[sz]e)\s+(?:my\s+)?resume\b/.test(value)
+    || /^\s*resume(?:\s+resume)+\s*$/.test(value);
+}
+
+function setupSummary(state: MockInterviewFlowState): string {
+  const focus = state.roundType === "hr" ? `HR interview${state.roleName ? ` for ${state.roleName}` : ""}` : state.interviewMode === "custom_topic"
+    ? `Technical interview · topics: ${(state.topics?.length ? state.topics : state.subject ? [state.subject] : []).join(", ")}`
+    : `Technical interview · role: ${state.roleName || "not set"}${state.customRoleSkills?.length ? ` · skills: ${state.customRoleSkills.join(", ")}` : ""}`;
+  return `Your interview is ready:\n\n- ${focus}\n- Difficulty: ${state.difficulty}\n- Questions: ${state.questionCount}\n\nShall we start?`;
+}
+
+/** Shared continuation used by card selections and parsed text values. */
+function continueConfiguration(state: MockInterviewFlowState): MockInterviewFlowResult {
+  // Mock Interview difficulty is controlled by the learner's Job Readiness
+  // level. Never ask for or preserve a separate interview difficulty choice.
+  state = { ...state, difficulty: learnerDifficulty() };
+  if (!state.roundType) return { state: { ...state, step: "choose_round" }, messages: [{ text: "Which interview would you like?", options: openingOptions() }] };
+  if (state.roundType === "technical") {
+    if (!state.interviewMode) return { state: { ...state, step: "choose_mode" }, messages: [{ text: "Would you like a suggested job role, custom topics, or a custom role and skills?", options: [...modeOptions, backOption] }] };
+    if (state.interviewMode === "custom_topic" && !state.subject) return { state: { ...state, step: "awaiting_subject" }, messages: [{ text: "Which technical topics should the interview cover? Enter up to 10 topics, separated by commas or new lines.", options: [backOption] }] };
+    if (state.interviewMode === "role" && !state.roleName) return { state: { ...state, step: "choose_role" }, messages: [{ text: "Choose a suggested job role or enter a custom role.", options: [...roleChoices(), { label: "Custom role + skills", value: "custom_role" }, backOption] }] };
+    if (state.interviewMode === "role" && state.roleName && state.roleSkillsRequired && !state.customRoleSkills?.length) return { state: { ...state, step: "awaiting_role_skills" }, messages: [{ text: `What skills should the ${state.roleName} interview cover? Enter 1–10 skills, separated by commas or new lines.`, options: [backOption] }] };
+  }
+  if (!state.questionCount) return { state: { ...state, step: "choose_question_count" }, messages: [{ text: HOW_MANY, options: questionCountChoices }] };
+  return { state: { ...state, step: "awaiting_confirmation", configurationConfirmed: false }, messages: [{ text: setupSummary(state), options: [startInterviewOption, editInterviewOption] }] };
 }
 
 
@@ -169,10 +366,16 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
       realQuestionIndex: q.real_question_index ?? q.question_order,
       totalQuestions: q.total_questions,
       questionCount,
-      conversationTransition: state.conversationalFlow && !q.resumed_existing
+      conversationalFlow: true,
+      currentIntent: "awaiting_answer",
+      awaitingCandidateAnswer: true,
+      awaitingClarificationConfirmation: false,
+      lastAgentMessage: q.question,
+      agentTurnCount: 1,
+      conversationTransition: !q.resumed_existing
         ? state.introSkipped
           ? "No problem. Let’s begin with the first question."
-          : "Thanks for the introduction. Let’s begin with the first question."
+          : "Thank you for introducing yourself. Let’s begin with the first question."
         : undefined,
       error: undefined,
     };
@@ -210,6 +413,38 @@ async function begin(state: MockInterviewFlowState, difficulty: "beginner" | "in
   }
 }
 
+/** Confirmation is the only manual setup path into the existing start flow. */
+function confirmConfiguration(state: MockInterviewFlowState, user: User): Promise<MockInterviewFlowResult> | MockInterviewFlowResult {
+  state = { ...state, difficulty: learnerDifficulty() };
+  if (!state.roundType || !state.difficulty || !state.questionCount
+    || (state.roundType === "technical" && (!state.interviewMode
+      || (state.interviewMode === "role" && (!state.roleName
+        || (state.roleSkillsRequired && !state.customRoleSkills?.length)))
+      || (state.interviewMode === "custom_topic" && !state.subject)))) {
+    return continueConfiguration(state);
+  }
+  const difficulty = learnerDifficulty();
+  const questionCount = state.questionCount;
+  const confirmed = { ...state, difficulty, configurationConfirmed: true, candidateName: state.candidateName || user.name, conversationalFlow: true };
+  if (confirmed.proctorSessionId) {
+    return begin(confirmed, difficulty, questionCount);
+  }
+  const greeting = mockInterviewGreetingPrompt(confirmed);
+  return {
+    state: {
+      ...confirmed,
+      step: "awaiting_greeting",
+      previousStep: "awaiting_confirmation",
+      introSkipped: false,
+      currentIntent: "greeting",
+      awaitingCandidateAnswer: false,
+      awaitingClarificationConfirmation: false,
+      lastAgentMessage: greeting,
+    },
+    messages: [{ text: greeting, options: [skipIntroductionOption] }],
+  };
+}
+
 const SAVE_RETRY_MS = 1_500;
 const VERDICT_LABEL: Record<string, string> = { correct: "Correct", partial: "Partly correct", wrong: "Incorrect" };
 
@@ -241,7 +476,7 @@ async function finish(state: MockInterviewFlowState): Promise<MockInterviewFlowR
       };
     }
     return {
-      state: { ...state, step: "completed", summary, question: undefined },
+      state: { ...state, step: "completed", summary, question: undefined, currentIntent: "completed", conversationSpeech: "Interview complete. Your scores and answer feedback are ready." },
       messages: [{ text: "Interview complete. Your scores and answer feedback are below. You can download your PDF report here.", options: restartOption }],
     };
   } catch (error) {
@@ -309,7 +544,11 @@ export async function openMockInterviewChat(user: User): Promise<MockInterviewFl
           totalQuestions: active.total_questions,
           questionCount: active.total_questions === 5 || active.total_questions === 10 || active.total_questions === 15
             ? active.total_questions : undefined,
-          conversationalFlow: active.difficulty !== "advanced",
+          conversationalFlow: true,
+          currentIntent: "awaiting_answer",
+          awaitingCandidateAnswer: true,
+          awaitingClarificationConfirmation: false,
+          lastAgentMessage: active.question,
         };
         return { state: resumed, messages: [
           { text: "You have an interview in progress. Let's continue where you left off." },
@@ -352,15 +591,14 @@ export async function handleMockInterviewResume(state: MockInterviewFlowState, f
       resumeContext.experience.length ? "work experience" : "",
       resumeContext.internships.length ? "internships" : "",
     ].filter(Boolean).join(", ");
-    return {
-      state: {
-        ...state, step: "choose_question_count", previousStep: "awaiting_resume",
+    const nextState: MockInterviewFlowState = {
+        ...state, step: "choose_question_count", previousStep: "awaiting_resume", roleSkillsRequired: false,
         roundType: "technical", interviewMode: "role", roleName: targetRole,
         customRoleSkills: skills.length ? skills : ["resume experience"],
-        resumeName: file.name, resumeContext, difficulty: learnerDifficulty(), error: undefined,
-      },
-      messages: [{ text: `I analyzed your resume. The interview will cover ${focus} for ${targetRole}, including questions about your own projects and experience where available. ${HOW_MANY}`, options: questionCountChoices }],
-    };
+        resumeName: file.name, resumeContext, error: undefined,
+      };
+    const configured = continueConfiguration(nextState);
+    return { ...configured, messages: [{ text: `I analyzed your resume. The interview will cover ${focus} for ${targetRole}, including questions about your own projects and experience where available.` }, ...configured.messages] };
   } catch (error) {
     return { state, messages: [{ text: `I couldn't read that resume: ${errorText(error)} Upload a PDF, DOCX, or TXT file and try again.` }] };
   }
@@ -371,21 +609,92 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
   const value = text.toLowerCase();
 
   if (!state.sessionToken) return openMockInterviewChat(user);
+  if (state.step === "awaiting_confirmation") {
+    if (["start_configured_interview", "start interview", "start", "yes", "yes, start", "let's start", "lets start"].includes(value)) {
+      return confirmConfiguration(state, user);
+    }
+    if (value === "edit_configuration" || value === "edit settings" || value === "change settings") {
+      return { state: { ...state, step: "choose_round", configurationConfirmed: false }, messages: [{ text: "Tell me what you would like to change, or choose an interview type below.", options: openingOptions() }] };
+    }
+  }
+
+  const setupSteps: MockInterviewStep[] = ["choose_round", "choose_mode", "choose_role", "awaiting_role", "awaiting_role_skills", "awaiting_subject", "choose_difficulty", "choose_question_count", "awaiting_confirmation"];
+  if (setupSteps.includes(state.step) && isResumeSetupRequest(value)) {
+    return {
+      state: { ...state, roundType: "technical", interviewMode: "role", roleName: undefined, customRoleSkills: undefined, roleSkillsRequired: false, step: "awaiting_resume", previousStep: state.step },
+      messages: [{ text: RESUME_UPLOAD_PROMPT, options: [backOption] }],
+    };
+  }
+
+  if (setupSteps.includes(state.step)) {
+    const parsed = parseSetupText(text, state.step);
+    if (parsed.recognized) {
+      if (state.step === "awaiting_role" && parsed.patch.roleName) parsed.patch.roleSkillsRequired = true;
+        let next = { ...state, previousStep: state.step };
+      if (parsed.patch.roundType && next.roundType && parsed.patch.roundType !== next.roundType) {
+          next = { ...next, interviewMode: undefined, roleName: undefined, subject: undefined, topics: undefined, customRoleSkills: undefined, roleSkillsRequired: undefined };
+      }
+      if (parsed.patch.roleName && next.roleName && parsed.patch.roleName.toLocaleLowerCase() !== next.roleName.toLocaleLowerCase()) {
+          next = { ...next, customRoleSkills: undefined, subject: undefined, topics: undefined };
+      }
+      next = { ...next, ...parsed.patch, configurationConfirmed: false, error: undefined };
+      if (parsed.issue) {
+        const issueOptions = /question|count/i.test(parsed.issue) ? questionCountChoices
+          : /topic, or .*job role/i.test(parsed.issue) ? modeOptions
+          : /developer.*engineering.*role|specific.*job role/i.test(parsed.issue) ? [...roleChoices(), { label: "Custom role + skills", value: "custom_role" }, backOption]
+                : openingOptions();
+        const issueStep = /question|count/i.test(parsed.issue) ? "choose_question_count" as const
+          : /technical topic, or/i.test(parsed.issue) ? "choose_mode" as const
+          : /developer.*engineering.*role|specific.*job role/i.test(parsed.issue) ? "choose_role" as const
+            : next.step;
+        return { state: { ...next, step: issueStep }, messages: [{ text: parsed.issue, options: issueOptions }] };
+      }
+      return continueConfiguration(next);
+    }
+  }
+
   if (state.step === "awaiting_interview_close") {
-    if (value === "show_feedback" || value === "view score and feedback") {
+    if (
+      value === "show_feedback"
+      || value === "view score and feedback"
+      || isPostInterviewReportRequest(text)
+    ) {
       const completed = await finish(state);
       return { ...completed, messages: [{ text: "Thanks for wrapping up. Here are your scores and feedback." }, ...completed.messages] };
+    }
+    if (isConversationalRepeatRequest(text)) {
+      const prompt = state.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT;
+      return {
+        state: { ...state, agentTurnCount: (state.agentTurnCount ?? 0) + 1, conversationSpeech: prompt },
+        messages: [{ text: prompt, options: [SHOW_FEEDBACK_OPTION] }],
+      };
     }
     if ((state.closingQuestionCount ?? 0) >= 3) {
       return { state, messages: [{ text: "You’ve reached the three-question limit for closing questions. Choose View score and feedback whenever you’re ready.", options: [SHOW_FEEDBACK_OPTION] }] };
     }
+    if (!timing?.timedOut && isAmbiguousTechnicalTranscript(text)) {
+      const clarifyPrompt = `I heard "${text}" — that sounded unclear for a technical answer. Could you please repeat or clarify what you meant?`;
+      return {
+        state: {
+          ...state,
+          currentIntent: "doubt",
+          awaitingCandidateAnswer: true,
+          conversationTransition: undefined,
+          conversationSpeech: clarifyPrompt,
+          lastAgentMessage: clarifyPrompt,
+          agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+        },
+        messages: [{ text: clarifyPrompt, options: exitOption }],
+      };
+    }
+
     try {
       const response = await answerMockInterviewClosingQuestion(state.sessionToken, state.interviewId!, text, state.roleName || state.subject);
       const count = (state.closingQuestionCount ?? 0) + 1;
       const followUp = count < 3 ? "Would you like to ask another question, or view your score and feedback?" : "You can view your score and feedback now.";
       const spoken = `${response.answer} ${followUp}`;
       return {
-        state: { ...state, closingQuestionCount: count, conversationSpeech: spoken },
+        state: { ...state, closingQuestionCount: count, conversationTransition: undefined, conversationSpeech: spoken },
         messages: [{ text: `${response.answer}\n\n${followUp}`, options: [SHOW_FEEDBACK_OPTION] }],
       };
     } catch {
@@ -395,7 +704,7 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
   }
   if (value === "restart" || value === "retry" || state.step === "completed" || state.step === "error") return openMockInterviewChat(user);
 
-  if ((value === "back_selection" || value === "back") && ["choose_mode", "choose_role", "awaiting_role", "awaiting_role_skills", "awaiting_subject", "awaiting_resume", "choose_question_count", "awaiting_introduction"].includes(state.step)) {
+  if ((value === "back_selection" || value === "back") && ["choose_mode", "choose_role", "awaiting_role", "awaiting_role_skills", "awaiting_subject", "awaiting_resume", "choose_difficulty", "choose_question_count", "awaiting_confirmation", "awaiting_greeting", "awaiting_introduction"].includes(state.step)) {
     const fallback: Partial<Record<MockInterviewStep, MockInterviewStep>> = {
       choose_mode: "choose_round",
       choose_role: "choose_mode",
@@ -403,6 +712,11 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
       awaiting_role_skills: "awaiting_role",
       awaiting_subject: "choose_mode",
       awaiting_resume: "choose_mode",
+        choose_difficulty: state.customRoleSkills?.length ? "awaiting_role_skills"
+          : state.topics?.length ? "awaiting_subject"
+            : state.roleName ? "choose_role" : "choose_round",
+      awaiting_confirmation: "choose_question_count",
+      awaiting_greeting: "choose_question_count",
       awaiting_introduction: "choose_question_count",
       choose_question_count: state.customRoleSkills?.length ? "awaiting_role_skills"
         : state.topics?.length ? "awaiting_subject"
@@ -419,6 +733,9 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
         awaiting_role_skills: { text: `What required skills should this ${state.roleName || "role"} interview cover? Enter 1–10 skills separated by commas or new lines.`, options: [backOption] },
         awaiting_subject: { text: "Enter one or more technical topics, separated by commas or new lines (up to 10).", options: [backOption] },
         awaiting_resume: { text: "Attach your resume as a text-based PDF, DOCX, or TXT file up to 5 MB, then press Send.", options: [backOption] },
+        choose_difficulty: { text: HOW_MANY, options: questionCountChoices },
+        awaiting_confirmation: { text: setupSummary(state), options: [startInterviewOption, editInterviewOption] },
+        awaiting_greeting: { text: HOW_MANY, options: questionCountChoices },
         awaiting_introduction: { text: HOW_MANY, options: questionCountChoices },
         choose_question_count: { text: HOW_MANY, options: questionCountChoices },
       };
@@ -426,56 +743,110 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
     }
   }
 
+  if (state.step === "awaiting_greeting") {
+    if (!text) {
+      const greeting = mockInterviewGreetingPrompt(state);
+      return { state, messages: [{ text: greeting, options: [skipIntroductionOption, backOption] }] };
+    }
+    if (isConversationalRepeatRequest(text)) {
+      const greeting = mockInterviewGreetingPrompt(state);
+      return {
+        state: { ...state, agentTurnCount: (state.agentTurnCount ?? 0) + 1, conversationSpeech: greeting },
+        messages: [{ text: greeting, options: [skipIntroductionOption, backOption] }],
+      };
+    }
+    if (value === "skip_introduction" || isSkipIntroductionRequest(text)) {
+      const questionCount = state.questionCount ?? 10;
+      return begin({ ...state, step: "choose_question_count", previousStep: undefined, conversationalFlow: true, introSkipped: true, introSkippedConfirmPending: false }, state.difficulty ?? learnerDifficulty(), questionCount);
+    }
+    const askedBack = /\b(?:how\s+are\s+you|what\s+are\s+you\s+doing|how\s+about\s+you|and\s+you|how\s+you\s+doing)\b/i.test(text);
+    const introPrompt = askedBack
+      ? "I'm doing great, thanks for asking! Before we begin, could you briefly introduce yourself? This is a warm-up and will not count toward your score or question total."
+      : mockInterviewOpeningPrompt(state.candidateName, true);
+    return {
+      state: {
+        ...state,
+        step: "awaiting_introduction",
+        previousStep: "awaiting_greeting",
+        conversationalFlow: true,
+        introSkipped: false,
+        introSkippedConfirmPending: false,
+        currentIntent: "introduction",
+        awaitingCandidateAnswer: false,
+        lastAgentMessage: introPrompt,
+        conversationContext: [...(state.conversationContext ?? []).slice(-6), `Candidate: ${text}`],
+      },
+      messages: [{ text: introPrompt, options: [skipIntroductionOption] }],
+    };
+  }
+
   if (state.step === "awaiting_introduction") {
-    if (!text) return { state, messages: [{ text: mockInterviewOpeningPrompt(state.candidateName), options: [skipIntroductionOption, backOption] }] };
+    if (!text) return { state, messages: [{ text: mockInterviewOpeningPrompt(state.candidateName, state.previousStep === "awaiting_greeting"), options: [skipIntroductionOption, backOption] }] };
+    if (isConversationalRepeatRequest(text)) {
+      const prompt = state.lastAgentMessage || mockInterviewOpeningPrompt(state.candidateName, state.previousStep === "awaiting_greeting");
+      return {
+        state: { ...state, agentTurnCount: (state.agentTurnCount ?? 0) + 1, conversationSpeech: prompt },
+        messages: [{ text: prompt, options: [skipIntroductionOption] }],
+      };
+    }
+    const questionCount = state.questionCount ?? 10;
+    if (value === "skip_introduction" || isSkipIntroductionRequest(text)) {
+      return begin({
+        ...state,
+        step: "choose_question_count",
+        previousStep: undefined,
+        conversationalFlow: true,
+        introSkipped: true,
+        introSkippedConfirmPending: false,
+      }, state.difficulty ?? learnerDifficulty(), questionCount);
+    }
     // The introduction is a local warm-up: it is neither submitted nor scored.
     // Starting the interview only after this response keeps its timer stopped.
-    const questionCount = state.questionCount ?? 10;
-    const introSkipped = value === "skip_introduction";
-    return begin({ ...state, step: "choose_question_count", previousStep: undefined, conversationalFlow: true, introSkipped }, state.difficulty ?? learnerDifficulty(), questionCount);
+    return begin({
+      ...state,
+      step: "choose_question_count",
+      previousStep: undefined,
+      conversationalFlow: true,
+      introSkipped: false,
+      introSkippedConfirmPending: false,
+      conversationContext: [...(state.conversationContext ?? []).slice(-6), `Introduction: ${text}`],
+    }, state.difficulty ?? learnerDifficulty(), questionCount);
   }
 
   if (state.step === "choose_round") {
     const goal = learnerGoal();
-    const difficulty = learnerDifficulty();
     if (value === "profile_role" && goal) {
-      return {
-        state: { ...state, roundType: "technical", interviewMode: "role", roleName: displayRole(goal.targetRole), difficulty, step: "choose_question_count", previousStep: "choose_round" },
-        messages: [{ text: `${displayRole(goal.targetRole)} interview. ${HOW_MANY}`, options: questionCountChoices }],
-      };
+      return continueConfiguration({ ...state, roundType: "technical", interviewMode: "role", roleName: displayRole(goal.targetRole), roleSkillsRequired: false, previousStep: "choose_round" });
     }
     if (value.startsWith(SKILL_PREFIX) && goal) {
       const skill = text.slice(SKILL_PREFIX.length).trim();
       if (skill) {
-        return {
-          state: { ...state, roundType: "technical", interviewMode: "custom_topic", subject: skill, difficulty, step: "choose_question_count", previousStep: "choose_round" },
-          messages: [{ text: `${displayRole(skill)} interview for ${displayRole(goal.targetRole)} roles. ${HOW_MANY}`, options: questionCountChoices }],
-        };
+        return continueConfiguration({ ...state, roundType: "technical", interviewMode: "custom_topic", subject: skill, previousStep: "choose_round" });
       }
     }
-    if (value === "resume_upload") return { state: { ...state, roundType: "technical", interviewMode: "role", step: "awaiting_resume", previousStep: "choose_round" }, messages: [{ text: "Attach your resume as a text-based PDF, DOCX, or TXT file up to 5 MB, then press Send. I’ll use its skills, projects, work experience, and internships to build the interview.", options: [backOption] }] };
-    if (value === "hr") return { state: { ...state, roundType: "hr", interviewMode: "course", difficulty, step: "choose_question_count", previousStep: "choose_round" }, messages: [{ text: `HR interview${goal ? ` for ${displayRole(goal.targetRole)} roles` : ""}. ${HOW_MANY}`, options: questionCountChoices }] };
-    if (value === "technical") return { state: { ...state, roundType: "technical", step: "choose_mode", previousStep: "choose_round" }, messages: [{ text: "Would you like questions for a job role, custom topics, or a custom role and skills?", options: [...modeOptions, backOption] }] };
+    if (value === "resume_upload") return { state: { ...state, roundType: "technical", interviewMode: "role", step: "awaiting_resume", previousStep: "choose_round" }, messages: [{ text: RESUME_UPLOAD_PROMPT, options: [backOption] }] };
+    if (value === "hr") return continueConfiguration({ ...state, roundType: "hr", interviewMode: "course", roleName: undefined, subject: undefined, topics: undefined, customRoleSkills: undefined, roleSkillsRequired: false, previousStep: "choose_round" });
+    if (value === "technical") return continueConfiguration({ ...state, roundType: "technical", interviewMode: undefined, roleName: undefined, subject: undefined, topics: undefined, customRoleSkills: undefined, roleSkillsRequired: undefined, previousStep: "choose_round" });
     return { state, messages: [{ text: "Please choose an interview type.", options: openingOptions() }] };
   }
 
   if (state.step === "choose_mode") {
-    if (value === "role") return { state: { ...state, interviewMode: "role", step: "choose_role", previousStep: "choose_mode" }, messages: [{ text: "Choose a job role or enter your own.", options: [...roleChoices(), backOption] }] };
-    if (value === "custom_topic") return { state: { ...state, interviewMode: "custom_topic", step: "awaiting_subject", previousStep: "choose_mode" }, messages: [{ text: "Enter one or more technical topics, separated by commas or new lines (up to 10). For example: Python, REST APIs, and PostgreSQL.", options: [backOption] }] };
-    if (value === "custom_role") return { state: { ...state, interviewMode: "role", step: "awaiting_role", previousStep: "choose_mode" }, messages: [{ text: "Enter the job role you want to practise (up to 150 characters). I’ll ask for its required skills next.", options: [backOption] }] };
+    if (value === "role") return continueConfiguration({ ...state, interviewMode: "role", roleName: undefined, subject: undefined, topics: undefined, customRoleSkills: undefined, roleSkillsRequired: false, previousStep: "choose_mode" });
+    if (value === "custom_topic") return continueConfiguration({ ...state, interviewMode: "custom_topic", roleName: undefined, customRoleSkills: undefined, roleSkillsRequired: false, subject: undefined, topics: undefined, previousStep: "choose_mode" });
+    if (value === "custom_role") return { state: { ...state, interviewMode: "role", roleSkillsRequired: true, step: "awaiting_role", previousStep: "choose_mode" }, messages: [{ text: "Enter the job role you want to practise (up to 150 characters). I’ll ask for its required skills next.", options: [backOption] }] };
     return { state, messages: [{ text: "Choose an interview option.", options: [...modeOptions, backOption] }] };
   }
 
   if (state.step === "choose_role") {
-    if (value === "custom_role") return { state: { ...state, step: "awaiting_role", previousStep: "choose_role" }, messages: [{ text: "Enter the job role you want to practise (up to 150 characters). I’ll ask for its required skills next.", options: [backOption] }] };
+    if (value === "custom_role") return { state: { ...state, roleSkillsRequired: true, step: "awaiting_role", previousStep: "choose_role" }, messages: [{ text: "Enter the job role you want to practise (up to 150 characters). I’ll ask for its required skills next.", options: [backOption] }] };
     const selected = roleChoices().find((option) => option.value.toLowerCase() === value && option.value !== "custom_role");
-    if (selected) return { state: { ...state, roleName: selected.value, difficulty: learnerDifficulty(), step: "choose_question_count", previousStep: "choose_role" }, messages: [{ text: `Great. ${selected.value} interview. ${HOW_MANY}`, options: questionCountChoices }] };
+    if (selected) return continueConfiguration({ ...state, roundType: "technical", interviewMode: "role", roleName: selected.value, subject: undefined, topics: undefined, customRoleSkills: undefined, roleSkillsRequired: false, previousStep: "choose_role" });
     return { state, messages: [{ text: "Choose a listed role, or go Back and select Custom role + skills for a role you define.", options: [...roleChoices(), backOption] }] };
   }
 
   if (state.step === "awaiting_role") {
     if (!text || text.length > 150) return { state, messages: [{ text: "Enter a job role name of up to 150 characters.", options: [backOption] }] };
-    return { state: { ...state, roleName: text, customRoleSkills: undefined, step: "awaiting_role_skills", previousStep: "awaiting_role" }, messages: [{ text: `What required skills should this ${text} interview cover? Enter 1–10 skills separated by commas or new lines.`, options: [backOption] }] };
+    return continueConfiguration({ ...state, roundType: "technical", interviewMode: "role", roleName: text, customRoleSkills: undefined, subject: undefined, topics: undefined, previousStep: "awaiting_role" });
   }
 
   if (state.step === "awaiting_role_skills") {
@@ -483,7 +854,7 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
     if (!skills.length || skills.length > 10 || skills.some((skill) => skill.length > 150)) {
       return { state, messages: [{ text: "Enter between 1 and 10 skills. Separate them with commas or new lines; each skill can be up to 150 characters.", options: [backOption] }] };
     }
-    return { state: { ...state, customRoleSkills: skills, difficulty: learnerDifficulty(), step: "choose_question_count", previousStep: "awaiting_role_skills" }, messages: [{ text: `${state.roleName} interview focused on ${skills.join(", ")}. ${HOW_MANY}`, options: questionCountChoices }] };
+    return continueConfiguration({ ...state, customRoleSkills: skills, previousStep: "awaiting_role_skills" });
   }
 
   if (state.step === "awaiting_subject") {
@@ -491,27 +862,28 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
     if (!topics.length || topics.length > 10 || topics.some((topic) => topic.length > 150)) {
       return { state, messages: [{ text: "Enter between 1 and 10 topics. Separate them with commas or new lines; each topic can be up to 150 characters.", options: [backOption] }] };
     }
-    return { state: { ...state, subject: topics[0], topics, difficulty: learnerDifficulty(), step: "choose_question_count", previousStep: "awaiting_subject" }, messages: [{ text: `Interview topics: ${topics.join(", ")}. ${HOW_MANY}`, options: questionCountChoices }] };
+    return continueConfiguration({ ...state, roundType: "technical", interviewMode: "custom_topic", subject: topics[0], topics, previousStep: "awaiting_subject" });
   }
 
   if (state.step === "choose_difficulty") {
-    // A chat saved before levels were automatic: carry on at the learner's level.
-    return { state: { ...state, difficulty: learnerDifficulty(), step: "choose_question_count", previousStep: "choose_round" }, messages: [{ text: HOW_MANY, options: questionCountChoices }] };
+    const next = continueConfiguration({ ...state, difficulty: learnerDifficulty() });
+    if (value === "5" || value === "10" || value === "15") return handleMockInterviewText(next.state, user, value, timing);
+    return next;
   }
 
   if (state.step === "choose_question_count") {
     if (value === "5" || value === "10" || value === "15") {
       const questionCount = Number(value) as 5 | 10 | 15;
-      const difficulty = state.difficulty ?? learnerDifficulty();
-      if (difficulty === "advanced" || state.proctorSessionId) {
-        return begin({ ...state, questionCount, conversationalFlow: false }, difficulty, questionCount);
-      }
-      return {
-        state: { ...state, candidateName: state.candidateName || user.name, questionCount, step: "awaiting_introduction", previousStep: "choose_question_count", conversationalFlow: true, introSkipped: false },
-        messages: [{ text: mockInterviewOpeningPrompt(user.name), options: [skipIntroductionOption, backOption] }],
-      };
+      return continueConfiguration({ ...state, questionCount, previousStep: "choose_question_count" });
     }
     return { state, messages: [{ text: "Choose 5, 10, or 15 questions.", options: questionCountChoices }] };
+  }
+
+  if (state.step === "awaiting_confirmation") {
+    if (value === "edit_configuration" || value === "edit settings" || value === "change settings") {
+      return { state: { ...state, step: "choose_round", configurationConfirmed: false }, messages: [{ text: "Tell me what you would like to change, or choose an interview type below.", options: openingOptions() }] };
+    }
+    return { state, messages: [{ text: "Please confirm the settings, or tell me what you would like to change.", options: [startInterviewOption, editInterviewOption] }] };
   }
 
   if (state.step === "report_pending" && state.interviewId && value === "retry_report") {
@@ -530,7 +902,13 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
         messages: [{ text: `This interview could not be continued, so it was closed. ${exitScoreText(exited, state.totalQuestions)}`, options: restartOption }],
       };
     }
-    if (value === "exit_interview" || value === "exit_interview_inactive") {
+    if (
+      value === "exit_interview"
+      || value === "exit_interview_inactive"
+      || /^(?:exit|end|stop|quit)(?:\s+the)?\s+interview[.!?\s]*$/i.test(text)
+      || /\b(?:(?:want|need|would\s+like)\s+to\s+(?:exit|end|stop|quit)|(?:exit|end|stop|quit)\s+(?:the|this)\s+interview)\b/i.test(text)
+      || /\b(?:want|need|would\s+like)\s+(?:my\s+)?(?:feedback\s+and\s+results|results\s+and\s+feedback|score\s+and\s+feedback)\b/i.test(text)
+    ) {
       try {
         const exited = await exitMockInterview(state.sessionToken, state.interviewId, state.questionOrder);
         const reason = value === "exit_interview_inactive"
@@ -543,6 +921,263 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
       }
     }
     if (!text && !timing?.timedOut) return { state, messages: [{ text: "Speak or type an answer before submitting." }] };
+
+    if (!timing?.timedOut && state.question) {
+      const intent = classifyInInterviewIntent(text, state.awaitingClarificationConfirmation);
+      if (intent === "repeat_question") {
+        const reply = `Sure! ${state.question}`;
+        return {
+          state: {
+            ...state,
+            currentIntent: "repeat_question",
+            awaitingCandidateAnswer: true,
+            awaitingClarificationConfirmation: false,
+            conversationTransition: undefined,
+            lastAgentMessage: reply,
+            conversationSpeech: reply,
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+          },
+          messages: [{ text: reply, options: exitOption }],
+        };
+      }
+      if (intent === "thinking_time") {
+        const reply = "Sure, take a moment to think. Let me know when you're ready to answer.";
+        return {
+          state: {
+            ...state,
+            currentIntent: "thinking_time",
+            awaitingCandidateAnswer: true,
+            conversationTransition: undefined,
+            lastAgentMessage: reply,
+            conversationSpeech: reply,
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+          },
+          messages: [{ text: reply, options: exitOption }],
+        };
+      }
+      if (intent === "confirm_continue") {
+        const reply = `Great! Here is the question again:\n\n${state.question}`;
+        return {
+          state: {
+            ...state,
+            currentIntent: "awaiting_answer",
+            awaitingCandidateAnswer: true,
+            awaitingClarificationConfirmation: false,
+            conversationTransition: undefined,
+            lastAgentMessage: reply,
+            conversationSpeech: reply,
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+          },
+          messages: [{ text: reply, options: exitOption }],
+        };
+      }
+      if (intent === "skip_question") {
+        const result = await submitMockInterviewAnswer(state.sessionToken, state.interviewId, state.questionOrder, "", 0, false, { skipped: true });
+        const skipFeedback = "Okay, we'll skip this question and move on.";
+        if (result.done) {
+          const closingPrompt = `${skipFeedback} ${MOCK_INTERVIEW_CLOSING_PROMPT}`;
+          return {
+            state: {
+              ...state,
+              step: "awaiting_interview_close",
+              question: undefined,
+              currentIntent: "completed",
+              awaitingCandidateAnswer: false,
+              awaitingClarificationConfirmation: false,
+              conversationTransition: skipFeedback,
+              conversationSpeech: closingPrompt,
+              agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+            },
+            messages: [{ text: `${skipFeedback}\n\n${MOCK_INTERVIEW_CLOSING_PROMPT}`, options: [SHOW_FEEDBACK_OPTION] }],
+          };
+        }
+        const nextQuestionOrder = result.question_order ?? (state.questionOrder + 1);
+        const nextRealIndex = result.real_question_index ?? nextQuestionOrder;
+        const totalQuestions = result.total_questions ?? state.totalQuestions ?? 10;
+        const nextQuestion = result.question ?? "";
+        const questionIntro = `Question ${nextRealIndex} of ${totalQuestions}: ${nextQuestion}`;
+        return {
+          state: {
+            ...state,
+            step: "in_interview",
+            question: nextQuestion,
+            questionOrder: nextQuestionOrder,
+            realQuestionIndex: nextRealIndex,
+            totalQuestions,
+            currentIntent: "awaiting_answer",
+            awaitingCandidateAnswer: true,
+            awaitingClarificationConfirmation: false,
+            conversationTransition: skipFeedback,
+            conversationSpeech: `${skipFeedback} ${questionIntro}`,
+            lastAgentMessage: nextQuestion,
+            clarificationHistory: [],
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+          },
+          messages: [{ text: `${skipFeedback}\n\nQuestion ${nextRealIndex} of ${totalQuestions}:\n\n${nextQuestion}`, options: exitOption }],
+        };
+      }
+      if (text === FINALIZE_REVEAL_ACTION && state.pendingReveal?.questionOrder === state.questionOrder) {
+        const result = await submitMockInterviewAnswer(state.sessionToken, state.interviewId, state.questionOrder, "", 0, false, { reveal: true });
+        if (result.done || !result.question) {
+          if (!state.proctorSessionId) {
+            return {
+              state: {
+                ...state,
+                step: "awaiting_interview_close",
+                question: undefined,
+                pendingReveal: undefined,
+                currentIntent: "completed",
+                awaitingCandidateAnswer: false,
+                awaitingClarificationConfirmation: false,
+                conversationTransition: undefined,
+                conversationSpeech: MOCK_INTERVIEW_CLOSING_PROMPT,
+                lastAgentMessage: MOCK_INTERVIEW_CLOSING_PROMPT,
+                clarificationHistory: [],
+                agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+              },
+              messages: [{ text: MOCK_INTERVIEW_CLOSING_PROMPT, options: [SHOW_FEEDBACK_OPTION] }],
+            };
+          }
+          return finish({ ...state, pendingReveal: undefined });
+        }
+        const nextQuestionOrder = result.question_order ?? (state.questionOrder + 1);
+        const nextRealIndex = result.real_question_index ?? nextQuestionOrder;
+        const totalQuestions = result.total_questions ?? state.totalQuestions ?? 10;
+        const nextQuestion = result.question ?? "";
+        const questionIntro = `Question ${nextRealIndex} of ${totalQuestions}: ${nextQuestion}`;
+        return {
+          state: {
+            ...state,
+            step: "in_interview",
+            question: nextQuestion,
+            questionOrder: nextQuestionOrder,
+            realQuestionIndex: nextRealIndex,
+            totalQuestions,
+            pendingReveal: undefined,
+            currentIntent: "awaiting_answer",
+            awaitingCandidateAnswer: true,
+            awaitingClarificationConfirmation: false,
+            conversationTransition: undefined,
+            conversationSpeech: questionIntro,
+            lastAgentMessage: nextQuestion,
+            clarificationHistory: [],
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+          },
+          messages: [{ text: `Question ${nextRealIndex} of ${totalQuestions}:\n\n${nextQuestion}`, options: exitOption }],
+        };
+      }
+      if (intent === "reveal_and_advance") {
+        let revealText = state.pendingReveal?.questionOrder === state.questionOrder ? state.pendingReveal.text : "";
+        if (!revealText) {
+          const result = await submitMockInterviewAnswer(state.sessionToken, state.interviewId, state.questionOrder, "", 0, false, { prepareReveal: true });
+          const ideal = String(result.ideal_answer || "").trim();
+          revealText = ideal
+            ? `Here is the answer: ${ideal}`
+            : "Here is the key idea: review this concept in your final report, and let's continue.";
+        }
+        return {
+          state: {
+            ...state,
+            step: "in_interview",
+            pendingReveal: { questionOrder: state.questionOrder, text: revealText },
+            currentIntent: "reveal_and_advance",
+            awaitingCandidateAnswer: false,
+            awaitingClarificationConfirmation: false,
+            conversationTransition: revealText,
+            conversationSpeech: revealText,
+            lastAgentMessage: revealText,
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+          },
+          messages: [{ text: revealText, options: exitOption }],
+        };
+      }
+      if (intent === "repeat_previous_feedback") {
+        const prev = state.lastEvaluationFeedback;
+        const reply = prev
+          ? [
+              `For the previous question ("${prev.question}"): ${prev.feedback}`,
+              prev.idealAnswer ? `Explanation: ${prev.idealAnswer}` : "No additional explanation was provided for that question.",
+              `Let's continue with your current question:\n\n${state.question}`,
+            ].join("\n\n")
+          : `There is no previous evaluated feedback available yet. Let's continue with your current question:\n\n${state.question}`;
+        return {
+          state: {
+            ...state,
+            currentIntent: "repeat_question",
+            awaitingCandidateAnswer: true,
+            awaitingClarificationConfirmation: false,
+            conversationTransition: undefined,
+            lastAgentMessage: reply,
+            conversationSpeech: reply,
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+          },
+          messages: [{ text: reply, options: exitOption }],
+        };
+      }
+      if (intent === "doubt" || intent === "hint") {
+        const focus = state.roundType === "hr" ? "HR interview" : state.roleName || state.subject;
+        const priorHistory = state.clarificationHistory ?? [];
+        let clarification: string;
+        try {
+          const response = await clarifyMockInterviewQuestion(
+            state.sessionToken,
+            state.interviewId,
+            state.question,
+            text,
+            intent,
+            focus,
+            priorHistory.length ? priorHistory : undefined,
+          );
+          clarification = response.reply;
+        } catch {
+          clarification = intent === "hint"
+            ? "Focus on the core concept behind the question and explain it in your own words with a simple example."
+            : "Think about the key concept being asked in the question and share your best explanation.";
+        }
+        const followUp = intent === "hint"
+          ? "Does that help? Ready to answer the question?"
+          : "Is your doubt clear? Shall we continue with the interview question?";
+        const reply = `${clarification}\n\n${followUp}`;
+        const updatedHistory = [...priorHistory];
+        const lastEntry = updatedHistory[updatedHistory.length - 1];
+        if (!lastEntry || lastEntry.role !== "candidate" || lastEntry.text !== text) {
+          updatedHistory.push({ role: "candidate", text });
+        }
+        updatedHistory.push({ role: "interviewer", text: clarification });
+        return {
+          state: {
+            ...state,
+            currentIntent: intent,
+            awaitingCandidateAnswer: false,
+            awaitingClarificationConfirmation: true,
+            conversationTransition: undefined,
+            lastAgentMessage: reply,
+            conversationSpeech: reply,
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+            clarificationHistory: updatedHistory.slice(-6),
+            conversationContext: [...(state.conversationContext ?? []).slice(-6), `${intent}: ${text}`],
+          },
+          messages: [{ text: reply, options: exitOption }],
+        };
+      }
+    }
+
+    if (!timing?.timedOut && isAmbiguousTechnicalTranscript(text)) {
+      const clarifyPrompt = `I heard "${text}" — that sounded unclear for a technical answer. Could you please repeat or clarify what you meant?`;
+      return {
+        state: {
+          ...state,
+          currentIntent: "doubt",
+          awaitingCandidateAnswer: true,
+          conversationTransition: undefined,
+          conversationSpeech: clarifyPrompt,
+          lastAgentMessage: clarifyPrompt,
+          agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+        },
+        messages: [{ text: clarifyPrompt, options: exitOption }],
+      };
+    }
+
     try {
       const submit = () => submitMockInterviewAnswer(state.sessionToken!, state.interviewId!, state.questionOrder!, text, timing?.timeTakenSec, timing?.timedOut);
       // One slow moment must not stop the interview. The server keeps an answer
@@ -551,16 +1186,9 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
         await new Promise((resolve) => window.setTimeout(resolve, SAVE_RETRY_MS));
         return submit();
       });
-      // Evaluation is performed in the final batch. Keep every turn's UI
-      // consistent even if an older backend happens to return an immediate
-      // verdict for one answer.
-      const feedback: MockInterviewMessage[] = [{
-        text: timing?.timedOut
-          ? "Time expired - no answer submitted."
-          : "Answer saved. Detailed feedback will appear in your final report.",
-      }];
+      const feedbackText = buildEvaluationFeedback(result, timing?.timedOut);
       if (result.done || !result.question) {
-        if (state.conversationalFlow && !state.proctorSessionId) {
+        if (!state.proctorSessionId) {
           const closingPrompt = timing?.timedOut
             ? "No worries. That was my last question. Do you have any questions or doubts? Reply when you’re ready, or choose View score and feedback to see your report."
             : MOCK_INTERVIEW_CLOSING_PROMPT;
@@ -569,32 +1197,198 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
               ...state,
               step: "awaiting_interview_close",
               question: undefined,
-              conversationTransition: undefined,
+              currentIntent: "closing",
+              awaitingCandidateAnswer: false,
+              awaitingClarificationConfirmation: false,
+              conversationTransition: timing?.timedOut ? undefined : feedbackText,
               conversationSpeech: closingPrompt,
+              lastAgentMessage: closingPrompt,
+              clarificationHistory: [],
             },
-            messages: [...feedback, { text: closingPrompt, options: [SHOW_FEEDBACK_OPTION] }],
+            messages: [{ text: feedbackText }, { text: closingPrompt, options: [SHOW_FEEDBACK_OPTION] }],
           };
         }
         const completed = await finish(state);
-        return { ...completed, messages: [...feedback, ...completed.messages] };
+        return { ...completed, messages: [{ text: feedbackText }, ...completed.messages] };
       }
       const order = result.question_order ?? state.questionOrder + 1;
       const realIndex = result.real_question_index ?? (state.realQuestionIndex ?? state.questionOrder) + 1;
-      const conversationTransition = state.conversationalFlow
-        ? timing?.timedOut
-          ? "No worries. Let’s move on to the next question."
-          : NEXT_QUESTION_TRANSITIONS[(realIndex - 2 + NEXT_QUESTION_TRANSITIONS.length) % NEXT_QUESTION_TRANSITIONS.length]
-        : undefined;
+      const transition = timing?.timedOut
+        ? "No worries. Let’s move to the next question."
+        : `${feedbackText} ${NEXT_QUESTION_TRANSITIONS[(realIndex - 2 + NEXT_QUESTION_TRANSITIONS.length) % NEXT_QUESTION_TRANSITIONS.length]}`;
       const next: MockInterviewFlowState = {
         ...state, question: result.question, questionOrder: order, realQuestionIndex: realIndex,
         totalQuestions: result.total_questions ?? state.totalQuestions,
-        conversationTransition,
+        conversationalFlow: true,
+        currentIntent: "awaiting_answer",
+        awaitingCandidateAnswer: true,
+        awaitingClarificationConfirmation: false,
+        conversationTransition: transition,
+        conversationSpeech: undefined,
+        lastAgentMessage: result.question,
+        clarificationHistory: [],
+        lastEvaluationFeedback: {
+          question: state.question ?? "",
+          feedback: feedbackText,
+          idealAnswer: result.ideal_answer,
+        },
+        agentTurnCount: (state.agentTurnCount ?? 1) + 1,
       };
-      return { state: next, messages: [...feedback, questionMessage(result.question, order, next.totalQuestions, realIndex, conversationTransition)] };
+      return { state: next, messages: [questionMessage(result.question, order, next.totalQuestions, realIndex, transition)] };
     } catch (error) {
       return { state, messages: [{ text: `I couldn't save that answer: ${errorText(error)} Please retry.` }] };
     }
   }
 
   return openMockInterviewChat(user);
+}
+
+export function isPostInterviewReportRequest(rawText: string): boolean {
+  const normalized = rawText.trim().toLocaleLowerCase().replace(/[’']/g, "'");
+  if (!normalized) return false;
+  return (
+    /\b(?:view|show|see|get|give|display|check|open|tell|review)\s+(?:me\s+)?(?:my\s+)?(?:interview\s+|final\s+)?(?:scores?|feedback|reports?|results?|performance)\b/.test(normalized)
+    || /\b(?:give|show|tell|display)\s+(?:me\s+)?(?:feedback|scores?|results?|reports?)\s+(?:on|for|about)\s+(?:my\s+)?(?:performance|interview)\b/.test(normalized)
+    || /\b(?:evaluate|assess|rate|review)\s+my\s+(?:performance|interview)\b/.test(normalized)
+    || /\b(?:how\s+(?:did\s+i|i)\s+perform(?:ed)?|how\s+was\s+my\s+(?:performance|interview))\b/.test(normalized)
+    || /\b(?:no\s+(?:questions|doubts)|that'?s\s+all|i'?m\s+done|finish\s+(?:the\s+)?interview)\b/.test(normalized)
+  );
+}
+
+function isConversationalRepeatRequest(rawText: string): boolean {
+  const normalized = rawText.trim().toLocaleLowerCase().replace(/[’']/g, "'");
+  if (!normalized) return false;
+  return (
+    /^(?:please\s+)?(?:repeat(?:\s+(?:that|it|the\s+(?:question|instruction|instructions|prompt|greeting|intro|introduction|response)))?|say\s+(?:that|it)\s+again|pardon(?:\s+me)?|come\s+again)[.!?\s]*$/.test(normalized)
+    || /\b(?:can|could|would)\s+you\s+(?:please\s+)?(?:repeat(?:\s+(?:that|it|the\s+(?:question|instruction|instructions|prompt|greeting|response)))?|say\s+(?:that|it)\s+again)\b/.test(normalized)
+    || /\brepeat\s+the\s+(?:question|instruction|instructions|prompt|greeting|response)(?:\s*,?\s*please)?\b/.test(normalized)
+    || /\b(?:i\s+)?(?:didn't|did\s+not)\s+(?:hear|catch)\s+(?:that|you|the\s+(?:question|instruction|prompt))\b/.test(normalized)
+  );
+}
+
+function isSkipIntroductionRequest(rawText: string): boolean {
+  const normalized = rawText.trim().toLocaleLowerCase().replace(/[’']/g, "'");
+  return /\b(?:skip(?:\s+(?:the|this|that|it))?\s*(?:$|and\b|self[- ]?introduction|introduction|intro|introductory\s+questions?|preliminary\s+questions?|question|warm[- ]?up)|(?:want|need|would\s+like)\s+to\s+skip\b|(?:don't|do\s+not)\s+want\s+(?:to\s+)?(?:introduce\s+myself|answer\s+(?:this|that|these|the\s+)?(?:introductory|preliminary|greeting|how\s+are\s+you)?|(?:an?\s+)?(?:self[- ]?)?introduction)|(?:go|move|jump)\s+(?:(?:straight|directly)\s+)?to\s+(?:the\s+)?(?:actual\s+)?(?:interview(?:\s+section)?|questions)|(?:directly|straight)\s+(?:start|begin)\s+(?:the\s+)?interview|(?:want\s+to\s+)?start\s+(?:the\s+)?(?:technical\s+|hr\s+|actual\s+)?interview(?:\s+(?:questions|now|directly))?|(?:start|begin)\s+(?:with\s+)?(?:the\s+)?(?:first\s+)?(?:interview\s+)?questions?\b|(?:prefer|want|ready|let'?s)\s+(?:to\s+)?(?:start|begin)\s+(?:directly|straight(?:\s+away)?|now)\b|no\s+(?:self[- ]?)?introduction)\b/.test(normalized);
+}
+
+export function isAmbiguousTechnicalTranscript(rawText: string): boolean {
+  const normalized = rawText.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").replace(/\s+/g, " ").trim();
+  if (!normalized) return false;
+  const words = normalized.split(" ").filter(Boolean);
+  if (words.length > 3) return false;
+  return /\b(?:backless)\b/.test(normalized);
+}
+
+export function isNonAnswerInInterviewUtterance(rawText: string, awaitingConfirmation?: boolean): boolean {
+  return classifyInInterviewIntent(rawText, awaitingConfirmation) !== "interview_answer";
+}
+
+function classifyInInterviewIntent(rawText: string, awaitingConfirmation?: boolean): MockInterviewConversationIntent {
+  const normalized = rawText.trim().toLocaleLowerCase().replace(/[’']/g, "'");
+  const isExplicitConfirmation = awaitingConfirmation && /^(?:yes|yeah|yep|yup|sure|ok|okay)\b.*\b(?:continue(?:\s+(?:the|with\s+the)\s+question)?|ready|go\s+ahead)\b/.test(normalized);
+  if (
+    !isExplicitConfirmation
+    && (
+      /\b(?:move|go|skip|proceed|continue)\s+(?:on\s+|with\s+)?to\s+(?:the\s+)?(?:next|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th)?)\s+question\b/.test(normalized)
+      || /\b(?:let'?s\s+)?(?:continue|proceed)\s+with\s+(?:the\s+)?next\s+question\b/.test(normalized)
+      || /\b(?:move|go|skip)\s+(?:on\s+)?to\s+question\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/.test(normalized)
+      || /\b(?:skip\s+(?:this|the)\s+question|pass\s+(?:this|the)\s+question)\b/.test(normalized)
+      || /\b(?:don't|do\s+not)\s+want\s+to\s+answer\s+(?:this|the\s+question|it)\b/.test(normalized)
+      || /^(?:next\s+question|move\s+on|move\s+to\s+(?:the\s+)?next\s+question)[.!?\s]*$/.test(normalized)
+      || /\b(?:don't|do\s+not)\s+know\s+(?:the\s+)?answer\b.*\b(?:next|continue|move\s+on|skip)\b/.test(normalized)
+    )
+  ) {
+    return "skip_question";
+  }
+  if (/\b(?:don't|do\s+not|never)\s+(?:you\s+)?(?:tell|give|show|reveal)\b[^.!?]*\b(?:answer|solution)\b/.test(normalized)) {
+    return "doubt";
+  }
+  if (
+    /\b(?:just\s+)?(?:you\s+)?(?:tell|give|show)\s+me\s+(?:the\s+)?(?:correct\s+)?(?:answer|solution)\b/.test(normalized)
+    || /\b(?:want|would\s+like)\s+to\s+(?:see|know|hear)\s+(?:the\s+)?(?:correct\s+)?(?:answer|solution)\b/.test(normalized)
+    || /\b(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+(?:the\s+)?(?:correct\s+)?answer|show\s+me\s+(?:the\s+solution|how\s+to\s+solve\s+(?:it|this)))\b/.test(normalized)
+    || /^(?:what\s+is\s+the\s+(?:correct\s+)?(?:answer|solution)|tell\s+me\s+the\s+(?:answer|solution))[.!?\s]*$/.test(normalized)
+  ) {
+    return "reveal_and_advance";
+  }
+  if (
+    /\b(?:repeat|show|tell|give)\b.*\b(?:previous|above|last|earlier)\b.*\b(?:explanation|feedback|evaluation|result)\b/.test(normalized)
+    || /\b(?:explanation\s+and\s+(?:my\s+)?feedback|feedback\s+for\s+(?:the\s+)?(?:above|previous|last)\s+question)\b/.test(normalized)
+  ) {
+    return "repeat_previous_feedback";
+  }
+  if (
+    /\b(?:still\s+have\s+(?:a\s+|one\s+)?doubt|another\s+(?:doubt|question)|not\s+clear|still\s+unclear|don't\s+understand\s+yet|do\s+not\s+understand\s+yet|explain\s+(?:that|it)\s+again)\b/.test(normalized)
+  ) {
+    return "doubt";
+  }
+  const wordCount = normalized.split(/\s+/).filter(Boolean).length;
+  const hasContinueCue = /\b(?:continue|proceed|resume|go\s+ahead|go\s+on)\b/.test(normalized)
+    && !/\b(?:next\s+question|move\s+on\s+to|skip|pass)\b/.test(normalized);
+  const hasReadyClearCue = /\b(?:doubt\s+is\s+clear|it(?:'?s|\s+is)\s+clear|got\s+it|understood|i(?:'?m|\s+am)\s+ready(?:\s+for\s+(?:the\s+(?:next\s+)?question|the\s+interview))?)\b/.test(normalized);
+  if (
+    awaitingConfirmation
+    && (
+      (wordCount <= 12 && (hasContinueCue || hasReadyClearCue))
+      || /^(?:yes|yeah|yep|yup|sure|ok|okay|ready|clear)[.!?\s]*$/.test(normalized)
+      || /^(?:yes|yeah|yep|yup|sure|ok|okay)\b.*\b(?:continue(?:\s+(?:the|with\s+the)\s+question)?|ready|go\s+ahead)\b/.test(normalized)
+    )
+  ) {
+    return "confirm_continue";
+  }
+  if (/^(?:please\s+)?(?:you\s+)?(?:can\s+)?continue(?:\s+(?:the\s+|your\s+)?(?:explanation|feedback|interview|question))?(?:[,\s]+please)?[.!?\s]*$/.test(normalized)) {
+    return "repeat_question";
+  }
+  if (/\b(?:repeat|say\s+(?:that|the\s+question)\s+again|pardon|didn't\s+(?:hear|catch)\s+(?:that|the\s+question)|one\s+more\s+time)\b/.test(normalized)) {
+    return "repeat_question";
+  }
+  if (/\b(?:moment|second|minute|time)\s+to\s+think\b|\b(?:let\s+me\s+think|give\s+me\s+(?:a\s+)?(?:moment|second|minute)|hold\s+on|wait\s+a\s+(?:moment|second))\b/.test(normalized)) {
+    return "thinking_time";
+  }
+  if (
+    /\b(?:give\s+(?:me\s+)?a\s+hint|provide\s+(?:a\s+)?(?:hint|clue)|any\s+hint|need\s+a\s+(?:hint|clue)|a\s+hint|\bclue\b|where\s+to\s+start)\b/.test(normalized)
+  ) {
+    return "hint";
+  }
+  const isInabilityBecause = !/\b(?:but|however|though)\b/.test(normalized)
+    && /^(?:i\s+)?(?:don't|do\s+not)\s+know\s+(?:the\s+)?answer\s+because\b/.test(normalized);
+  const isStandaloneInability = isInabilityBecause || (
+    wordCount <= 10
+    && !/\b(?:but|because|however|though|since)\b/.test(normalized)
+    && /\b(?:(?:i\s+)?(?:don't|do\s+not)\s+know(?:\s+(?:the\s+)?(?:answer|this|that|it))?|(?:i\s+am|i'm)\s+not\s+sure|(?:i\s+)?have\s+no\s+idea|(?:i\s+am|i'm)\s+unable\s+to\s+answer)\b/.test(normalized)
+  );
+  if (
+    isStandaloneInability
+    || /\b(?:didn't|don't|do\s+not)\s+understand\b/.test(normalized)
+    || /\b(?:clarify|clarification|elaborate|rephrase|simplify|what\s+do\s+you\s+mean|i\s+have\s+(?:a\s+|one\s+)?doubt|doubt|hold\s+this\s+question|you\s+did\s+not\s+explain)\b/.test(normalized)
+    || /\b(?:can|could|would)\s+you\b.*\b(?:explain|teach|tell\s+me|give\s+(?:me\s+)?an?\s+example|provide\s+an?\s+example|show\s+an?\s+example)\b/.test(normalized)
+    || /^(?:can|could|would)\s+you\s+(?:please\s+)?answer(?:\s+(?:this|that|the\s+question|it))?[.!?\s]*$/.test(normalized)
+    || /\bwhat\s+(?:is|are)\s+(?:the\s+)?differences?\s+between\b/.test(normalized)
+    || /\bshow\s+me\s+how\s+to\b/.test(normalized)
+    || /\b(?:tell\s+me\s+(?:more\s+)?about|explain\s+(?:me\s+)?about|what\s+are\s+(?:the\s+)?(?:major\s+)?features|need\s+(?:a\s+)?(?:simple\s+)?explanation|explain\s+how\s+(?:this|it)\s+works|teach\s+me\s+this)\b/.test(normalized)
+    || /\bplease\s+explain\b/.test(normalized)
+    || /\bwhat\s+(?:does|do)\s+.+\s+mean\b/.test(normalized)
+  ) {
+    return "doubt";
+  }
+  return "interview_answer";
+}
+
+function buildEvaluationFeedback(result: MockInterviewAnswerResult, timedOut?: boolean): string {
+  if (timedOut) return "Time expired - no answer submitted.";
+  const verdict = String(result.answered_question_verdict?.verdict || result.verdict || "").toLowerCase();
+  const reason = String(result.answered_question_verdict?.reason || result.verdict_reason || "").trim();
+  const ideal = String(result.ideal_answer || "").trim();
+  if (verdict === "correct") {
+    return reason ? `Correct! ${reason}` : "Correct! You explained that clearly.";
+  }
+  if (verdict === "partial") {
+    return reason
+      ? `Partially correct. ${reason}`
+      : "Partially correct. You covered part of the concept, though a key detail was missing.";
+  }
+  if (verdict === "wrong") {
+    return `Not exactly. ${reason || ideal || "Let's review the key concept in your final report."}`;
+  }
+  return "Thanks for your answer.";
 }

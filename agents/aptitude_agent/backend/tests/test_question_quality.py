@@ -1,7 +1,7 @@
 import pytest
 from flask import Flask
 
-from backend.app.routes.assessment import _attach_source_context, _validated_source_catalog
+from backend.app.routes.assessment import _attach_source_context, _catalog_topic_names, _validated_source_catalog
 from backend.app.services import test_generation
 from backend.app.services import topic_selection_service
 from backend.app.utils.errors import APIError
@@ -228,6 +228,22 @@ def test_source_catalog_validates_topics_for_every_aptitude_category(category):
     catalog = _validated_source_catalog([source])
 
     assert topic.casefold() in catalog[category]
+
+
+@pytest.mark.parametrize("category", test_generation.CATEGORIES)
+@pytest.mark.parametrize("level", test_generation.CATEGORY_LEVELS)
+def test_source_catalog_exposes_only_taxonomy_topics_for_the_selected_level(category, level):
+    topic = topic_definitions_for(category, level)[0]["name"]
+    source = {
+        "agent_category": category,
+        "agent_topic": topic,
+        "title": f"Learning Hub: {topic}",
+        "takeaways": [f"Source material for {topic}"],
+    }
+
+    catalog = _validated_source_catalog([source])
+
+    assert _catalog_topic_names(catalog, category, level) == [topic]
 
 
 @pytest.mark.parametrize("category", test_generation.CATEGORIES)

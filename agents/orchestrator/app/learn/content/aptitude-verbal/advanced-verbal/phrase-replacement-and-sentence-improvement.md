@@ -1,5 +1,10 @@
 ---
 title: Phrase replacement, sentence improvement and word usage
+agent_category: Verbal Ability
+agent_topic:
+- Phrase Replacement
+- Sentence Improvement
+- Word Usage
 summary: Replace an underlined phrase with the correct or better version, improve awkward sentences, and choose words that fit the meaning and grammar.
 takeaways:
 - First find the error in the original; if there is none, choose 'no improvement'

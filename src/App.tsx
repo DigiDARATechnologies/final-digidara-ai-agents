@@ -125,6 +125,7 @@ import { handleJobFetchText, openJobFetchChat, safeJobApplyUrl, submitJobFetchRe
 import { deleteMyAccount, exportMyData, fetchMe, googleAuth, login as loginApi, normalizeAuthError, signup as signupApi, type AuthUser } from "./lib/authApi";
 import { OutOfPointsError, routeMessage, routeMessageStream, transcribeGeneralAudio, type RouteResult, type RouteTurn } from "./lib/orchestratorApi";
 import { isVoiceConversationOpen, startVoiceGreeting } from "./lib/voiceReply";
+import { unlockSpeechSynthesis } from "./lib/browserSpeech";
 
 type OpenMenu = "user" | "notif" | null;
 
@@ -1958,6 +1959,7 @@ export default function App() {
   }
 
   function handleChooseOption(value: string, label?: string) {
+    if (isMockInterviewChat) unlockSpeechSynthesis();
     const revise = value.match(/^revise_lesson:([^:]+):([^:]+)$/);
     if (revise) {
       setLearningHubTarget({ course: revise[1], lesson: revise[2] });
@@ -2313,10 +2315,13 @@ export default function App() {
   const certificateState = currentChat ? certificateStates[currentChat.id] : undefined;
   const jobFetchState = currentChat ? jobFetchStates[currentChat.id] : undefined;
   const mockInterviewState = currentChat ? mockInterviewStates[currentChat.id] : undefined;
-  const liveInterview = isMockInterviewChat && mockInterviewState && (["awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary));
+  const liveInterview = isMockInterviewChat && mockInterviewState && (["awaiting_greeting", "awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary));
   const latestMockInterviewAgentText = currentChat?.messages.at(-1)?.role === "agent" ? currentChat.messages.at(-1)?.text : undefined;
   const mockInterviewContextTextIsDuplicated = (() => {
     if (!latestMockInterviewAgentText || !mockInterviewState) return false;
+    if (mockInterviewState.step === "awaiting_greeting") {
+      return latestMockInterviewAgentText.trim() === (mockInterviewState.lastAgentMessage || "").trim();
+    }
     if (mockInterviewState.step === "awaiting_introduction") {
       return latestMockInterviewAgentText.trim().endsWith(MOCK_INTERVIEW_OPENING_PROMPT);
     }
@@ -2362,7 +2367,7 @@ export default function App() {
         }
         : null;
   const livePanel: ReactNode = currentChat && liveInterview && mockInterviewState
-    ? <MockInterviewPanel key={`${currentChat.id}:${mockInterviewState.interviewId}:${mockInterviewState.questionOrder}:${mockInterviewState.step}`} state={mockInterviewState} busy={typing} onAnswer={(answer, timing) => sendMessage(answer || "Time expired without an answer", undefined, false, answer === "skip_introduction" ? "Skip introduction" : undefined, { answer, timing })} onViewFeedback={() => sendMessage("show_feedback", undefined, false, "View score and feedback")} onExit={(reason) => reason === "inactive" ? sendMessage("exit_interview_inactive", undefined, false, "No answer - interview ended") : sendMessage("exit_interview", undefined, false, "Exit interview")} onRetryReport={() => sendMessage("retry_report", undefined, false, "Retry full report")} onPracticeWeakTopics={handlePracticeWeakTopics} />
+    ? <MockInterviewPanel key={`${currentChat.id}:${mockInterviewState.interviewId ?? "pre"}`} state={mockInterviewState} busy={typing} onAnswer={(answer, timing) => sendMessage(answer || "Time expired without an answer", undefined, false, answer === "skip_introduction" ? "Skip introduction" : undefined, { answer, timing })} onViewFeedback={() => sendMessage("show_feedback", undefined, false, "View score and feedback")} onExit={(reason) => reason === "inactive" ? sendMessage("exit_interview_inactive", undefined, false, "No answer - interview ended") : sendMessage("exit_interview", undefined, false, "Exit interview")} onRetryReport={() => sendMessage("retry_report", undefined, false, "Retry full report")} onPracticeWeakTopics={handlePracticeWeakTopics} />
     : currentChat && capstoneVivaLive && capstoneState
       ? <CapstoneVivaPanel key={`${currentChat.id}:${capstoneState.vivaSubmissionId}:${capstoneState.vivaAttempt}`} state={capstoneState} busy={typing} onAnswer={(answer) => sendMessage(answer)} onTimeUp={() => sendMessage(VIVA_TIME_UP_ACTION, undefined, false, "Time's up")} />
       : undefined;
@@ -2667,7 +2672,7 @@ export default function App() {
                 typingLabel={typingLabel}
                 onBossNavigate={bossNavigate}
                 composerDisabled={((isCertificateChat || isAptitudeChat || isMockInterviewChat || isResumeBuilderChat) && typing) || (isCommunicationChat && communicationState?.step === "writing_turn" && communicationState.writingMode === "write" && typing)}
-                hideComposer={(isMockInterviewChat && mockInterviewState?.step === "in_interview" && !!mockInterviewState.question) || capstoneVivaLive}
+                hideComposer={(isMockInterviewChat && ["awaiting_greeting", "awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState?.step ?? "")) || capstoneVivaLive}
                 onBack={handleChatBack}
                 onSend={sendMessage}
                 onChooseOption={handleChooseOption}
@@ -2718,7 +2723,7 @@ export default function App() {
                 connectorPendingTask={connectorPendingTask}
                 connectorDifficultyPicker={connectorDifficultyPicker}
                 hideLatestContextMessage={(isAptitudeChat && aptitudeState?.step === "awaiting_question") || (isMockInterviewChat && mockInterviewContextTextIsDuplicated)}
-                contextPanel={isAptitudeChat && aptitudeState && aptitudeState.step !== "awaiting_next_question" && aptitudeState.step !== "completed" && !aptitudeState.connectError ? <AptitudePracticePanel state={aptitudeState} onChoose={chooseAptitude} onExpire={expireAptitudeQuestion} hintPending={typing && aptitudeState.step === "awaiting_question" && currentChat.messages.at(-1)?.role === "user" && ["hint", "get a hint"].includes(currentChat.messages.at(-1)?.text.trim().toLowerCase() ?? "")} exitPending={typing} /> : isMockInterviewChat && mockInterviewState && (["awaiting_introduction", "in_interview", "awaiting_interview_close"].includes(mockInterviewState.step) || ((mockInterviewState.step === "report_pending" || mockInterviewState.step === "completed") && mockInterviewState.summary))
+                contextPanel={isAptitudeChat && aptitudeState && aptitudeState.step !== "awaiting_next_question" && aptitudeState.step !== "completed" && !aptitudeState.connectError ? <AptitudePracticePanel state={aptitudeState} onChoose={chooseAptitude} onExpire={expireAptitudeQuestion} hintPending={typing && aptitudeState.step === "awaiting_question" && currentChat.messages.at(-1)?.role === "user" && ["hint", "get a hint"].includes(currentChat.messages.at(-1)?.text.trim().toLowerCase() ?? "")} exitPending={typing} /> : liveInterview
                   ? liveProctoredPanel
                   : capstoneVivaLive && capstoneState
                     ? liveProctoredPanel

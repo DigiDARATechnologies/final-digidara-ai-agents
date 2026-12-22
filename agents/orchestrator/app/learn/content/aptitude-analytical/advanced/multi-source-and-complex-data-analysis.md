@@ -1,5 +1,9 @@
 ---
 title: Multi-source and complex data analysis
+agent_category: Analytical Reasoning
+agent_topic:
+- Multi-Source Analysis
+- Complex Data Interpretation
 summary: Combine a table, a chart and a text note to answer questions none of them answers alone, and handle derived measures such as per-unit values and weighted averages.
 takeaways:
 - Note what each source gives and the common key (year, region, product) that links them

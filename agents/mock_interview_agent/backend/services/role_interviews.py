@@ -110,7 +110,7 @@ def subject_breakdown(rows):
         if not topic_area:
             continue
         verdict = row.get("verdict")
-        if verdict is None or row.get("timed_out") or row.get("processing_status") == "skipped":
+        if verdict is None or row.get("timed_out") or row.get("processing_status") in ("skipped", "revealed"):
             # A topic with no scored answers must not be classified as weak.
             # Keep it visible so reports can distinguish "not assessed" from
             # a genuinely incorrect answer.

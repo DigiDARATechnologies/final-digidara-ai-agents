@@ -167,9 +167,15 @@ def submit_answer():
             data.get("time_taken_sec", 0), "time_taken_sec", 0, 600
         ),
         "timed_out": boolean(data.get("timed_out", False), "timed_out"),
+        "prepare_reveal": boolean(data.get("prepare_reveal", False), "prepare_reveal"),
+        "reveal": boolean(data.get("reveal", False), "reveal"),
+        "skipped": boolean(data.get("skipped", False), "skipped"),
+        "immediate_evaluation": boolean(data.get("immediate_evaluation", False), "immediate_evaluation"),
     })
-    if not data["answer"] and not data["timed_out"]:
-        raise ValidationError("answer is required unless the question timed out.")
+    if sum(1 for flag in (data["prepare_reveal"], data["reveal"], data["skipped"], data["timed_out"]) if flag) > 1:
+        raise ValidationError("Only one of prepare_reveal, reveal, skipped, or timed_out may be true.")
+    if not data["answer"] and not data["timed_out"] and not data["prepare_reveal"] and not data["reveal"] and not data["skipped"]:
+        raise ValidationError("answer is required unless the question timed out, was skipped, or was revealed.")
     log(
         logging.INFO,
         "answer_submission_received",
@@ -193,7 +199,11 @@ def _submit_answer(data):
     question_order = data["question_order"]
     answer = data.get("answer") or ""
     time_taken_sec = data.get("time_taken_sec", 0)
-    timed_out = bool(data.get("timed_out")) and not answer.strip()
+    is_prepare_reveal = bool(data.get("prepare_reveal"))
+    is_reveal = bool(data.get("reveal")) and not is_prepare_reveal
+    is_skip = bool(data.get("skipped")) and not is_reveal and not is_prepare_reveal
+    timed_out = bool(data.get("timed_out")) and not answer.strip() and not is_reveal and not is_skip and not is_prepare_reveal
+    immediate_evaluation = bool(data.get("immediate_evaluation"))
     current, _ = db.query(
         """SELECT *
            FROM interview_details
@@ -284,21 +294,71 @@ def _submit_answer(data):
         1 for r in rows
         if not r["is_followup"] and (
             r.get("verdict") is not None or bool(r.get("timed_out"))
+            or r.get("processing_status") in ("skipped", "revealed")
             or r.get("answer") is not None
         )
     )
     evaluation_complete = False
     batch_answer_saved = False
 
+    if is_prepare_reveal:
+        ideal_answer = current.get("ideal_answer")
+        if not ideal_answer:
+            try:
+                with track_ai_usage(
+                    student_id=interview_row["student_id"],
+                    interview_id=interview_id,
+                    question_id=current["id"],
+                    request_type="answer_evaluation",
+                ):
+                    ideal_answer = groq_client.generate_ideal_answer(
+                        current["question"],
+                        interview_row["difficulty"],
+                        interview_row["round_type"],
+                    )
+            except Exception as exc:
+                log(
+                    logging.ERROR,
+                    "reveal_answer_failed",
+                    "Ideal answer generation failed",
+                    interview_id=interview_id,
+                    student_id=interview_row.get("student_id"),
+                    question_order=question_order,
+                    exc_info=True,
+                )
+                return jsonify({
+                    "error": "AI answer reveal is temporarily unavailable. Retry to continue.",
+                    "retryable": True,
+                    "interview_id": interview_id,
+                    "question_order": question_order,
+                }), 503
+            db.query(
+                """UPDATE interview_details
+                   SET ideal_answer = %s, processing_error = NULL
+                   WHERE id = %s""",
+                (ideal_answer, current["id"]),
+            )
+        return jsonify({
+            "interview_id": interview_id,
+            "question_order": question_order,
+            "ideal_answer": ideal_answer,
+            "processing_status": current.get("processing_status"),
+            "prepared": True,
+            "done": False,
+        })
+
     if (
         current.get("verdict") is not None
         or bool(current.get("timed_out"))
+        or current.get("processing_status") in ("skipped", "revealed")
     ):
         answered_count = daily_answered_count(interview_row["student_id"])
         verdict_payload = {
             "verdict": current.get("verdict"),
             "verdict_reason": current.get("verdict_reason"),
-            "zero_marked": bool(current.get("timed_out")),
+            "ideal_answer": current.get("ideal_answer"),
+            "processing_status": current.get("processing_status"),
+            "zero_marked": bool(current.get("timed_out")) or current.get("processing_status") in ("skipped", "revealed"),
             "answered_question_verdict": {
                 "question_order": current["question_order"],
                 "verdict": current.get("verdict"),
@@ -422,7 +482,9 @@ def _submit_answer(data):
 
     # Batch-evaluation mode stores the answer and advances immediately. The
     # single evaluator call is made by /api/end_interview after all answers.
-    if not evaluation_complete and not timed_out:
+    # Conversational interviews pass immediate_evaluation=True to reuse
+    # groq_client.evaluate_answer per turn without re-evaluating in end_interview.
+    if not evaluation_complete and not timed_out and not is_reveal and not is_skip and not immediate_evaluation:
         db.query(
             """UPDATE interview_details
                SET answered_at = NOW(), processing_status = 'answered',
@@ -439,6 +501,68 @@ def _submit_answer(data):
 
     if evaluation_complete:
         pass
+    elif is_reveal:
+        ideal_answer = current.get("ideal_answer")
+        if not ideal_answer:
+            try:
+                with track_ai_usage(
+                    student_id=interview_row["student_id"],
+                    interview_id=interview_id,
+                    question_id=current["id"],
+                    request_type="answer_evaluation",
+                ):
+                    ideal_answer = groq_client.generate_ideal_answer(
+                        current["question"],
+                        interview_row["difficulty"],
+                        interview_row["round_type"],
+                    )
+            except Exception as exc:
+                log(
+                    logging.ERROR,
+                    "reveal_answer_failed",
+                    "Ideal answer generation failed",
+                    interview_id=interview_id,
+                    student_id=interview_row.get("student_id"),
+                    question_order=question_order,
+                    exc_info=True,
+                )
+                db.query(
+                    """UPDATE interview_details
+                       SET processing_status = 'failed', processing_error = %s
+                       WHERE id = %s""",
+                    (str(exc)[:500], current["id"]),
+                )
+                return jsonify({
+                    "error": "AI answer reveal is temporarily unavailable. Retry to continue.",
+                    "retryable": True,
+                    "interview_id": interview_id,
+                    "question_order": question_order,
+                }), 503
+        verdict = None
+        verdict_reason = "Answer revealed by interviewer."
+        db.query(
+            """UPDATE interview_details
+               SET verdict = NULL, verdict_reason = %s, timed_out = FALSE,
+                   ideal_answer = %s, answered_at = NOW(),
+                   processing_status = 'revealed', processing_error = NULL
+               WHERE id = %s""",
+            (verdict_reason, ideal_answer, current["id"]),
+        )
+        current["processing_status"] = "revealed"
+        current["ideal_answer"] = ideal_answer
+    elif is_skip:
+        verdict = None
+        verdict_reason = "Question skipped by candidate."
+        ideal_answer = None
+        db.query(
+            """UPDATE interview_details
+               SET verdict = NULL, verdict_reason = %s, timed_out = FALSE,
+                   ideal_answer = NULL, answered_at = NOW(),
+                   processing_status = 'skipped', processing_error = NULL
+               WHERE id = %s""",
+            (verdict_reason, current["id"]),
+        )
+        current["processing_status"] = "skipped"
     elif timed_out:
         # A timeout is an unanswered slot, not an incorrect response. Keep it
         # out of answer evaluation and represent it explicitly in reports.
@@ -515,7 +639,9 @@ def _submit_answer(data):
     verdict_payload = {
         "verdict": verdict,
         "verdict_reason": verdict_reason,
-        "zero_marked": timed_out,
+        "ideal_answer": ideal_answer,
+        "processing_status": current.get("processing_status"),
+        "zero_marked": timed_out or is_reveal or is_skip,
         "answered_question_verdict": {
             "question_order": current["question_order"],
             "verdict": verdict,

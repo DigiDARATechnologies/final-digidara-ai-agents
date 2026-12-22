@@ -1,5 +1,10 @@
 ---
 title: Constraint optimization, resource allocation and decision optimization
+agent_category: Analytical Reasoning
+agent_topic:
+- Constraint Optimization
+- Resource Allocation
+- Decision Optimization
 summary: Find the best plan under limits — assign workers to tasks at least cost, choose a production mix with linear programming, and pick projects within a budget.
 takeaways:
 - List every option when there are few; reason about corners when there are many

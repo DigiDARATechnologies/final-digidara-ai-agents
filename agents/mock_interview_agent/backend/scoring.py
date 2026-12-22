@@ -49,14 +49,16 @@ def build_scorecard(rows):
         status = (
             "timed_out" if row.get("timed_out") else
             "skipped" if row.get("processing_status") == "skipped" else
+            "revealed" if row.get("processing_status") == "revealed" else
             "answered" if row.get("answer") is not None else "unanswered"
         )
-        if status in {"timed_out", "skipped"}:
+        if status in {"timed_out", "skipped", "revealed"}:
             marks = 0
 
         display_answer = (
             "Not answered (time expired)" if status == "timed_out" else
-            "Skipped" if status == "skipped" else row["answer"]
+            "Skipped" if status == "skipped" else
+            "Revealed by AI" if status == "revealed" else row["answer"]
         )
 
         scorecard.append({

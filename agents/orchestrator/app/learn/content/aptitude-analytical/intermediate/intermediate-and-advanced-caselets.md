@@ -1,5 +1,9 @@
 ---
 title: Intermediate and advanced caselets
+agent_category: Analytical Reasoning
+agent_topic:
+- Intermediate Caselets
+- Advanced Caselets
 summary: Solve longer caselets with ratios, percentages and missing values, including advanced ones where you must fill a table by deduction before answering.
 takeaways:
 - Draw the table first, with totals in the last row and column

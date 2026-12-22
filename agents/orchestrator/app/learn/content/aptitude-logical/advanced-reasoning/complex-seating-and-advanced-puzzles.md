@@ -1,5 +1,9 @@
 ---
 title: Complex seating and advanced puzzles
+agent_category: Logical Reasoning
+agent_topic:
+- Complex Seating Arrangement
+- Advanced Logic Puzzles
 summary: Circular seating facing the centre, floor-based puzzles and multi-variable puzzles, solved with a fixed reference point and a clean diagram.
 takeaways:
 - Facing the centre: your left is clockwise, your right is anticlockwise

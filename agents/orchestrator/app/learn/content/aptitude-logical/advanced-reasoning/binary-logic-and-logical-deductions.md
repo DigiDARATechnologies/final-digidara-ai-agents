@@ -1,5 +1,9 @@
 ---
 title: Binary logic and logical deductions
+agent_category: Logical Reasoning
+agent_topic:
+- Binary Logic
+- Logical Deductions
 summary: AND, OR, NOT and XOR with truth tables, if–then statements and their contrapositive, negations, and valid versus invalid deductions.
 takeaways:
 - 'If P then Q' is equivalent to 'If not Q then not P', never to 'If Q then P'

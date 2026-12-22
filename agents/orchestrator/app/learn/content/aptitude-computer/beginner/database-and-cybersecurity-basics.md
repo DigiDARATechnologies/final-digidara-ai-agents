@@ -1,5 +1,9 @@
 ---
 title: Database and cybersecurity basics
+agent_category: Computer Fundamentals
+agent_topic:
+- Database Basics
+- Cybersecurity Basics
 summary: What a database and DBMS are, tables, rows and keys, plus the basics of staying safe online — threats such as malware and phishing and the defences against them.
 takeaways:
 - A DBMS stores data in an organised way and lets many users query it safely

@@ -1,5 +1,8 @@
 ---
 title: Logical sequence of words
+agent_category: Logical Reasoning
+agent_topic:
+- Logical Sequence
 summary: Arrange words or events in a meaningful order — process steps, life stages, size, and dictionary order.
 takeaways:
 - Find the natural first and last item, then fill the middle

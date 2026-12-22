@@ -1,5 +1,10 @@
 ---
 title: Charts, trends and data analysis
+agent_category: Analytical Reasoning
+agent_topic:
+- Chart Interpretation
+- Trend Analysis
+- Data Analysis
 summary: Read bar and line charts together, measure growth and trend, compute averages and shares, and avoid the common traps of misleading charts.
 takeaways:
 - Growth % = (new − old) / old × 100

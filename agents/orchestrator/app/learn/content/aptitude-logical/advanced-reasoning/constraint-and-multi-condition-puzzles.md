@@ -1,5 +1,9 @@
 ---
 title: Constraint and multi-condition puzzles
+agent_category: Logical Reasoning
+agent_topic:
+- Constraint Satisfaction
+- Multi-Condition Ordering
 summary: Solve scheduling and matching puzzles by fixing the certain clues first, listing the few possible cases, and eliminating the ones that break a rule — the core of constraint satisfaction.
 takeaways:
 - Place fixed facts first ('R is on Wednesday')

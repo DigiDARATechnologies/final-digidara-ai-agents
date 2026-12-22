@@ -1,5 +1,8 @@
 ---
 title: Advanced probability
+agent_category: Quantitative Aptitude
+agent_topic:
+- Advanced Probability
 summary: Conditional probability, Bayes' theorem, independent events, the binomial and geometric patterns, expected value and odds.
 takeaways:
 - P(A given B) = P(A and B) / P(B)

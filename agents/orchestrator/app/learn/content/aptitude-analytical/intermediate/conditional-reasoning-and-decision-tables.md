@@ -1,5 +1,9 @@
 ---
 title: Conditional reasoning and decision tables
+agent_category: Analytical Reasoning
+agent_topic:
+- Conditional Reasoning
+- Decision Tables
 summary: Work with if–then rules, combine several conditions, and use decision tables to list every combination of conditions and the action for each.
 takeaways:
 - 'If P then Q' tells you nothing when P is false

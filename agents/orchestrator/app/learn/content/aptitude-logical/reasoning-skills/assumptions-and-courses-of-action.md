@@ -1,5 +1,10 @@
 ---
 title: Statement and assumptions, courses of action
+agent_category: Logical Reasoning
+agent_topic:
+- Statement - Assumptions & Courses of Action
+- Statement & Assumption
+- Course of Action
 summary: Decide which assumptions a statement takes for granted, and which suggested actions are practical and actually solve the problem.
 takeaways:
 - An assumption is unstated but must be true for the statement to make sense

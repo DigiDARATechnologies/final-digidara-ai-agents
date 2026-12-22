@@ -1,4 +1,4 @@
-﻿"""Planned interview question generation."""
+"""Planned interview question generation."""
 
 import json
 import logging
@@ -596,13 +596,17 @@ def build_interview_questions(
             question = _safe_fallback_question(
                 assigned_skill or role,
                 calibrated_difficulty,
-                initial_asked_context + planned_questions,
+                initial_asked_context,
                 round_type="hr" if round_ == "hr" else "technical",
+                current_interview_questions=planned_questions,
             )
+            source = "safe_fallback"
+        else:
+            source = "ai_generated"
         plan.append({
             "question": question,
             "topic_area": assigned_skill or item.get("topic_area") or "core concepts",
-            "source": "ai_generated",
+            "source": source,
             "assigned_skill_area": assigned_skill,
             "subject_tag": assigned_skill,
         })

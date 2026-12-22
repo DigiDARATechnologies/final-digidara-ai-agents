@@ -74,7 +74,7 @@ class RoleSkillScopingTests(unittest.TestCase):
         self.assertGreaterEqual(len(set(assigned)), 3)
         self.assertEqual(assigned[:6], skills)
         self.assertTrue(all(item["assigned_skill_area"] in skills for item in plan))
-        self.assertEqual(plan[0]["source"], "ai_generated")
+        self.assertEqual(plan[0]["source"], "safe_fallback")
 
     def test_batch_prompt_assigns_every_skill_slot_with_level_calibration(self):
         skills = ["Pandas and DataFrames", "SQL basics"]

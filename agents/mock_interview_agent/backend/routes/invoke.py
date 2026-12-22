@@ -58,7 +58,7 @@ GENERAL_ROUTES = {
 INTERVIEW_SCOPED_ACTIONS = {
     "submit_answer", "end_interview", "exit_interview",
     "history_detail", "record_focus_event", "download_report", "transcribe_audio",
-    "transcribe_preview", "answer_closing_question",
+    "transcribe_preview", "answer_closing_question", "clarify_question",
 }
 
 
@@ -364,6 +364,44 @@ def _dispatch(action: str, payload: dict):
         ):
             answer = answer_closing_question(question, payload.get("focus"))
         return jsonify(answer=answer)
+
+    if action == "clarify_question":
+        current_question = " ".join(str(payload.get("current_question") or "").split())
+        candidate_message = " ".join(str(payload.get("message") or "").split())
+        intent = str(payload.get("intent") or "doubt").strip().lower()
+        if intent not in {"doubt", "hint"}:
+            intent = "doubt"
+        if not current_question or not candidate_message:
+            return _error("current_question and message are required", "clarification_required", 400)
+        if len(candidate_message) > 1000:
+            return _error("Keep your question under 1000 characters.", "message_too_long", 400)
+        raw_history = payload.get("history")
+        history = []
+        if isinstance(raw_history, list):
+            for item in raw_history[-6:]:
+                if not isinstance(item, dict):
+                    continue
+                role = str(item.get("role") or "").strip().lower()
+                msg_text = " ".join(str(item.get("text") or "").split())[:400]
+                if role in {"candidate", "interviewer"} and msg_text:
+                    if not history or history[-1] != {"role": role, "text": msg_text}:
+                        history.append({"role": role, "text": msg_text})
+        from ai.chat_client import answer_interview_clarification
+        from services.ai_usage import track_ai_usage
+        with track_ai_usage(
+            student_id=student_id,
+            interview_id=int(payload["interview_id"]),
+            request_type="interview_clarification",
+        ):
+            clarify_kwargs = {"intent": intent, "focus": payload.get("focus")}
+            if history:
+                clarify_kwargs["history"] = history
+            reply = answer_interview_clarification(
+                current_question,
+                candidate_message,
+                **clarify_kwargs,
+            )
+        return jsonify(reply=reply)
 
     # transcribe_preview: the answer so far, shown live while the candidate is
     # still speaking on a phone. Same checks; nothing is saved.

@@ -1,5 +1,8 @@
 ---
 title: Network and flow analysis
+agent_category: Analytical Reasoning
+agent_topic:
+- Network & Flow Analysis
 summary: Find the maximum flow through a network of pipes, roads or data links, locate the bottleneck, and use flow conservation to fill in unknown flows.
 takeaways:
 - Flow into a node equals flow out (except at source and sink)

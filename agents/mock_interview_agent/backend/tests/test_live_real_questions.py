@@ -100,7 +100,7 @@ class LiveRealQuestionTests(unittest.TestCase):
 
         search.assert_not_called()
         self.assertEqual(len(plan), 4)
-        self.assertTrue(all(item["source"] == "ai_generated" for item in plan))
+        self.assertTrue(all(item["source"] == "safe_fallback" for item in plan))
 
     def test_dedicated_search_client_disables_retries_and_uses_background_timeout(self):
         with (
@@ -126,4 +126,4 @@ class LiveRealQuestionTests(unittest.TestCase):
                 rng=random.Random(1),
             )
         self.assertEqual(len(plan), 4)
-        self.assertTrue(all(item["source"] == "ai_generated" for item in plan))
+        self.assertTrue(all(item["source"] == "safe_fallback" for item in plan))

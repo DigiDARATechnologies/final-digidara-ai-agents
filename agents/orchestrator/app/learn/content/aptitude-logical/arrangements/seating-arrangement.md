@@ -1,9 +1,10 @@
 ---
 title: Seating arrangement
-summary: Solve linear and circular seating puzzles by drawing a diagram and placing the sure facts first.
 agent_category: Logical Reasoning
 agent_topic:
 - Linear Seating Arrangement
+- Circular Seating Arrangement
+summary: Solve linear and circular seating puzzles by drawing a diagram and placing the sure facts first.
 takeaways:
 - Draw seats first, then fill in the facts one by one
 - Place the most definite clues (fixed positions, opposites) before the vague ones

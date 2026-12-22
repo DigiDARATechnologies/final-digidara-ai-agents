@@ -1,5 +1,9 @@
 ---
 title: Inference-based and advanced reading
+agent_category: Verbal Ability
+agent_topic:
+- Inference-Based Reading
+- Advanced Reading Comprehension
 summary: Answer 'which can be inferred' and other high-level reading questions on dense passages, and read long passages quickly without losing the thread.
 takeaways:
 - An inference must be true based on the passage, not just possible

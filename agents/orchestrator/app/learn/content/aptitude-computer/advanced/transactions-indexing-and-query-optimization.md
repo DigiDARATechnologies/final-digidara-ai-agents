@@ -1,5 +1,9 @@
 ---
 title: Database transactions, indexing and query optimization
+agent_category: Computer Fundamentals
+agent_topic:
+- Database Transactions
+- Indexing & Query Optimization
 summary: ACID properties, concurrency problems and isolation levels, locking, B-tree and hash indexes, and practical ways to make slow queries fast.
 takeaways:
 - ACID: Atomicity, Consistency, Isolation, Durability

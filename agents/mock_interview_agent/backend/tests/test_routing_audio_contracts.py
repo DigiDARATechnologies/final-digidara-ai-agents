@@ -288,6 +288,206 @@ class BlueprintRegressionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         get_usage_date.assert_called_once_with()
 
+    def test_submit_answer_prepare_reveal_retrieves_ideal_answer_without_finalizing(self):
+        import app as app_module
+        import routes.answers as answers_module
+
+        current = {
+            "id": 12,
+            "question_order": 1,
+            "question": "What is a Python list?",
+            "answer": None,
+            "is_followup": False,
+            "verdict": None,
+            "verdict_reason": None,
+            "ideal_answer": None,
+            "timed_out": False,
+            "processing_status": "question_ready",
+        }
+        next_q = {
+            "question_order": 2,
+            "question": "What is a tuple?",
+            "question_source": "ai_generated",
+            "topic_area": "Python",
+            "is_followup": False,
+        }
+        interview = {
+            "id": 8,
+            "student_id": 1,
+            "status": "in_progress",
+            "num_questions": 5,
+            "difficulty": "beginner",
+            "round_type": "technical",
+            "subject": "python",
+        }
+        with app_module.app.test_request_context("/api/submit_answer"):
+            with (
+                patch.object(
+                    answers_module.db,
+                    "query",
+                    side_effect=[
+                        (current, None),
+                        (interview, None),
+                        (next_q, None),
+                        ([current], None),
+                        (None, None),
+                    ],
+                ) as db_query,
+                patch.object(answers_module.groq_client, "generate_ideal_answer", return_value="A list is a mutable ordered collection.") as gen_ideal,
+            ):
+                response = answers_module._submit_answer({
+                    "interview_id": 8,
+                    "question_order": 1,
+                    "answer": "",
+                    "time_taken_sec": 0,
+                    "timed_out": False,
+                    "prepare_reveal": True,
+                })
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["prepared"])
+        self.assertFalse(payload["done"])
+        self.assertEqual(payload["ideal_answer"], "A list is a mutable ordered collection.")
+        self.assertEqual(payload["processing_status"], "question_ready")
+        gen_ideal.assert_called_once_with("What is a Python list?", "beginner", "technical")
+        update_sql = db_query.call_args_list[-1][0][0]
+        self.assertIn("SET ideal_answer = %s", update_sql)
+        self.assertNotIn("processing_status = 'revealed'", update_sql)
+
+    def test_submit_answer_reveal_finalizes_reusing_prepared_ideal_answer(self):
+        import app as app_module
+        import routes.answers as answers_module
+
+        current = {
+            "id": 12,
+            "question_order": 1,
+            "question": "What is a Python list?",
+            "answer": None,
+            "is_followup": False,
+            "verdict": None,
+            "verdict_reason": None,
+            "ideal_answer": "A list is a mutable ordered collection.",
+            "timed_out": False,
+            "processing_status": "question_ready",
+        }
+        next_q = {
+            "question_order": 2,
+            "question": "What is a tuple?",
+            "question_source": "ai_generated",
+            "topic_area": "Python",
+            "is_followup": False,
+        }
+        interview = {
+            "id": 8,
+            "student_id": 1,
+            "status": "in_progress",
+            "num_questions": 5,
+            "difficulty": "beginner",
+            "round_type": "technical",
+            "subject": "python",
+        }
+        with app_module.app.test_request_context("/api/submit_answer"):
+            with (
+                patch.object(
+                    answers_module.db,
+                    "query",
+                    side_effect=[
+                        (current, None),
+                        (interview, None),
+                        (next_q, None),
+                        ([current], None),
+                        (None, None),
+                        (None, None),
+                    ],
+                ) as db_query,
+                patch.object(answers_module, "get_usage_date", return_value="2026-08-04"),
+                patch.object(answers_module, "daily_answered_count", return_value=0),
+                patch.object(answers_module.groq_client, "generate_ideal_answer") as gen_ideal,
+            ):
+                response = answers_module._submit_answer({
+                    "interview_id": 8,
+                    "question_order": 1,
+                    "answer": "",
+                    "time_taken_sec": 0,
+                    "timed_out": False,
+                    "reveal": True,
+                })
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["ideal_answer"], "A list is a mutable ordered collection.")
+        self.assertEqual(payload["processing_status"], "revealed")
+        self.assertIsNone(payload["verdict"])
+        self.assertFalse(payload["done"])
+        self.assertEqual(payload["question_order"], 2)
+        gen_ideal.assert_not_called()
+        update_sql = db_query.call_args_list[-1][0][0]
+        self.assertIn("timed_out = FALSE", update_sql)
+        self.assertIn("processing_status = 'revealed'", update_sql)
+
+    def test_submit_answer_duplicate_reveal_is_idempotent(self):
+        import app as app_module
+        import routes.answers as answers_module
+
+        current = {
+            "id": 12,
+            "question_order": 1,
+            "question": "What is a Python list?",
+            "answer": None,
+            "is_followup": False,
+            "verdict": None,
+            "verdict_reason": "Answer revealed by interviewer.",
+            "ideal_answer": "A list is a mutable ordered collection.",
+            "timed_out": False,
+            "processing_status": "revealed",
+        }
+        next_q = {
+            "question_order": 2,
+            "question": "What is a tuple?",
+            "question_source": "ai_generated",
+            "topic_area": "Python",
+            "is_followup": False,
+        }
+        interview = {
+            "id": 8,
+            "student_id": 1,
+            "status": "in_progress",
+            "num_questions": 5,
+            "difficulty": "beginner",
+            "round_type": "technical",
+            "subject": "python",
+        }
+        with app_module.app.test_request_context("/api/submit_answer"):
+            with (
+                patch.object(
+                    answers_module.db,
+                    "query",
+                    side_effect=[
+                        (current, None),
+                        (interview, None),
+                        (next_q, None),
+                        ([current], None),
+                    ],
+                ),
+                patch.object(answers_module, "daily_answered_count", return_value=0),
+                patch.object(answers_module.groq_client, "generate_ideal_answer") as gen_ideal,
+            ):
+                response = answers_module._submit_answer({
+                    "interview_id": 8,
+                    "question_order": 1,
+                    "answer": "",
+                    "time_taken_sec": 0,
+                    "timed_out": False,
+                    "reveal": True,
+                })
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["ideal_answer"], "A list is a mutable ordered collection.")
+        self.assertEqual(payload["processing_status"], "revealed")
+        gen_ideal.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

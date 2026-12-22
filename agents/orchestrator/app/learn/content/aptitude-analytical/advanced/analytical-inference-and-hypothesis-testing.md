@@ -1,5 +1,9 @@
 ---
 title: Analytical inference and hypothesis testing
+agent_category: Analytical Reasoning
+agent_topic:
+- Analytical Inference
+- Hypothesis Testing
 summary: Decide what must, could or cannot be true from data, and test a hypothesis fairly — with control groups, sample size and a simple check of whether a difference is real.
 takeaways:
 - 'Must be true' needs certainty; 'could be true' only needs no contradiction

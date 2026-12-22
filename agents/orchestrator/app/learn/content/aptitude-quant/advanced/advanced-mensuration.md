@@ -1,5 +1,8 @@
 ---
 title: Advanced mensuration
+agent_category: Quantitative Aptitude
+agent_topic:
+- Advanced Mensuration
 summary: Frustums, melting and recasting solids, painted cubes, wheels and revolutions, and how area and volume change when dimensions change.
 takeaways:
 - When a solid is melted and recast, volume stays the same

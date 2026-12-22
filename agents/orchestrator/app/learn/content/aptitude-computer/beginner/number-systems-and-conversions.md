@@ -1,5 +1,8 @@
 ---
 title: Number systems and conversions
+agent_category: Computer Fundamentals
+agent_topic:
+- Number Systems & Conversions
 summary: Binary, octal, decimal and hexadecimal, conversions between them, and binary addition and 2's complement for negative numbers.
 takeaways:
 - Decimal to base b: divide by b repeatedly and read remainders bottom-up
