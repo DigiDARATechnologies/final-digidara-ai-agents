@@ -11,8 +11,6 @@ import { IS_VITE_DEV } from "../lib/buildFlags";
 import { acquireMicrophone, getWarmMicrophoneState, releaseWarmMicrophone, warmMicrophone } from "../lib/micWarm";
 import { FINALIZE_REVEAL_ACTION, isNonAnswerInInterviewUtterance, isPostInterviewReportRequest, MOCK_INTERVIEW_CLOSING_PROMPT, mockInterviewGreetingPrompt, mockInterviewOpeningPrompt, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "../lib/mockInterviewFlow";
 
-/** For how many consecutive 100ms samples the candidate must be heard. */
-const VOICE_SAMPLES = 2;
 /** Phone live preview: how often the answer so far is re-transcribed, and at
  * most how many times per answer (about two minutes of speech). */
 const PREVIEW_INTERVAL_MS = 3_000;
@@ -296,10 +294,6 @@ export function validateEnglishInterruption(
     return { accepted: true, status: "accepted" };
   }
   return { accepted: false, status: "rejected_no_interruption_intent" };
-}
-
-function isGenuineEnglishInterruption(transcript: string, currentAiText: string): boolean {
-  return validateEnglishInterruption(transcript, currentAiText).accepted;
 }
 
 function combineDraftAndSpeech(previousDraft: string, nextSpeech: string): string {
@@ -1346,7 +1340,10 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
               void transcribeMockInterviewConversationAudio(state.sessionToken, clip, conversationFocus, state.candidateName)
                 .then((res) => {
                   if (stopped || fallbackStopped || !ttsActiveRef.current) return;
-                  const transcript = String(res?.transcript || "").trim();
+                  const rawTranscript = typeof res === "string"
+                    ? res
+                    : (res as { transcript?: string } | null | undefined)?.transcript;
+                  const transcript = String(rawTranscript || "").trim();
                   const norm = normalizedTranscriptContent(transcript);
                   const decision = validateEnglishInterruption(
                     transcript,

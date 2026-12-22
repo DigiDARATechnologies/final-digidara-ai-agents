@@ -908,7 +908,7 @@ describe('voice barge-in interruption', () => {
     Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: FakeSpeechRecognition });
     return {
       emitEnglish: (transcript: string) => {
-        latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript } } } });
+        latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript } } } });
       },
       latestAbort: () => latest?.abort,
       startCount: () => starts,
@@ -1305,7 +1305,7 @@ describe('voice barge-in interruption', () => {
 
     // Short explicit command "Wait." -> interrupts immediately
     act(() => {
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Wait.' } } } });
+      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Wait.' } } } });
     });
     expect(stopSpeaking).toHaveBeenCalledTimes(1);
 
@@ -1538,17 +1538,17 @@ describe('voice barge-in interruption', () => {
 
     // Noise hallucinations, fillers, and duplicate transcripts must NOT interrupt
     act(() => {
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Thank you.' } } } });
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'uh mm' } } } });
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Okay.' } } } });
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Thank you.' } } } });
+      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Thank you.' } } } });
+      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'uh mm' } } } });
+      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Okay.' } } } });
+      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Thank you.' } } } });
     });
     expect(stopSpeaking).not.toHaveBeenCalled();
     expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('rejected_duplicate');
 
     // Natural English interruption phrase -> interrupts immediately
     act(() => {
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Can you explain that again?' } } } });
+      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Can you explain that again?' } } } });
     });
     expect(stopSpeaking).toHaveBeenCalledTimes(1);
 
@@ -1653,7 +1653,7 @@ describe('voice barge-in interruption', () => {
 
     act(() => {
       handlersList[0]?.onPieceStart?.(1, remaining, remaining);
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Wait, I have a doubt.' } } } });
+      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Wait, I have a doubt.' } } } });
     });
     expect(stopSpeaking).toHaveBeenCalled();
     await waitFor(() => expect(mockSpeechStart).toHaveBeenCalledTimes(1));
@@ -1710,27 +1710,28 @@ describe('voice barge-in interruption', () => {
 
     const { rerender } = render(<MockInterviewPanel state={live} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
     await waitFor(() => expect(starts).toBe(1));
-    expect(latest?.abort).not.toHaveBeenCalled();
+    const firstLatest = () => latest as FakeSR | null;
+    expect(firstLatest()?.abort).not.toHaveBeenCalled();
 
     // Tamil and noise transcripts do not stop TTS or abort recognition
     act(() => {
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'தமிழ் பேச்சு' } } } });
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'uh' } } } });
+      firstLatest()?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'தமிழ் பேச்சு' } } } });
+      firstLatest()?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'uh' } } } });
     });
     expect(stopSpeaking).not.toHaveBeenCalled();
-    expect(latest?.abort).not.toHaveBeenCalled();
+    expect(firstLatest()?.abort).not.toHaveBeenCalled();
 
     // Normal TTS completion aborts barge-in recognition and activates answer listening
     act(() => { handlersList[0]?.onEnd?.(); });
     await waitFor(() => expect(mockSpeechStart).toHaveBeenCalledTimes(1));
-    expect(latest?.abort).toHaveBeenCalledTimes(1);
+    expect(firstLatest()?.abort).toHaveBeenCalledTimes(1);
 
     // Next AI speaking turn starts a fresh barge-in recognition and genuine English interrupts immediately
     rerender(<MockInterviewPanel state={{ ...live, questionOrder: 2, agentTurnCount: 1, question: 'What is a tuple?' }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
     await waitFor(() => expect(starts).toBe(2));
     (stopSpeaking as jest.Mock).mockClear();
     act(() => {
-      latest?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Wait, I have a doubt.' } } } });
+      firstLatest()?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Wait, I have a doubt.' } } } });
     });
     expect(stopSpeaking).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(mockSpeechStart).toHaveBeenCalledTimes(2));
@@ -1792,25 +1793,25 @@ describe('voice barge-in interruption', () => {
 
     // 1. Tamil speech -> must NOT interrupt
     act(() => {
-      latestRecognition?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'எனக்கு ஒரு சந்தேகம்' } } } });
+      latestRecognition?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'எனக்கு ஒரு சந்தேகம்' } } } });
     });
     expect(stopSpeaking).not.toHaveBeenCalled();
 
     // 2. AI speaker echo -> must NOT interrupt
     act(() => {
-      latestRecognition?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Explain a Python list' } } } });
+      latestRecognition?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Explain a Python list' } } } });
     });
     expect(stopSpeaking).not.toHaveBeenCalled();
 
     // 3. Single non-command noise word -> must NOT interrupt
     act(() => {
-      latestRecognition?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'um' } } } });
+      latestRecognition?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'um' } } } });
     });
     expect(stopSpeaking).not.toHaveBeenCalled();
 
     // 4. Genuine English interruption -> MUST interrupt
     act(() => {
-      latestRecognition?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { 0: { transcript: 'Wait I have a doubt' } } } });
+      latestRecognition?.onresult?.({ resultIndex: 0, results: { length: 1, 0: { length: 1, 0: { transcript: 'Wait I have a doubt' } } } });
     });
     expect(stopSpeaking).toHaveBeenCalledTimes(1);
 
@@ -2086,13 +2087,13 @@ describe('voice barge-in interruption', () => {
     mockSpeechStart.mockReturnValue(true);
 
     const speakMock = speakNatural as jest.Mock;
-    const spokenHandlers: Array<{ onEnd?: () => void; onError?: () => void; onPieceStart?: (i: number, p: string, r: string) => void }> = [];
+    const spokenHandlers: Array<{ onEnd?: () => void; onError?: (event?: SpeechSynthesisErrorEvent) => void; onPieceStart?: (i: number, p: string, r: string) => void }> = [];
     speakMock.mockImplementation((_text: string, handlers?: { onEnd?: () => void; onError?: () => void; onPieceStart?: (i: number, p: string, r: string) => void }) => {
       if (handlers) spokenHandlers.push(handlers);
       return Promise.resolve(true);
     });
-    const directSpy = jest.spyOn(browserSpeech, 'speakBrowserText').mockImplementation((_text: string, handlers?: { onEnd?: () => void; onError?: () => void }) => {
-      if (handlers) spokenHandlers.push(handlers);
+    const directSpy = jest.spyOn(browserSpeech, 'speakBrowserText').mockImplementation((_text: string, handlers?: { onStart?: () => void; onEnd?: () => void; onError?: (event: SpeechSynthesisErrorEvent) => void }) => {
+      if (handlers) spokenHandlers.push(handlers as (typeof spokenHandlers)[number]);
       return Promise.resolve(true);
     });
 

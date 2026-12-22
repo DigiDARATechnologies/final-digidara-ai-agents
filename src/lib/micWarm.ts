@@ -10,20 +10,47 @@ export const MICROPHONE_CONSTRAINTS: MediaStreamConstraints = {
   audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
 };
 
+/** Speaking Practice disables browser AGC so quiet room/TV noise is not amplified during silence. */
+export const SPEAKING_MICROPHONE_CONSTRAINTS: MediaStreamConstraints = {
+  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+};
+
 let held: Promise<MediaStream | null> | null = null;
+let heldConstraints: MediaStreamConstraints | null = null;
+
+function openMicrophoneWithFallback(constraints: MediaStreamConstraints): Promise<MediaStream> {
+  if (constraints === MICROPHONE_CONSTRAINTS) {
+    return navigator.mediaDevices.getUserMedia(constraints);
+  }
+  return navigator.mediaDevices.getUserMedia(constraints).then(async (stream) => {
+    const track = stream.getAudioTracks?.()[0];
+    const settings = track?.getSettings?.();
+    if (settings && settings.autoGainControl === true && typeof track.applyConstraints === "function") {
+      await track.applyConstraints({ autoGainControl: false }).catch(() => undefined);
+    }
+    return stream;
+  }).catch((error) => {
+    const name = (error as { name?: string })?.name ?? "";
+    if (name === "OverconstrainedError") {
+      return navigator.mediaDevices.getUserMedia(MICROPHONE_CONSTRAINTS);
+    }
+    throw error;
+  });
+}
 
 /** Starts opening the microphone and keeps it open until releaseWarmMicrophone.
  * Never throws: a refusal is reported again (as usual) when listening starts. */
-export function warmMicrophone(): void {
+export function warmMicrophone(constraints: MediaStreamConstraints = MICROPHONE_CONSTRAINTS): void {
   if (held || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
-  held = navigator.mediaDevices.getUserMedia(MICROPHONE_CONSTRAINTS).catch(() => null);
+  heldConstraints = constraints;
+  held = openMicrophoneWithFallback(constraints).catch(() => null);
 }
 
 /** A stream of the microphone for one recording or listener: a clone of the
  * open one while a conversation holds it, else a fresh one. The caller may
  * stop its tracks. */
-export async function acquireMicrophone(): Promise<MediaStream> {
-  const stream = held ? await held : null;
+export async function acquireMicrophone(constraints: MediaStreamConstraints = MICROPHONE_CONSTRAINTS): Promise<MediaStream> {
+  const stream = held && heldConstraints === constraints ? await held : null;
   const tracks = typeof stream?.getAudioTracks === "function"
     ? stream.getAudioTracks()
     : typeof stream?.getTracks === "function"
@@ -32,14 +59,18 @@ export async function acquireMicrophone(): Promise<MediaStream> {
   if (stream && tracks.some((track) => track.readyState === "live") && typeof stream.clone === "function") {
     return stream.clone();
   }
-  held = null;
-  return navigator.mediaDevices.getUserMedia(MICROPHONE_CONSTRAINTS);
+  if (heldConstraints === constraints) {
+    held = null;
+    heldConstraints = null;
+  }
+  return openMicrophoneWithFallback(constraints);
 }
 
 /** Closes the open microphone (the conversation ended). */
 export function releaseWarmMicrophone(): void {
   const pending = held;
   held = null;
+  heldConstraints = null;
   void pending?.then((stream) => stream?.getTracks().forEach((track) => track.stop()));
 }
 

@@ -20,6 +20,15 @@ export interface VoiceDetectorOptions {
   voiceBand?: number;
   /** Consecutive speech frames needed. */
   holdFrames?: number;
+  /** Optional upper bound on spectral flatness (0-1); rejects broadband/impulsive noise. */
+  maxFlatness?: number;
+}
+
+export interface WatchForSpeechOptions {
+  minMs?: number;
+  constraints?: MediaStreamConstraints;
+  highpassHz?: number;
+  detectorOptions?: VoiceDetectorOptions;
 }
 
 export interface VoiceSample {
@@ -42,12 +51,14 @@ export class VoiceDetector {
   private readonly aboveNoise: number;
   private readonly voiceBand: number;
   private readonly holdFrames: number;
+  private readonly maxFlatness?: number;
 
   constructor(options: VoiceDetectorOptions = {}) {
     this.minLevel = options.minLevel ?? 0.015;
     this.aboveNoise = options.aboveNoise ?? 2.5;
     this.voiceBand = options.voiceBand ?? 0.45;
     this.holdFrames = options.holdFrames ?? 3;
+    this.maxFlatness = options.maxFlatness;
     // Start at the quietest background, not at the first sound heard: the
     // learner may already be talking when the microphone opens.
     this.floor = this.minLevel / this.aboveNoise;
@@ -65,18 +76,35 @@ export class VoiceDetector {
 
     let voice = 0;
     let all = 0;
+    let logSum = 0;
+    let magSum = 0;
+    let bandBins = 0;
     for (let bin = 0; bin < spectrum.length; bin += 1) {
       const hz = bin * binHz;
       if (hz < ALL_LOW_HZ || hz > ALL_HIGH_HZ) continue;
-      const energy = spectrum[bin] * spectrum[bin];
+      const mag = spectrum[bin];
+      const energy = mag * mag;
       all += energy;
-      if (hz >= VOICE_LOW_HZ && hz <= VOICE_HIGH_HZ) voice += energy;
+      if (hz >= VOICE_LOW_HZ && hz <= VOICE_HIGH_HZ) {
+        voice += energy;
+        if (this.maxFlatness !== undefined) {
+          const safeMag = Math.max(mag, 1e-3);
+          logSum += Math.log(safeMag);
+          magSum += safeMag;
+          bandBins += 1;
+        }
+      }
     }
     // No spectrum (a device or test without frequency data): loudness decides.
     const bandShare = all > 0 ? voice / all : 1;
+    const flatness =
+      this.maxFlatness !== undefined && all > 0 && bandBins > 0 && magSum > 0
+        ? Math.exp(logSum / bandBins) / (magSum / bandBins)
+        : 0;
 
     const loudEnough = rms >= Math.max(this.minLevel, this.floor * this.aboveNoise);
-    const voiced = loudEnough && bandShare >= this.voiceBand;
+    const tonalEnough = this.maxFlatness === undefined || all === 0 || flatness <= this.maxFlatness;
+    const voiced = loudEnough && bandShare >= this.voiceBand && tonalEnough;
     // The background follows quiet frames quickly and loud ones slowly, and
     // never learns from speech itself.
     if (rms < this.floor) this.floor = this.floor * 0.9 + rms * 0.1;
@@ -113,9 +141,12 @@ export function analyserReader(analyser: AnalyserNode, detector: VoiceDetector):
  */
 export function watchForSpeech(
   onSpeech: () => void,
-  minMs = 300,
+  minMsOrOptions: number | WatchForSpeechOptions = 300,
   options: VoiceDetectorOptions & { graceMs?: number; gapGraceMs?: number } = {},
 ): () => void {
+  const opts: WatchForSpeechOptions =
+    typeof minMsOrOptions === "number" ? { minMs: minMsOrOptions } : minMsOrOptions;
+  const minMs = opts.minMs ?? 300;
   let stopped = false;
   let cleanup = () => {};
   const stop = () => {
@@ -129,7 +160,7 @@ export function watchForSpeech(
   const startedAt = performance.now();
   const graceMs = options.graceMs ?? 0;
   const gapGraceMs = options.gapGraceMs ?? 80;
-  void acquireMicrophone().then((stream) => {
+  void acquireMicrophone(opts.constraints).then((stream) => {
     if (stopped) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -143,8 +174,18 @@ export function watchForSpeech(
     }
     const analyser = context.createAnalyser();
     analyser.fftSize = 1024;
-    context.createMediaStreamSource(stream).connect(analyser);
-    const detector = new VoiceDetector({
+    const source = context.createMediaStreamSource(stream);
+    if (opts.highpassHz && typeof context.createBiquadFilter === "function") {
+      const highpass = context.createBiquadFilter();
+      highpass.type = "highpass";
+      highpass.frequency.value = opts.highpassHz;
+      highpass.Q.value = 0.707;
+      source.connect(highpass);
+      highpass.connect(analyser);
+    } else {
+      source.connect(analyser);
+    }
+    const detector = new VoiceDetector(opts.detectorOptions ?? {
       minLevel: options.minLevel ?? 0.03,
       aboveNoise: options.aboveNoise ?? 3.5,
       voiceBand: options.voiceBand ?? 0.5,

@@ -1230,7 +1230,7 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
         lastEvaluationFeedback: {
           question: state.question ?? "",
           feedback: feedbackText,
-          idealAnswer: result.ideal_answer,
+          idealAnswer: result.ideal_answer ?? undefined,
         },
         agentTurnCount: (state.agentTurnCount ?? 1) + 1,
       };
