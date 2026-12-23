@@ -91,7 +91,16 @@ def test_all_aptitude_lesson_mappings_are_explicit_and_match_the_agent_taxonomy(
     import json
     from pathlib import Path
 
-    repository = Path(__file__).resolve().parents[3]
+    repository = next(
+        (
+            parent
+            for parent in Path(__file__).resolve().parents
+            if (parent / "agents/aptitude_agent/backend/app/topic_config.py").is_file()
+        ),
+        None,
+    )
+    if repository is None:
+        pytest.skip("Aptitude taxonomy is available only in a full repository checkout")
     taxonomy_file = repository / "agents/aptitude_agent/backend/app/topic_config.py"
     tree = ast.parse(taxonomy_file.read_text(encoding="utf-8"))
     taxonomy_assignment = next(
