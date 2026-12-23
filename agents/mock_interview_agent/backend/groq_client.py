@@ -4,6 +4,7 @@ The legacy module name is retained so routes and maintenance scripts keep
 their existing imports while all provider calls use OpenAI internally.
 """
 
+import logging
 import random
 
 from ai.answer_evaluation import (
@@ -142,13 +143,36 @@ def evaluate_answers_batch(round_type, subject, difficulty, qa_pairs):
 
 
 
+logger = logging.getLogger(__name__)
+
+
 def _evaluation_chat(messages, json_mode=False, temperature=0.7, **kwargs):
-    """Route scoring calls to the independently configurable evaluator model."""
-    return _chat(
-        messages,
-        json_mode=json_mode,
-        temperature=temperature,
-        model_override=EVAL_MODEL,
-        reasoning_effort=kwargs.pop("reasoning_effort", EVAL_REASONING_EFFORT),
-        **kwargs,
-    )
+    """Route scoring calls to the independently configurable evaluator model,
+    falling back to MODEL if the evaluator model fails or is unavailable."""
+    reasoning_effort = kwargs.pop("reasoning_effort", EVAL_REASONING_EFFORT)
+    try:
+        return _chat(
+            messages,
+            json_mode=json_mode,
+            temperature=temperature,
+            model_override=EVAL_MODEL,
+            reasoning_effort=reasoning_effort,
+            **kwargs,
+        )
+    except Exception:
+        if not MODEL or EVAL_MODEL.casefold() == MODEL.casefold():
+            raise
+        logger.warning(
+            "Evaluation model %s failed; falling back to %s",
+            EVAL_MODEL,
+            MODEL,
+            exc_info=True,
+        )
+        return _chat(
+            messages,
+            json_mode=json_mode,
+            temperature=temperature,
+            model_override=MODEL,
+            reasoning_effort=None,
+            **kwargs,
+        )
