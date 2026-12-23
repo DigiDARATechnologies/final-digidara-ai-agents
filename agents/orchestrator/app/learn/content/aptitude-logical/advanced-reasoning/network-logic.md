@@ -1,5 +1,8 @@
 ---
 title: Network logic
+agent_category: Logical Reasoning
+agent_topic:
+- Network Logic
 summary: Reason about routes and connections — shortest paths, counting paths in a grid, reachability, and which link failure cuts a network.
 takeaways:
 - Shortest path: check every route, or grow the shortest known distances step by step

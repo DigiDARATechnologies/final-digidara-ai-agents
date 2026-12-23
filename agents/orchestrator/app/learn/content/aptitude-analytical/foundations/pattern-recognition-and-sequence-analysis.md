@@ -1,5 +1,10 @@
 ---
 title: Pattern recognition, sequences and observation
+agent_category: Analytical Reasoning
+agent_topic:
+- Pattern Recognition
+- Sequence Analysis
+- Observation Skills
 summary: Train your eye to spot what repeats, what changes and by how much — in numbers, letters, shapes and everyday data.
 takeaways:
 - Separate what stays the same from what changes

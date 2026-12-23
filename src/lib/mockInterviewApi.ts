@@ -58,6 +58,7 @@ export interface MockInterviewAnswerResult {
   done?: boolean;
   verdict?: string | null;
   verdict_reason?: string | null;
+  ideal_answer?: string | null;
   question?: string;
   question_order?: number;
   total_questions?: number;
@@ -154,10 +155,29 @@ export async function analyzeMockInterviewResume(sessionToken: string, file: Fil
   }, 60_000);
 }
 
-export function submitMockInterviewAnswer(sessionToken: string, interviewId: number, questionOrder: number, answer: string, timeTakenSec = 0, timedOut = false) {
+export interface SubmitMockInterviewAnswerOptions {
+  prepareReveal?: boolean;
+  reveal?: boolean;
+  skipped?: boolean;
+}
+
+export function submitMockInterviewAnswer(
+  sessionToken: string,
+  interviewId: number,
+  questionOrder: number,
+  answer: string,
+  timeTakenSec = 0,
+  timedOut = false,
+  options?: SubmitMockInterviewAnswerOptions,
+) {
   return invoke<MockInterviewAnswerResult>("submit_answer", {
     sessionToken, interview_id: interviewId, question_order: questionOrder,
-    answer, time_taken_sec: Math.max(0, Math.min(600, Math.round(timeTakenSec))), timed_out: timedOut,
+    answer, time_taken_sec: Math.max(0, Math.min(600, Math.round(timeTakenSec))),
+    timed_out: timedOut,
+    ...(options?.prepareReveal ? { prepare_reveal: true } : {}),
+    ...(options?.reveal ? { reveal: true } : {}),
+    ...(options?.skipped ? { skipped: true } : {}),
+    immediate_evaluation: true,
   });
 }
 
@@ -252,6 +272,26 @@ export interface MockInterviewExit {
 
 export function exitMockInterview(sessionToken: string, interviewId: number, questionOrder?: number) {
   return invoke<MockInterviewExit>("exit_interview", { sessionToken, interview_id: interviewId, ...(questionOrder ? { question_order: questionOrder } : {}) });
+}
+
+export function clarifyMockInterviewQuestion(
+  sessionToken: string,
+  interviewId: number,
+  currentQuestion: string,
+  message: string,
+  intent: "doubt" | "hint",
+  focus?: string,
+  history?: Array<{ role: "candidate" | "interviewer"; text: string }>,
+) {
+  return invoke<{ reply: string }>("clarify_question", {
+    sessionToken,
+    interview_id: interviewId,
+    current_question: currentQuestion,
+    message,
+    intent,
+    ...(focus ? { focus } : {}),
+    ...(history?.length ? { history } : {}),
+  }, 30_000);
 }
 
 export async function downloadMockInterviewReport(sessionToken: string, interviewId: number): Promise<void> {

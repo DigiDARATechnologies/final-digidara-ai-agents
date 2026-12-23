@@ -1,5 +1,10 @@
 ---
 title: Memory, storage and data units
+agent_category: Computer Fundamentals
+agent_topic:
+- Memory & Storage
+- Volatile vs Non-Volatile Storage
+- Data Unit Quantification
 summary: Primary and secondary memory, volatile versus non-volatile storage, RAM and ROM types, and how to convert between bits, bytes, KB, MB, GB and TB.
 takeaways:
 - Volatile memory (RAM, cache) loses data when power goes; non-volatile (ROM, SSD, HDD) keeps it

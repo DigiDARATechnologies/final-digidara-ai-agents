@@ -1,5 +1,9 @@
 ---
 title: Input–output and sequential tracing
+agent_category: Logical Reasoning
+agent_topic:
+- Input-Output Sequential Tracing
+- Input-Output
 summary: Follow a machine that rearranges words and numbers step by step, find any step or the final output, and trace a chain of operations.
 takeaways:
 - Compare the input and step 1 to find exactly what moved and why

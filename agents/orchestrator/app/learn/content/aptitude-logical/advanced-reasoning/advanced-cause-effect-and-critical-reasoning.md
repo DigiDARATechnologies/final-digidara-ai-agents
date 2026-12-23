@@ -1,5 +1,9 @@
 ---
 title: Advanced cause–effect and critical reasoning
+agent_category: Logical Reasoning
+agent_topic:
+- Advanced Cause & Effect Logic
+- Critical Reasoning
 summary: Tell causes from effects and coincidences, spot common causes, resolve paradoxes and judge which fact strengthens or weakens a claim.
 takeaways:
 - A cause comes before its effect and explains it

@@ -1,9 +1,10 @@
 ---
 title: Sentence correction: common errors
-summary: Spot and fix the errors that appear again and again in campus verbal tests.
 agent_category: Verbal Ability
 agent_topic:
 - Sentence Correction
+- Error Spotting
+summary: Spot and fix the errors that appear again and again in campus verbal tests.
 takeaways:
 - Most errors fall into a small set of types
 - Read the sentence slowly, then check the verb, pronoun, modifier and parallelism

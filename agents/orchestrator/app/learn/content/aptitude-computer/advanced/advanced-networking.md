@@ -1,5 +1,8 @@
 ---
 title: Advanced networking
+agent_category: Computer Fundamentals
+agent_topic:
+- Advanced Networking
 summary: Routing protocols (RIP, OSPF, BGP), VLANs, NAT, TCP congestion control, sliding windows, CDN and DNS internals, VPNs and software-defined networking.
 takeaways:
 - RIP uses hop count; OSPF uses link state and costs; BGP routes between internet providers

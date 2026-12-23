@@ -1,5 +1,9 @@
 ---
 title: Title, theme and passage summary
+agent_category: Verbal Ability
+agent_topic:
+- Title & Theme Identification
+- Passage Summary
 summary: Find the main idea of a passage, choose the best title and pick the summary that covers the whole passage without adding or missing anything.
 takeaways:
 - The main idea is what every paragraph supports

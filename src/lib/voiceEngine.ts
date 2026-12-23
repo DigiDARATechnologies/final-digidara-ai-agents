@@ -23,6 +23,8 @@ export interface SpeakHandlers {
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (error?: unknown) => void;
+  /** Fires as each sentence piece starts playing with remaining unspoken text. */
+  onPieceStart?: (index: number, pieceText: string, remainingText: string) => void;
   /** Playback speed for this speech, instead of the learner's voice setting
    * (Boss's voice conversation talks faster). */
   speed?: number;
@@ -153,7 +155,13 @@ function stopContextPlayback(): void {
 async function playThroughContext(text: string, prefs: VoicePrefs, pace: string, onFirstPlay: () => void, voice?: string): Promise<void> {
   const context = boostContext;
   if (!context) throw new Error("no audio context");
-  if (context.state !== "running") await context.resume();
+  if (context.state !== "running") {
+    await Promise.race([
+      context.resume(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 300)),
+    ]);
+    if ((context.state as AudioContextState) !== "running") throw new Error("audio context suspended");
+  }
   const blob = await fetchChunk(text, prefs, pace, voice);
   const buffer = await context.decodeAudioData(await blob.arrayBuffer());
   await new Promise<void>((resolve) => {
@@ -189,7 +197,7 @@ function playThroughBrowser(text: string, onFirstPlay: () => void): Promise<bool
     const timeout = window.setTimeout(() => finish(false), Math.max(15_000, Math.min(60_000, text.length * 180)));
     void speakBrowserText(text, {
       onStart: onFirstPlay,
-      onEnd: () => finish(true),
+      onEnd: () => { onFirstPlay(); finish(true); },
       onError: () => finish(false),
     }).then((started) => {
       if (!started) finish(false);
@@ -308,9 +316,8 @@ export interface SpeechQueue {
 export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): SpeechQueue {
   stopSpeaking();
   const prefs = loadVoicePrefs();
-  if (handlers.speed) prefs.speed = Math.min(1.3, Math.max(0.75, handlers.speed));
+  if (handlers.speed) prefs.speed = handlers.speed;
   const pace = handlers.pace ?? "normal";
-  const voice = handlers.voice;
   const enabled = prefs.enabled || force;
   const mySession = session;
   const texts: string[] = [];
@@ -345,7 +352,7 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
       texts.splice(at, 2, `${texts[at]} ${texts[at + 1]}`);
       prepared.splice(at + 1, 1);
     }
-    prepared[at] = prepareVoice(texts[at], prefs, pace, voice);
+    prepared[at] = prepareVoice(texts[at], prefs, pace, handlers.voice);
   };
 
   // The next piece is made while this one plays -- not as soon as its first
@@ -379,6 +386,7 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
         pieceStarted = true;
         markStarted();
         playing = index;
+        handlers.onPieceStart?.(index, texts[index], texts.slice(index).join(" "));
         prepareNext();
       };
       if (audio) {
@@ -393,8 +401,7 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
       // cannot play it (for example, before a mobile browser is unlocked).
       if (!heard && audio && !pieceStarted && mySession === session) {
         try {
-          await playThroughContext(texts[index], prefs, pace, onPlay, voice);
-          heard = true;
+          await playThroughContext(texts[index], prefs, pace, onPlay, handlers.voice);
         } catch {
           // Fall through to the device voice below.
         }
@@ -403,7 +410,7 @@ export function createSpeechQueue(handlers: SpeakHandlers = {}, force = false): 
       // has no OPENAI_API_KEY). Speak the same question with the browser voice
       // instead of silently skipping it. Never replay a piece that already
       // began, even if its audio element subsequently reports an error.
-      if (!heard && !pieceStarted && !handlers.skipBrowserFallback && mySession === session) {
+      if (!heard && !pieceStarted && mySession === session && !handlers.skipBrowserFallback) {
         try {
           await playThroughBrowser(texts[index], onPlay);
         } catch {

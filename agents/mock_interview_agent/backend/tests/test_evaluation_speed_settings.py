@@ -60,3 +60,25 @@ def test_non_gpt5_models_get_no_reasoning_setting():
         chat_client.chat([{"role": "user", "content": "hi"}], model_override="gpt-4o-mini", reasoning_effort="low")
     request = next(call["request"] for call in fake.calls if "request" in call)
     assert "reasoning_effort" not in request and request["temperature"] == 0.7
+
+
+def test_evaluation_chat_falls_back_to_default_model_when_eval_model_fails():
+    calls = []
+
+    def fake_chat(messages, **kwargs):
+        calls.append(kwargs.get("model_override"))
+        if kwargs.get("model_override") == "gpt-5-mini":
+            raise RuntimeError("model not available")
+        return json.dumps({
+            "verdict": "correct",
+            "reason": "Clear explanation.",
+            "ideal_answer": "len() returns the number of items in an object.",
+        })
+
+    with patch.object(groq_client, "EVAL_MODEL", "gpt-5-mini"), \
+            patch.object(groq_client, "MODEL", "gpt-4o-mini"), \
+            patch.object(groq_client, "_chat", side_effect=fake_chat):
+        result = groq_client.evaluate_answer("What does len() do?", "Counts items.", "beginner")
+
+    assert calls == ["gpt-5-mini", "gpt-4o-mini"]
+    assert result["verdict"] == "correct"

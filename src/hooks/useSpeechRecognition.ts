@@ -89,11 +89,11 @@ export type AudioTranscriber = (audio: Blob) => Promise<string>;
 const MAX_RECORDING_MS = 3 * 60 * 1000;
 /** Recording mode live text: how often the answer so far is re-transcribed,
  * and at most how many times per recording (about two minutes of speech). */
-const PREVIEW_INTERVAL_MS = 2_000;
+const PREVIEW_INTERVAL_MS = 3_000;
 /** A pause this long after speaking takes a live transcript at once: with
  * finalFromPreview it becomes the answer, so no second transcription is needed. */
 const END_PREVIEW_QUIET_MS = 450;
-const MAX_PREVIEWS = 40;
+const MAX_PREVIEWS = 15;
 const DEFAULT_SILENCE_MS = 7000;
 const NOISE_GATE_HIGHPASS_HZ = 100;
 const NOISE_GATE_FLOOR_GAIN = 0.08;
@@ -365,7 +365,7 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
           if (audioContext && audioContext.state !== "closed") void audioContext.close();
         };
 
-        const coversEverything = (takenAt: number) => lastLoudAt > 0 && takenAt >= lastLoudAt + 400;
+        const coversEverything = (takenAt: number) => (!meterRunning() && speechDetected) || (lastLoudAt > 0 && takenAt >= lastLoudAt + 400);
         const deliverRecording = async () => {
           if (options.requireSpeech && meterRunning() && !speechDetected) {
             setError("I couldn't hear you. Tap the microphone and say it again.");
@@ -531,7 +531,8 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
           let inFlight = false;
           let lastText = "";
           const takePreview = (end: boolean) => {
-            inFlight = !end || inFlight;
+            if (inFlight && !end) return;
+            inFlight = true;
             previewCount += 1;
             previewChunks = chunks.length;
             lastPreviewAt = Date.now();
@@ -550,11 +551,9 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
                 if (finished) return;
                 if (!trimmed || trimmed === lastText) return;
                 lastText = trimmed;
-                if (!meterRunning()) {
-                  speechDetected = true;
-                  quietSince = performance.now();
-                  options.onVoiceDetected?.();
-                }
+                speechDetected = true;
+                if (!meterRunning()) quietSince = performance.now();
+                options.onVoiceDetected?.();
                 onResult(trimmed, false);
               })
               .catch((error: unknown) => {
@@ -562,7 +561,7 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
                 // recording is still transcribed when it stops.
                 options.onPreviewError?.(error);
               })
-              .finally(() => { if (!end) inFlight = false; });
+              .finally(() => { inFlight = false; });
           };
           previewNow = () => {
             if (!finished && previewCount < MAX_PREVIEWS && chunks.length) takePreview(true);

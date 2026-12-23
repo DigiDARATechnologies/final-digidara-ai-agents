@@ -1,5 +1,10 @@
 ---
 title: Software types, operating systems and file systems
+agent_category: Computer Fundamentals
+agent_topic:
+- Software Types
+- Operating Systems
+- File Systems
 summary: System, application and utility software, what an operating system does, common OS types, and how file systems organise data on disk.
 takeaways:
 - System software runs the computer; application software does user tasks

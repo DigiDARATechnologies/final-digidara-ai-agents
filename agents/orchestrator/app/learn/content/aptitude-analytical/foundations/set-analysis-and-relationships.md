@@ -1,5 +1,9 @@
 ---
 title: Set analysis and relationships
+agent_category: Analytical Reasoning
+agent_topic:
+- Basic Set Analysis
+- Set Relationships
 summary: Use Venn diagrams to describe how groups overlap, count members of regions, and judge which relationships between groups must, may or cannot be true.
 takeaways:
 - Draw one circle per group and fill the overlaps first

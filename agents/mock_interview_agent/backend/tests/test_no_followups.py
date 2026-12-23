@@ -314,6 +314,48 @@ class PlannedQuestionFlowTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertIn("3 answer", error)
 
+    def test_revealed_and_skipped_questions_are_zero_marked_and_distinct_from_timed_out(self):
+        rows = [
+            {
+                "question": "What is a list?", "answer": None,
+                "is_followup": False, "verdict": None,
+                "verdict_reason": "Answer revealed by interviewer.",
+                "ideal_answer": "A list is an ordered mutable sequence.",
+                "timed_out": False, "processing_status": "revealed",
+            },
+            {
+                "question": "What is a tuple?", "answer": None,
+                "is_followup": False, "verdict": None,
+                "verdict_reason": "Question skipped by candidate.",
+                "ideal_answer": None,
+                "timed_out": False, "processing_status": "skipped",
+            },
+        ]
+        scorecard, marks, maximum = build_scorecard(rows)
+        self.assertEqual((marks, maximum), (0, 2))
+        self.assertEqual(scorecard[0]["status"], "revealed")
+        self.assertEqual(scorecard[0]["answer"], "Revealed by AI")
+        self.assertEqual(scorecard[0]["ideal_answer"], "A list is an ordered mutable sequence.")
+        self.assertIsNone(scorecard[0]["verdict"])
+        self.assertEqual(scorecard[1]["status"], "skipped")
+        self.assertEqual(scorecard[1]["answer"], "Skipped")
+        self.assertIsNone(scorecard[1]["verdict"])
+
+    def test_prepared_but_unfinalized_reveal_is_unanswered_not_revealed(self):
+        rows = [{
+            "question": "What is a set?", "answer": None,
+            "is_followup": False, "verdict": None,
+            "verdict_reason": None,
+            "ideal_answer": "A set is an unordered collection of unique elements.",
+            "timed_out": False, "processing_status": "question_ready",
+        }]
+        scorecard, marks, maximum = build_scorecard(rows)
+        self.assertEqual((marks, maximum), (0, 1))
+        self.assertEqual(scorecard[0]["status"], "unanswered")
+        self.assertIsNone(scorecard[0]["marks"])
+        self.assertIsNone(scorecard[0]["answer"])
+        self.assertIsNone(scorecard[0]["verdict"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,9 @@
 ---
 title: SDLC and system software architecture
+agent_category: Computer Fundamentals
+agent_topic:
+- Software Development Lifecycle
+- System Software Architecture
 summary: The phases of the software development lifecycle, models such as Waterfall, Agile, Spiral and V-model, testing levels, and how system software — compilers, interpreters, assemblers, linkers, loaders and the OS — fits together.
 takeaways:
 - SDLC: requirements → design → implementation → testing → deployment → maintenance

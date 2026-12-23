@@ -1,5 +1,9 @@
 ---
 title: Basic caselets and simple arrangements
+agent_category: Analytical Reasoning
+agent_topic:
+- Basic Caselets
+- Simple Arrangements
 summary: Turn a short paragraph of facts into a table, and place a few people or items in a row using direct and relative clues.
 takeaways:
 - Convert every caselet into a table before answering

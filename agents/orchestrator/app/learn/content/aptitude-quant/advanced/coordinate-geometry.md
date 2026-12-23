@@ -1,5 +1,8 @@
 ---
 title: Coordinate geometry
+agent_category: Quantitative Aptitude
+agent_topic:
+- Coordinate Geometry
 summary: Distance, midpoint and section formulas, slopes, equations of lines, areas of triangles and circles on the coordinate plane.
 takeaways:
 - Distance = √((x₂ − x₁)² + (y₂ − y₁)²)

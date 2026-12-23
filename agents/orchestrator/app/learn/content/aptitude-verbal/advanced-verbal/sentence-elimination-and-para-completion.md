@@ -1,5 +1,10 @@
 ---
 title: Sentence elimination, para completion and advanced rearrangement
+agent_category: Verbal Ability
+agent_topic:
+- Sentence Elimination
+- Advanced Para Completion
+- Advanced Sentence Rearrangement
 summary: Find the sentence that does not belong, choose the sentence that best completes a paragraph, and order long jumbles using pronouns, connectors and time markers.
 takeaways:
 - The odd sentence is on the same topic but breaks the flow or focus

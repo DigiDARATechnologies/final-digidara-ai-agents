@@ -1,9 +1,10 @@
 ---
 title: Venn diagrams and set problems
-summary: Use circles to show relationships between groups, and count people with the inclusion-exclusion formula.
 agent_category: Logical Reasoning
 agent_topic:
 - Simple Venn Diagrams
+- Intermediate Venn Diagrams
+summary: Use circles to show relationships between groups, and count people with the inclusion-exclusion formula.
 takeaways:
 - Overlapping circles show things that belong to both groups
 - n(A or B) = n(A) + n(B) - n(A and B)

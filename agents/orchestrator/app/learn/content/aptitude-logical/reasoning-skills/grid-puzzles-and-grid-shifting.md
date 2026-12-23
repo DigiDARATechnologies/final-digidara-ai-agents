@@ -1,5 +1,9 @@
 ---
 title: Grid puzzles and grid shifting
+agent_category: Logical Reasoning
+agent_topic:
+- Grid Shifting & Cubes
+- Linear & Circular Grid Puzzles
 summary: Find the missing number in a grid by row, column or diagonal rules, and track symbols that shift around a grid step by step.
 takeaways:
 - Check rows first, then columns, then diagonals

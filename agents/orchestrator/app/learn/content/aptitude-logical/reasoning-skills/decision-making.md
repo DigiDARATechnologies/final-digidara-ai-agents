@@ -1,5 +1,8 @@
 ---
 title: Decision making
+agent_category: Logical Reasoning
+agent_topic:
+- Decision Making
 summary: Choose the best action in workplace and situational questions, and compare options fairly with a weighted decision matrix.
 takeaways:
 - The best answer is ethical, within your role, and solves the problem now

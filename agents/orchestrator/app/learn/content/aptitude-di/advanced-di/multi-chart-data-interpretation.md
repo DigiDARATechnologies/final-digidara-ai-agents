@@ -1,9 +1,10 @@
 ---
 title: Multi-chart data interpretation
-summary: Answer questions that need two or three charts at once — a bar chart, a pie chart and a percentage table — by linking them through a common total.
 agent_category: Analytical Reasoning
 agent_topic:
-- Multi-Chart Data Interpretation
+- Complex Data Interpretation
+- Multi-Source Analysis
+summary: Answer questions that need two or three charts at once — a bar chart, a pie chart and a percentage table — by linking them through a common total.
 takeaways:
 - Find the link first: which chart gives the totals and which gives the shares
 - Write the few numbers you need in a mini-table before calculating

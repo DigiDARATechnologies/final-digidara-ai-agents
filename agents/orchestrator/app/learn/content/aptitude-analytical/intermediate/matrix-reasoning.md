@@ -1,5 +1,8 @@
 ---
 title: Matrix reasoning
+agent_category: Analytical Reasoning
+agent_topic:
+- Matrix Reasoning
 summary: Complete 3 × 3 matrices of numbers or figures by finding the rule across rows and down columns, and use attribute grids to combine several facts.
 takeaways:
 - Test rows, then columns, then diagonals

@@ -1,5 +1,8 @@
 ---
 title: Advanced time and work
+agent_category: Quantitative Aptitude
+agent_topic:
+- Advanced Time & Work
 summary: Efficiency ratios, people joining or leaving, alternate days, the man-days-hours rule, sharing wages and comparing men and women — with real-world applications.
 takeaways:
 - Work done = rate × time; add rates for people working together

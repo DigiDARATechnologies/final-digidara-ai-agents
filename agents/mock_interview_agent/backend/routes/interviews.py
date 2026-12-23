@@ -76,7 +76,7 @@ def _apply_unanswered_score_adjustment(result, rows):
         1 for row in main_rows
         if row.get("answer") is not None
         and not row.get("timed_out")
-        and row.get("processing_status") != "skipped"
+        and row.get("processing_status") not in ("skipped", "revealed")
     )
     if not total or answered >= total:
         return result
@@ -169,7 +169,7 @@ def _provisional_report_response(interview_row, interview_id, rows, reason):
 
 
 def _unanswered(row):
-    return bool(row.get("timed_out") or row.get("processing_status") == "skipped")
+    return bool(row.get("timed_out") or row.get("processing_status") in ("skipped", "revealed"))
 
 
 def _evaluate_chunk(interview_row, interview_id, rows):
@@ -965,7 +965,12 @@ def _end_interview_locked(interview_id):
         row for row in rows
         if not row.get("is_followup")
         and row.get("verdict") is None
-        and (row.get("answer") is not None or row.get("timed_out") or row.get("processing_status") == "skipped")
+        and (
+            row.get("answer") is not None
+            or row.get("timed_out")
+            or row.get("processing_status") == "skipped"
+            or (row.get("processing_status") == "revealed" and not row.get("ideal_answer"))
+        )
     ]
     if interview_row["status"] == "in_progress" and batch_rows:
         # New interviews contain only main questions. Keep this filter for
@@ -998,7 +1003,7 @@ def _end_interview_locked(interview_id):
         by_id = {int(item["question_id"]): item for item in evaluations}
         for row in pending_rows:
             item = by_id[int(row["id"])]
-            if row.get("timed_out") or row.get("processing_status") == "skipped":
+            if row.get("timed_out") or row.get("processing_status") in ("skipped", "revealed"):
                 db.query("UPDATE interview_details SET ideal_answer=%s WHERE id=%s", (item.get("ideal_answer"), row["id"]))
             else:
                 db.query("UPDATE interview_details SET verdict=%s, verdict_reason=%s, ideal_answer=%s, processing_status='evaluated' WHERE id=%s", (item["verdict"], item.get("reason"), item.get("ideal_answer"), row["id"]))

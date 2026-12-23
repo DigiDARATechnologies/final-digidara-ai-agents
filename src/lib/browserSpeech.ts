@@ -2,6 +2,9 @@
 import { pickIndianVoice } from "./indianVoice";
 
 let speechUnlocked = false;
+// Keep a module-level reference so Chrome does not garbage-collect the active
+// SpeechSynthesisUtterance before onstart/onend fires.
+let activeUtterance: SpeechSynthesisUtterance | null = null;
 
 function getSpeechSynthesis(): SpeechSynthesis | null {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
@@ -67,21 +70,31 @@ export async function speakBrowserText(
   await waitForSpeechVoices();
   synthesis.resume();
   const utterance = new SpeechSynthesisUtterance(text);
+  activeUtterance = utterance;
   const voice = pickIndianVoice("en");
   if (voice) utterance.voice = voice;
   utterance.lang = voice?.lang || "en-IN";
   utterance.rate = 0.9;
   utterance.onstart = handlers.onStart ?? null;
-  utterance.onend = handlers.onEnd ?? null;
+  utterance.onend = () => {
+    if (activeUtterance === utterance) activeUtterance = null;
+    handlers.onEnd?.();
+  };
   utterance.onerror = (event) => {
+    if (activeUtterance === utterance) activeUtterance = null;
     handlers.onError?.(event);
     handlers.onEnd?.();
   };
-  synthesis.cancel();
+  if (synthesis.speaking || synthesis.pending) {
+    synthesis.cancel();
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
+  }
   try {
     synthesis.speak(utterance);
+    synthesis.resume();
     return true;
   } catch (error) {
+    if (activeUtterance === utterance) activeUtterance = null;
     handlers.onError?.(error as SpeechSynthesisErrorEvent);
     handlers.onEnd?.();
     return false;

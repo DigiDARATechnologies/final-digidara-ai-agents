@@ -1,4 +1,4 @@
-﻿"""Per-answer evaluation, ideal answers, and interview scorecards."""
+"""Per-answer evaluation, ideal answers, and interview scorecards."""
 
 import json
 
@@ -224,7 +224,9 @@ def evaluate_answer(
             '"wrong" only when the answer is off-topic, provides no meaningful answer, contradicts the '
             "question's premise without addressing it, or describes clearly unsuitable behavior without "
             "relevant reflection or correction. Never use wrong only because an answer lacks polish or "
-            "corporate vocabulary.\n\n"
+            "corporate vocabulary. If the candidate only asks to continue, move on, or give feedback "
+            'without actually answering the question, classify it as "wrong" and state that no answer '
+            "was provided.\n\n"
             "For the reason field: write one encouraging, constructive, specific sentence of at most "
             "25 words. Acknowledge useful content first whenever present, then identify the most important "
             "missing element or improvement. Never criticize speech style or personality.\n\n"
@@ -274,8 +276,10 @@ def evaluate_answer(
             '"wrong" only for a genuine conceptual misunderstanding, materially incorrect or contradictory '
             "final answer, irrelevant response, or no answer; never use it merely for casual vocabulary or "
             "an imperfect analogy whose intended concept is clear. Friendliness must not turn a genuinely "
-            "incorrect or confused answer into a correct one. If the answer is empty or a timeout with no "
-            'content, classify it as "wrong".\n\n'
+            "incorrect or confused answer into a correct one. If the answer is empty, a timeout with no "
+            "content, or only a control/meta request such as 'continue', 'next question', or 'continue "
+            'your explanation and feedback\' without answering the question, classify it as "wrong" and '
+            "state that no answer to the question was provided.\n\n"
             "For the reason field: write one encouraging, constructive, specific sentence of at most "
             "25 words. Acknowledge what the candidate understood whenever anything is valid, then explain "
             "any conceptual gap without scolding. If the concept is correct but terminology is informal, "

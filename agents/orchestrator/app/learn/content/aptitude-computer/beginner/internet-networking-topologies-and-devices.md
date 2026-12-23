@@ -1,5 +1,10 @@
 ---
 title: Internet, networking, topologies and devices
+agent_category: Computer Fundamentals
+agent_topic:
+- Internet Basics
+- Networking Basics
+- Network Topologies & Hardware Devices
 summary: How the internet works, types of networks (PAN, LAN, MAN, WAN), network topologies, and devices such as hubs, switches, routers and modems.
 takeaways:
 - LAN covers a building; WAN covers countries; the internet is the largest WAN

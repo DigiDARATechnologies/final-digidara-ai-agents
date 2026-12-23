@@ -52,15 +52,13 @@ GENERAL_ROUTES = {
     "submit_answer": ("POST", "/api/submit_answer"),
     "end_interview": ("POST", "/api/end_interview"),
     "exit_interview": ("POST", "/api/exit_interview"),
-    # Conversational interviews (routes/conversation.py).
-    "interview_turn": ("POST", "/api/interview_turn"),
 }
 
 
 INTERVIEW_SCOPED_ACTIONS = {
     "submit_answer", "end_interview", "exit_interview",
     "history_detail", "record_focus_event", "download_report", "transcribe_audio",
-    "transcribe_preview", "interview_turn", "interview_messages",
+    "transcribe_preview", "answer_closing_question", "clarify_question",
 }
 
 
@@ -264,6 +262,23 @@ def _dispatch(action: str, payload: dict):
     except InvalidSessionToken:
         return _error("A valid sessionToken is required", "session_required", 401)
 
+    if action == "analyze_resume":
+        filename = str(payload.get("filename") or "resume").strip()[:180]
+        encoded = payload.get("file_data")
+        if not isinstance(encoded, str) or not encoded:
+            return _error("A resume file is required.", "resume_required", 400)
+        if len(encoded) > 7_000_000:
+            return _error("Upload a resume smaller than 5 MB.", "resume_too_large", 413)
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            return _error("The uploaded resume data is invalid.", "invalid_resume", 400)
+        from ai.resume_context import ResumeExtractionError, extract_resume_context
+        try:
+            return jsonify(extract_resume_context(filename, raw))
+        except ResumeExtractionError as exc:
+            return _error(str(exc), "resume_unreadable", 422)
+
     if action in INTERVIEW_SCOPED_ACTIONS and not _owns_interview(student_id, payload.get("interview_id")):
         # Same response for "not yours" and "doesn't exist" so ids can't be probed.
         return _error("Interview not found.", "interview_not_found", 404)
@@ -286,9 +301,6 @@ def _dispatch(action: str, payload: dict):
             return _error("interview_id is required", "interview_id_required", 400)
         return client.get(f"/api/history/detail/{int(interview_id)}")
 
-    if action == "interview_messages":
-        return client.get(f"/api/interview_messages/{int(payload['interview_id'])}")
-
     if action == "record_focus_event":
         interview_id = payload.get("interview_id")
         if not interview_id:
@@ -304,6 +316,92 @@ def _dispatch(action: str, payload: dict):
         if pdf.status_code != 200:
             return pdf
         return jsonify(content_type="application/pdf", filename="interview-report.pdf", data=base64.b64encode(pdf.data).decode("ascii"))
+
+    if action == "transcribe_conversation":
+        audio_type = str(payload.get("audio_type") or "audio/webm").split(";", 1)[0].lower()
+        if audio_type not in ALLOWED_AUDIO_TYPES:
+            return _error("Use a WebM, OGG, M4A, MP3, or WAV recording.", "invalid_audio_type", 400)
+        encoded_audio = payload.get("audio_data")
+        if not isinstance(encoded_audio, str) or not encoded_audio:
+            return _error("audio_data is required", "audio_required", 400)
+        if len(encoded_audio) > ((MAX_AUDIO_UPLOAD_BYTES + 2) // 3) * 4:
+            return _error("The uploaded recording is too large.", "audio_too_large", 413)
+        try:
+            audio_bytes = base64.b64decode(encoded_audio, validate=True)
+        except (binascii.Error, ValueError):
+            return _error("The audio recording is invalid.", "invalid_audio", 400)
+        if not audio_bytes:
+            return _error("The uploaded recording is empty.", "empty_audio", 400)
+        if len(audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
+            return _error("The uploaded recording is too large.", "audio_too_large", 413)
+        try:
+            import groq_client
+            from services.ai_usage import track_ai_usage
+            with track_ai_usage(student_id=student_id, request_type="audio_transcription"):
+                transcript = groq_client.transcribe_audio(
+                    BytesIO(audio_bytes), "conversation-answer" + ALLOWED_AUDIO_TYPES[audio_type],
+                    "technical", subject=str(payload.get("focus") or "")[:150],
+                    content_type=audio_type,
+                    candidate_name=str(payload.get("candidate_name") or "")[:100],
+                )
+        except Exception:
+            logger.exception("Mock interview conversation transcription failed")
+            return _error("Transcription service is temporarily unavailable.", "transcription_unavailable", 502)
+        return jsonify(transcript=transcript)
+
+    if action == "answer_closing_question":
+        question = " ".join(str(payload.get("question") or "").split())
+        if not question:
+            return _error("question is required", "question_required", 400)
+        if len(question) > 1000:
+            return _error("Keep the question under 1000 characters.", "question_too_long", 400)
+        from ai.chat_client import answer_closing_question
+        from services.ai_usage import track_ai_usage
+        with track_ai_usage(
+            student_id=student_id,
+            interview_id=int(payload["interview_id"]),
+            request_type="closing_question",
+        ):
+            answer = answer_closing_question(question, payload.get("focus"))
+        return jsonify(answer=answer)
+
+    if action == "clarify_question":
+        current_question = " ".join(str(payload.get("current_question") or "").split())
+        candidate_message = " ".join(str(payload.get("message") or "").split())
+        intent = str(payload.get("intent") or "doubt").strip().lower()
+        if intent not in {"doubt", "hint"}:
+            intent = "doubt"
+        if not current_question or not candidate_message:
+            return _error("current_question and message are required", "clarification_required", 400)
+        if len(candidate_message) > 1000:
+            return _error("Keep your question under 1000 characters.", "message_too_long", 400)
+        raw_history = payload.get("history")
+        history = []
+        if isinstance(raw_history, list):
+            for item in raw_history[-6:]:
+                if not isinstance(item, dict):
+                    continue
+                role = str(item.get("role") or "").strip().lower()
+                msg_text = " ".join(str(item.get("text") or "").split())[:400]
+                if role in {"candidate", "interviewer"} and msg_text:
+                    if not history or history[-1] != {"role": role, "text": msg_text}:
+                        history.append({"role": role, "text": msg_text})
+        from ai.chat_client import answer_interview_clarification
+        from services.ai_usage import track_ai_usage
+        with track_ai_usage(
+            student_id=student_id,
+            interview_id=int(payload["interview_id"]),
+            request_type="interview_clarification",
+        ):
+            clarify_kwargs = {"intent": intent, "focus": payload.get("focus")}
+            if history:
+                clarify_kwargs["history"] = history
+            reply = answer_interview_clarification(
+                current_question,
+                candidate_message,
+                **clarify_kwargs,
+            )
+        return jsonify(reply=reply)
 
     # transcribe_preview: the answer so far, shown live while the candidate is
     # still speaking on a phone. Same checks; nothing is saved.
@@ -331,6 +429,7 @@ def _dispatch(action: str, payload: dict):
             data={
                 "interview_id": str(payload.get("interview_id") or ""),
                 "question_order": str(payload.get("question_order") or ""),
+                "candidate_name": str(payload.get("candidate_name") or "")[:100],
                 "preview": "1" if action == "transcribe_preview" else "0",
                 "audio": (BytesIO(audio_bytes), f"answer{extension}", audio_type),
             },

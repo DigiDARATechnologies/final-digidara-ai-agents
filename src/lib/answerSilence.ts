@@ -9,7 +9,7 @@
  * Typing an answer, or pausing the microphone, hands control back to the
  * candidate: nothing happens automatically. */
 
-export const SPOKEN_PAUSE_SUBMIT_MS = 5_000;
+export const SPOKEN_PAUSE_SUBMIT_MS = 7_000;
 export const NO_SPEECH_PROMPT_MS = 30_000;
 export const AFTER_PROMPT_END_MS = 15_000;
 

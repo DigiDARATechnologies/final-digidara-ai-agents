@@ -1,5 +1,9 @@
 ---
 title: IP addressing, subnetting and IP vs MAC
+agent_category: Computer Fundamentals
+agent_topic:
+- IP Addressing
+- Device Identification (IP vs MAC)
 summary: IPv4 and IPv6 addresses, address classes, private ranges, subnet masks and CIDR, counting hosts, and the difference between IP and MAC addresses.
 takeaways:
 - IPv4 is 32 bits (4 octets); IPv6 is 128 bits

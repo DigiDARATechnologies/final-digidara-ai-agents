@@ -1,5 +1,10 @@
 ---
 title: OSI vs TCP/IP models and network protocols
+agent_category: Computer Fundamentals
+agent_topic:
+- OSI vs TCP/IP Models
+- Network Protocols
+- Web Transmission Protocols
 summary: The seven OSI layers and four TCP/IP layers, which protocols and devices work at each layer, TCP versus UDP, and web protocols such as HTTP, HTTPS, FTP, SMTP and DNS with their ports.
 takeaways:
 - OSI (top to bottom): Application, Presentation, Session, Transport, Network, Data link, Physical

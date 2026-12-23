@@ -4,6 +4,7 @@ summary: Decide how two statements are related, and whether an assertion and its
 agent_category: Logical Reasoning
 agent_topic:
 - Cause & Effect Logic
+- Assertion & Reason
 takeaways:
 - A cause comes first and produces the effect
 - Two effects can come from one cause, or be independent

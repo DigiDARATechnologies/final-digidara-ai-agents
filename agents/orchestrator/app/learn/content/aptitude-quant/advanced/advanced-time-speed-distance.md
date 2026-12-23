@@ -1,5 +1,8 @@
 ---
 title: Advanced time, speed and distance
+agent_category: Quantitative Aptitude
+agent_topic:
+- Advanced Time, Speed & Distance
 summary: Average speed, meeting and overtaking, the after-meeting ratio rule, late-and-early problems, chases, reduced speed and stoppages — with everyday applications.
 takeaways:
 - Average speed over equal distances = 2ab/(a + b), not (a + b)/2

@@ -1,5 +1,9 @@
 ---
 title: Distributed systems, performance and scalability
+agent_category: Computer Fundamentals
+agent_topic:
+- Distributed Systems
+- Performance & Scalability
 summary: Why systems are distributed, the CAP theorem, replication and sharding, consistency models, caching, latency versus throughput, and vertical versus horizontal scaling.
 takeaways:
 - CAP: during a network partition you must choose consistency or availability

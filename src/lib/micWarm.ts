@@ -51,7 +51,14 @@ export function warmMicrophone(constraints: MediaStreamConstraints = MICROPHONE_
  * stop its tracks. */
 export async function acquireMicrophone(constraints: MediaStreamConstraints = MICROPHONE_CONSTRAINTS): Promise<MediaStream> {
   const stream = held && heldConstraints === constraints ? await held : null;
-  if (stream && stream.getAudioTracks().some((track) => track.readyState === "live")) return stream.clone();
+  const tracks = typeof stream?.getAudioTracks === "function"
+    ? stream.getAudioTracks()
+    : typeof stream?.getTracks === "function"
+      ? stream.getTracks()
+      : [];
+  if (stream && tracks.some((track) => track.readyState === "live") && typeof stream.clone === "function") {
+    return stream.clone();
+  }
   if (heldConstraints === constraints) {
     held = null;
     heldConstraints = null;
@@ -65,4 +72,21 @@ export function releaseWarmMicrophone(): void {
   held = null;
   heldConstraints = null;
   void pending?.then((stream) => stream?.getTracks().forEach((track) => track.stop()));
+}
+
+/** Diagnostic snapshot of the held warm microphone stream (no side effects). */
+export async function getWarmMicrophoneState(): Promise<{ hasHeldStream: boolean; active: boolean; trackStates: string[] }> {
+  if (!held) return { hasHeldStream: false, active: false, trackStates: [] };
+  const stream = await held.catch(() => null);
+  if (!stream) return { hasHeldStream: false, active: false, trackStates: [] };
+  const tracks = typeof stream.getAudioTracks === "function"
+    ? stream.getAudioTracks()
+    : typeof stream.getTracks === "function"
+      ? stream.getTracks()
+      : [];
+  return {
+    hasHeldStream: true,
+    active: Boolean((stream as { active?: boolean }).active) || tracks.some((t) => t.readyState === "live"),
+    trackStates: tracks.map((t) => t.readyState),
+  };
 }

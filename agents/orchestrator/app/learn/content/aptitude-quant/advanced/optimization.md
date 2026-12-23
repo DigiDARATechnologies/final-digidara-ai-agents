@@ -1,5 +1,8 @@
 ---
 title: Optimization problems
+agent_category: Quantitative Aptitude
+agent_topic:
+- Optimization
 summary: Find the largest or smallest value with the vertex of a quadratic, the AM–GM inequality and corner points of a linear program, applied to profit, pricing and area.
 takeaways:
 - ax² + bx + c has its turning point at x = −b/2a

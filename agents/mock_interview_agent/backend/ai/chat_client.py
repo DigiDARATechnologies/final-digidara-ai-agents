@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 
 from openai import OpenAI
 from services.ai_usage import current_usage_context, measure_request, record_provider_usage
@@ -39,7 +40,8 @@ TECHNICAL_TRANSCRIPTION_TERMS = {
     "python": "Python, tuple, list, dictionary, decorator, generator, docstring, exception, endpoint, URL, URI, REST API, JSON",
     "javascript": "JavaScript, JSX, HTML, CSS, closure, promise, async, await, prototype, event loop, DOM",
     "react": "React, JavaScript, JSX, HTML, component, props, state, hook, useEffect, lifecycle, context, virtual DOM",
-    "mysql": "MySQL, query, index, join, transaction, normalization, InnoDB, foreign key",
+    "sql": "SQL, WHERE clause, SELECT, UPDATE statement, DELETE statement, TRUNCATE statement, INSERT, FROM, JOIN, GROUP BY, ORDER BY, HAVING, primary key, foreign key, database, table, record, rollback, commit, backslash, backspace",
+    "mysql": "MySQL, SQL, WHERE clause, SELECT, UPDATE statement, DELETE statement, TRUNCATE statement, query, index, join, transaction, normalization, InnoDB, primary key, foreign key, database, table, record, rollback",
     "flask": "Flask, route, blueprint, request, response, decorator, WSGI, SQLAlchemy",
     "data science": "data science, DataFrame, NumPy, pandas, feature, distribution, correlation",
     "machine learning": "machine learning, model, training, inference, feature, overfitting, validation",
@@ -47,7 +49,7 @@ TECHNICAL_TRANSCRIPTION_TERMS = {
 
 GENERAL_TECHNICAL_TRANSCRIPTION_TERMS = (
     "API, REST API, endpoint, URL, URI, HTTP, HTTPS, JSON, JavaScript, JSX, "
-    "HTML, CSS, frontend, backend, database"
+    "HTML, CSS, frontend, backend, database, SQL, WHERE clause, primary key, foreign key, table, record"
 )
 
 
@@ -207,7 +209,41 @@ def transcribe_audio(
         response_time_ms=response_time_ms, request_kind="audio_transcription",
     )
     text = transcription if isinstance(transcription, str) else transcription.text
-    return (text or "").strip()
+    cleaned = (text or "").strip()
+    if _is_transcription_prompt_echo(cleaned, prompt, candidate_name=candidate_name):
+        return ""
+    return cleaned
+
+
+def _is_transcription_prompt_echo(transcript, prompt, candidate_name=None):
+    """Reject empty-audio hallucinations where Whisper echoes its own prompt."""
+    normalized = " ".join(str(transcript or "").split()).casefold()
+    if not normalized:
+        return False
+    markers = (
+        "transcribe every spoken word",
+        "use the correct spelling of technical terminology",
+        "listen carefully for indian personal names",
+        "common technical terminology includes:",
+        "use that spelling only if the name is spoken",
+        "வணக்கம், நான் சுரேஷ்",
+        "நெக்ரு மெமோரியல்",
+        "புதனம்பட்டி",
+    )
+    if any(marker in normalized for marker in markers):
+        return True
+    stripped_name = " ".join(str(candidate_name or "").split()).strip(" .,!?;:\"'").casefold()
+    if stripped_name:
+        bare = re.sub(r"[^\w\s]", "", normalized).strip()
+        if bare in {
+            stripped_name,
+            f"hello {stripped_name}",
+            f"hi {stripped_name}",
+            f"hey {stripped_name}",
+        }:
+            return True
+    normalized_prompt = " ".join(str(prompt or "").split()).casefold()
+    return bool(normalized_prompt and len(normalized) >= 24 and normalized in normalized_prompt)
 
 
 def chat(
@@ -298,6 +334,61 @@ def answer_closing_question(question, focus=None):
     if not answer:
         raise RuntimeError("The coach could not prepare an answer.")
     return answer
+
+
+def answer_interview_clarification(current_question, candidate_message, intent="doubt", focus=None, history=None):
+    """Briefly clarify a term/doubt or give a gentle hint for the current question."""
+    current_question = " ".join(str(current_question or "").split())[:1000]
+    candidate_message = " ".join(str(candidate_message or "").split())[:1000]
+    focus = " ".join(str(focus or "").split())[:150]
+    if not current_question or not candidate_message:
+        raise ValueError("Current question and candidate message are required.")
+    is_hint = str(intent).strip().lower() == "hint"
+    guidance = (
+        "Give a brief, helpful hint (1-2 sentences, under 45 words) that nudges the candidate "
+        "toward the right concept without giving away the complete answer."
+        if is_hint
+        else "Answer the candidate's specific doubt or term request directly in plain language "
+             "(1-2 sentences, under 55 words). Always interpret the candidate's message in the "
+             "context of the Current interview question (speech recognition may mishear words). "
+             "Never respond as if they are asking about your own personal skills. If they ask "
+             "what the question means or what is expected, briefly explain what the interviewer "
+             "is asking (for example, naming a couple of relevant concept areas) without giving "
+             "away a full graded answer. If they ask about a specific concept, topic, or an earlier "
+             "interview question (for example, 'Python features' or 'what a Python beginner needs to "
+             "know first' while on a different question), directly explain that requested topic or "
+             "question clearly without deflecting or answering the Current interview question itself."
+    )
+    context = f"Interview focus: {focus}." if focus else ""
+    history_lines = []
+    if isinstance(history, list):
+        for item in history[-6:]:
+            if not isinstance(item, dict):
+                continue
+            role_label = "Candidate" if str(item.get("role") or "").lower() == "candidate" else "Interviewer"
+            item_text = " ".join(str(item.get("text") or "").split())[:400]
+            if item_text:
+                history_lines.append(f"{role_label}: {item_text}")
+    history_block = ("\nPrevious clarification exchange:\n" + "\n".join(history_lines)) if history_lines else ""
+    raw = chat(
+        [
+            {"role": "system", "content": (
+                "You are a friendly, professional mock interviewer. "
+                f"{guidance} Do not evaluate or score the candidate."
+            )},
+            {"role": "user", "content": (
+                f"{context}\nCurrent interview question: {current_question}{history_block}\n"
+                f"Candidate message: {candidate_message}"
+            ).strip()},
+        ],
+        temperature=0.2,
+        request_kind="interview_clarification",
+        max_output_tokens=120,
+    )
+    reply = " ".join(str(raw or "").split())[:500]
+    if not reply:
+        raise RuntimeError("Could not prepare a clarification right now.")
+    return reply
 
 
 def _record_usage_safely(response, *, model_name, response_time_ms, request_kind):

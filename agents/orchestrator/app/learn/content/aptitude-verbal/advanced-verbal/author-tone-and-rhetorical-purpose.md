@@ -1,5 +1,9 @@
 ---
 title: Author's tone and rhetorical purpose
+agent_category: Verbal Ability
+agent_topic:
+- Author Tone
+- Rhetorical Purpose
 summary: Identify the author's attitude from word choice, and explain why the author uses an example, a question, a contrast or a quotation.
 takeaways:
 - Tone is shown by adjectives, adverbs and loaded words

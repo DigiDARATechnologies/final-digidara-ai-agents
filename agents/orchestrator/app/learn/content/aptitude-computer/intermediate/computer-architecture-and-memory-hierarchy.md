@@ -1,5 +1,10 @@
 ---
 title: Computer architecture, organization and memory hierarchy
+agent_category: Computer Fundamentals
+agent_topic:
+- Computer Architecture
+- Memory Architecture (Cache/Registers/RAM/ROM)
+- Data Representation
 summary: Von Neumann and Harvard designs, the instruction cycle, buses, RISC versus CISC, pipelining, the memory hierarchy (registers, cache, RAM, ROM, disk), cache performance and how data is represented.
 takeaways:
 - Memory hierarchy: registers → cache (L1, L2, L3) → RAM → SSD/HDD; faster means smaller and costlier

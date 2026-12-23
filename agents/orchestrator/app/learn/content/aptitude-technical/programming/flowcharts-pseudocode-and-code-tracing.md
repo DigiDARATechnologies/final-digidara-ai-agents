@@ -1,12 +1,13 @@
 ---
 title: Flowcharts, pseudocode, code tracing and output prediction
-summary: Read flowchart symbols and pseudocode, trace variables step by step with a table, and predict outputs of basic algorithms such as swaps, sums, GCD and digit operations.
 agent_category: Technical Aptitude
 agent_topic:
 - Flowcharts
 - Pseudocode
 - Code Tracing
 - Output Prediction
+- Basic Algorithms
+summary: Read flowchart symbols and pseudocode, trace variables step by step with a table, and predict outputs of basic algorithms such as swaps, sums, GCD and digit operations.
 takeaways:
 - Trace with a table: one column per variable, one row per step
 - Watch loop bounds, integer division and when values update

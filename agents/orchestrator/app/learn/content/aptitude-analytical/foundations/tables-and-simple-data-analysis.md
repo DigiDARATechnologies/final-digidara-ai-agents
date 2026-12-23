@@ -1,5 +1,10 @@
 ---
 title: Tables, comparisons and visual data
+agent_category: Analytical Reasoning
+agent_topic:
+- Table Interpretation
+- Comparison Problems
+- Visual Data Interpretation
 summary: Read tables and simple charts, compare values fairly, and answer total, difference, percentage and 'which is highest' questions quickly.
 takeaways:
 - Read the title, units and column headings before any number

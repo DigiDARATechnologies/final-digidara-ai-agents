@@ -1,5 +1,8 @@
 ---
 title: Truth-teller and liar problems
+agent_category: Logical Reasoning
+agent_topic:
+- Truth-Teller Problems
 summary: Solve puzzles where some people always tell the truth and others always lie, or where only one statement is true, by testing each case.
 takeaways:
 - Assume one person is truthful and follow the consequences

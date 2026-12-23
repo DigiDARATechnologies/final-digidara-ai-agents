@@ -304,8 +304,23 @@ def _intermediate_technical_question_errors(question):
     return errors
 
 
-def _safe_fallback_question(subject, difficulty, asked_so_far, round_type="technical"):
+def _safe_fallback_question(
+    subject,
+    difficulty,
+    asked_so_far,
+    round_type="technical",
+    current_interview_questions=None,
+):
     """Choose a short, non-repeated question if all OpenAI attempts are rejected."""
+    history_and_current = list(asked_so_far or ())
+    if current_interview_questions:
+        history_and_current.extend(current_interview_questions)
+    in_interview = (
+        list(current_interview_questions)
+        if current_interview_questions is not None
+        else None
+    )
+
     if round_type == "hr":
         area_question = HR_AREA_FALLBACK_QUESTIONS.get(difficulty, {}).get(
             str(subject or "").strip().casefold()
@@ -320,10 +335,17 @@ def _safe_fallback_question(subject, difficulty, asked_so_far, round_type="techn
         )
         for candidate in templates:
             if (
-                not is_repeated_question(candidate, asked_so_far)
+                not is_repeated_question(candidate, history_and_current)
                 and not _question_validation_errors(candidate, difficulty)
             ):
                 return candidate
+        if in_interview is not None:
+            for candidate in templates:
+                if (
+                    not is_repeated_question(candidate, in_interview)
+                    and not _question_validation_errors(candidate, difficulty)
+                ):
+                    return candidate
         return "What experience has taught you the most about working with others?"
 
     subject_label = " ".join((subject or "").split())
@@ -356,10 +378,18 @@ def _safe_fallback_question(subject, difficulty, asked_so_far, round_type="techn
     for template in templates:
         candidate = template.format(subject=subject_label)
         if (
-            not is_repeated_question(candidate, asked_so_far)
+            not is_repeated_question(candidate, history_and_current)
             and not _question_validation_errors(candidate, difficulty)
         ):
             return candidate
+    if in_interview is not None:
+        for template in templates:
+            candidate = template.format(subject=subject_label)
+            if (
+                not is_repeated_question(candidate, in_interview)
+                and not _question_validation_errors(candidate, difficulty)
+            ):
+                return candidate
 
     return {
         "beginner": "What is one core concept in this subject?",

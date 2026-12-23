@@ -1,5 +1,9 @@
 ---
 title: OS internals, concurrency and deadlocks
+agent_category: Computer Fundamentals
+agent_topic:
+- Operating System Internals
+- Concurrency & Deadlocks
 summary: Kernel types, system calls, race conditions, critical sections, mutexes and semaphores, classic synchronisation problems, and deadlock conditions, prevention, avoidance (Banker's algorithm) and detection.
 takeaways:
 - A race condition happens when the result depends on the timing of threads

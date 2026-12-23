@@ -1,5 +1,8 @@
 ---
 title: Complex mixtures
+agent_category: Quantitative Aptitude
+agent_topic:
+- Complex Mixtures
 summary: Repeated replacement, mixing two mixtures, adding water or solute to reach a target ratio, and alligation with prices and concentrations.
 takeaways:
 - After n replacements, pure liquid left = original × (1 − removed/total)ⁿ

@@ -1,5 +1,8 @@
 ---
 title: Advanced data sufficiency
+agent_category: Logical Reasoning
+agent_topic:
+- Advanced Data Sufficiency
 summary: Harder data sufficiency — yes/no questions, hidden constraints such as integers, three-statement formats, and the traps that make students solve too much.
 takeaways:
 - You only need to know whether an answer can be found, not the answer itself

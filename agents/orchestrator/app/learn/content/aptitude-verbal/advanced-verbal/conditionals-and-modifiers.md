@@ -1,5 +1,8 @@
 ---
 title: Conditionals and modifiers
+agent_category: Verbal Ability
+agent_topic:
+- Tenses & Conditionals
 summary: The four types of conditional sentence, and how to place modifiers so they describe the right word — two favourite areas for error-spotting questions.
 takeaways:
 - Second conditional: If + past, would + verb ('If I were…')

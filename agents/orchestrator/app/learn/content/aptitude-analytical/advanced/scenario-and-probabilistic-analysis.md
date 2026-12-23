@@ -1,5 +1,9 @@
 ---
 title: Scenario and probabilistic analysis
+agent_category: Analytical Reasoning
+agent_topic:
+- Scenario Analysis
+- Probabilistic Analysis
 summary: Compare options under uncertainty with best, base and worst cases, expected value and simple decision trees.
 takeaways:
 - Expected value = Σ (outcome × probability)

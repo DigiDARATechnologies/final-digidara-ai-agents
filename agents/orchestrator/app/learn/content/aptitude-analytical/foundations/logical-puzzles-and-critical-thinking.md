@@ -1,5 +1,9 @@
 ---
 title: Logical puzzles and critical thinking
+agent_category: Analytical Reasoning
+agent_topic:
+- Logical Puzzles
+- Critical Thinking
 summary: Solve short logic puzzles step by step and apply critical thinking habits — question assumptions, check evidence and consider other explanations.
 takeaways:
 - Write down what you know, what you need, and what links them

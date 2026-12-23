@@ -1,5 +1,10 @@
 ---
 title: Computer basics, hardware and I/O devices
+agent_category: Computer Fundamentals
+agent_topic:
+- Computer Basics
+- Computer Hardware
+- Input & Output Devices
 summary: What a computer is, its main parts (CPU, memory, storage, motherboard), and the input and output devices that connect it to people.
 takeaways:
 - Input → Process → Output, with storage keeping data for later
