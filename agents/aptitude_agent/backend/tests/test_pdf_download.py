@@ -107,7 +107,7 @@ def test_completed_test_pdf_has_expected_content_and_excludes_dormant_diagnostic
     assert "Beginner" in text
     assert "100%" in text
     assert "What comes next in the sequence 2, 4, 6, 8?" in text
-    assert "B.\n10" in text
+    assert "B. 10" in " ".join(text.split())
     assert "Your answer: B" in text
     assert "Correct answer: B" in text
     assert "The sequence increases by 2, so the answer is 10." in text
