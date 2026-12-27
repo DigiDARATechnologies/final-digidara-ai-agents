@@ -109,8 +109,13 @@ def subject_breakdown(rows):
         topic_area = row.get("topic_area") or row.get("subject_tag")
         if not topic_area:
             continue
+        if row.get("processing_status") in ("skipped", "revealed"):
+            # Skipped and answer-revealed questions indicate a knowledge gap
+            # (0 marks) and belong in weak_subjects rather than unassessed.
+            grouped.setdefault(topic_area, []).append(0)
+            continue
         verdict = row.get("verdict")
-        if verdict is None or row.get("timed_out") or row.get("processing_status") in ("skipped", "revealed"):
+        if verdict is None or row.get("timed_out"):
             # A topic with no scored answers must not be classified as weak.
             # Keep it visible so reports can distinguish "not assessed" from
             # a genuinely incorrect answer.

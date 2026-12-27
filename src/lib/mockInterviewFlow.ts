@@ -672,19 +672,24 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
     if ((state.closingQuestionCount ?? 0) >= 3) {
       return { state, messages: [{ text: "You’ve reached the three-question limit for closing questions. Choose View score and feedback whenever you’re ready.", options: [SHOW_FEEDBACK_OPTION] }] };
     }
-    if (!timing?.timedOut && isAmbiguousTechnicalTranscript(text)) {
-      const clarifyPrompt = `I heard "${text}" — that sounded unclear for a technical answer. Could you please repeat or clarify what you meant?`;
+    if (/^(?:skip(?:\s+(?:this|the\s+question|it))?|next\s+question|move\s+on|pass)[.!?\s]*$/i.test(text)) {
+      const prompt = "The interview questions are complete. You can ask a closing question or choose View score and feedback to see your report.";
+      return {
+        state: { ...state, conversationTransition: undefined, conversationSpeech: prompt },
+        messages: [{ text: prompt, options: [SHOW_FEEDBACK_OPTION] }],
+      };
+    }
+    if (!timing?.timedOut && (isAmbiguousTechnicalTranscript(text) || isUnclearConversationTranscript(text))) {
+      const clarifyPrompt = "I didn’t catch that clearly. Could you please repeat your question in plain English?";
       return {
         state: {
           ...state,
-          currentIntent: "doubt",
-          awaitingCandidateAnswer: true,
           conversationTransition: undefined,
           conversationSpeech: clarifyPrompt,
           lastAgentMessage: clarifyPrompt,
           agentTurnCount: (state.agentTurnCount ?? 1) + 1,
         },
-        messages: [{ text: clarifyPrompt, options: exitOption }],
+        messages: [{ text: clarifyPrompt, options: [SHOW_FEEDBACK_OPTION] }],
       };
     }
 
@@ -924,6 +929,71 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
 
     if (!timing?.timedOut && state.question) {
       const intent = classifyInInterviewIntent(text, state.awaitingClarificationConfirmation);
+      const hasPendingReveal = state.pendingReveal?.questionOrder === state.questionOrder;
+      const isPostRevealContinue = hasPendingReveal && (
+        text === FINALIZE_REVEAL_ACTION
+        || (
+          intent !== "doubt"
+          && intent !== "repeat_previous_feedback"
+          && (
+            intent === "confirm_continue"
+            || intent === "repeat_question"
+            || intent === "skip_question"
+            || intent === "reveal_and_advance"
+            || /\b(?:continue|proceed|move\s+on|next\s+question|go\s+ahead|got\s+it|understood|okay|ok|yes|ready|(?:don't|do\s+not)\s+have\s+(?:this|the)\s+explanation)\b/i.test(text)
+          )
+        )
+      );
+      if (isPostRevealContinue) {
+        const result = await submitMockInterviewAnswer(state.sessionToken, state.interviewId, state.questionOrder, "", 0, false, { reveal: true });
+        if (result.done || !result.question) {
+          if (!state.proctorSessionId) {
+            return {
+              state: {
+                ...state,
+                step: "awaiting_interview_close",
+                question: undefined,
+                pendingReveal: undefined,
+                currentIntent: "completed",
+                awaitingCandidateAnswer: false,
+                awaitingClarificationConfirmation: false,
+                conversationTransition: undefined,
+                conversationSpeech: MOCK_INTERVIEW_CLOSING_PROMPT,
+                lastAgentMessage: MOCK_INTERVIEW_CLOSING_PROMPT,
+                clarificationHistory: [],
+                agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+              },
+              messages: [{ text: MOCK_INTERVIEW_CLOSING_PROMPT, options: [SHOW_FEEDBACK_OPTION] }],
+            };
+          }
+          return finish({ ...state, pendingReveal: undefined });
+        }
+        const nextQuestionOrder = result.question_order ?? (state.questionOrder + 1);
+        const nextRealIndex = result.real_question_index ?? nextQuestionOrder;
+        const totalQuestions = result.total_questions ?? state.totalQuestions ?? 10;
+        const nextQuestion = result.question ?? "";
+        const questionIntro = `Question ${nextRealIndex} of ${totalQuestions}: ${nextQuestion}`;
+        return {
+          state: {
+            ...state,
+            step: "in_interview",
+            question: nextQuestion,
+            questionOrder: nextQuestionOrder,
+            realQuestionIndex: nextRealIndex,
+            totalQuestions,
+            pendingReveal: undefined,
+            currentIntent: "awaiting_answer",
+            awaitingCandidateAnswer: true,
+            awaitingClarificationConfirmation: false,
+            conversationTransition: undefined,
+            conversationSpeech: questionIntro,
+            lastAgentMessage: nextQuestion,
+            clarificationHistory: [],
+            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
+          },
+          messages: [{ text: `Question ${nextRealIndex} of ${totalQuestions}:\n\n${nextQuestion}`, options: exitOption }],
+        };
+      }
       if (intent === "repeat_question") {
         const reply = `Sure! ${state.question}`;
         return {
@@ -975,7 +1045,6 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
         const result = await submitMockInterviewAnswer(state.sessionToken, state.interviewId, state.questionOrder, "", 0, false, { skipped: true });
         const skipFeedback = "Okay, we'll skip this question and move on.";
         if (result.done) {
-          const closingPrompt = `${skipFeedback} ${MOCK_INTERVIEW_CLOSING_PROMPT}`;
           return {
             state: {
               ...state,
@@ -985,7 +1054,7 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
               awaitingCandidateAnswer: false,
               awaitingClarificationConfirmation: false,
               conversationTransition: skipFeedback,
-              conversationSpeech: closingPrompt,
+              conversationSpeech: MOCK_INTERVIEW_CLOSING_PROMPT,
               agentTurnCount: (state.agentTurnCount ?? 1) + 1,
             },
             messages: [{ text: `${skipFeedback}\n\n${MOCK_INTERVIEW_CLOSING_PROMPT}`, options: [SHOW_FEEDBACK_OPTION] }],
@@ -1014,56 +1083,6 @@ export async function handleMockInterviewText(state: MockInterviewFlowState, use
             agentTurnCount: (state.agentTurnCount ?? 1) + 1,
           },
           messages: [{ text: `${skipFeedback}\n\nQuestion ${nextRealIndex} of ${totalQuestions}:\n\n${nextQuestion}`, options: exitOption }],
-        };
-      }
-      if (text === FINALIZE_REVEAL_ACTION && state.pendingReveal?.questionOrder === state.questionOrder) {
-        const result = await submitMockInterviewAnswer(state.sessionToken, state.interviewId, state.questionOrder, "", 0, false, { reveal: true });
-        if (result.done || !result.question) {
-          if (!state.proctorSessionId) {
-            return {
-              state: {
-                ...state,
-                step: "awaiting_interview_close",
-                question: undefined,
-                pendingReveal: undefined,
-                currentIntent: "completed",
-                awaitingCandidateAnswer: false,
-                awaitingClarificationConfirmation: false,
-                conversationTransition: undefined,
-                conversationSpeech: MOCK_INTERVIEW_CLOSING_PROMPT,
-                lastAgentMessage: MOCK_INTERVIEW_CLOSING_PROMPT,
-                clarificationHistory: [],
-                agentTurnCount: (state.agentTurnCount ?? 1) + 1,
-              },
-              messages: [{ text: MOCK_INTERVIEW_CLOSING_PROMPT, options: [SHOW_FEEDBACK_OPTION] }],
-            };
-          }
-          return finish({ ...state, pendingReveal: undefined });
-        }
-        const nextQuestionOrder = result.question_order ?? (state.questionOrder + 1);
-        const nextRealIndex = result.real_question_index ?? nextQuestionOrder;
-        const totalQuestions = result.total_questions ?? state.totalQuestions ?? 10;
-        const nextQuestion = result.question ?? "";
-        const questionIntro = `Question ${nextRealIndex} of ${totalQuestions}: ${nextQuestion}`;
-        return {
-          state: {
-            ...state,
-            step: "in_interview",
-            question: nextQuestion,
-            questionOrder: nextQuestionOrder,
-            realQuestionIndex: nextRealIndex,
-            totalQuestions,
-            pendingReveal: undefined,
-            currentIntent: "awaiting_answer",
-            awaitingCandidateAnswer: true,
-            awaitingClarificationConfirmation: false,
-            conversationTransition: undefined,
-            conversationSpeech: questionIntro,
-            lastAgentMessage: nextQuestion,
-            clarificationHistory: [],
-            agentTurnCount: (state.agentTurnCount ?? 1) + 1,
-          },
-          messages: [{ text: `Question ${nextRealIndex} of ${totalQuestions}:\n\n${nextQuestion}`, options: exitOption }],
         };
       }
       if (intent === "reveal_and_advance") {
@@ -1271,12 +1290,75 @@ function isSkipIntroductionRequest(rawText: string): boolean {
   return /\b(?:skip(?:\s+(?:the|this|that|it))?\s*(?:$|and\b|self[- ]?introduction|introduction|intro|introductory\s+questions?|preliminary\s+questions?|question|warm[- ]?up)|(?:want|need|would\s+like)\s+to\s+skip\b|(?:don't|do\s+not)\s+want\s+(?:to\s+)?(?:introduce\s+myself|answer\s+(?:this|that|these|the\s+)?(?:introductory|preliminary|greeting|how\s+are\s+you)?|(?:an?\s+)?(?:self[- ]?)?introduction)|(?:go|move|jump)\s+(?:(?:straight|directly)\s+)?to\s+(?:the\s+)?(?:actual\s+)?(?:interview(?:\s+section)?|questions)|(?:directly|straight)\s+(?:start|begin)\s+(?:the\s+)?interview|(?:want\s+to\s+)?start\s+(?:the\s+)?(?:technical\s+|hr\s+|actual\s+)?interview(?:\s+(?:questions|now|directly))?|(?:start|begin)\s+(?:with\s+)?(?:the\s+)?(?:first\s+)?(?:interview\s+)?questions?\b|(?:prefer|want|ready|let'?s)\s+(?:to\s+)?(?:start|begin)\s+(?:directly|straight(?:\s+away)?|now)\b|no\s+(?:self[- ]?)?introduction)\b/.test(normalized);
 }
 
+export function isUnclearConversationTranscript(rawText: string): boolean {
+  const sentences = rawText
+    .trim()
+    .split(/[.!?]+/)
+    .map((s) => s.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (sentences.length < 2) return false;
+  const fullNormalized = sentences.join(" ");
+  if (/\b(?:what|why|how|explain|describe|define|clarify|tell\s+me|score|feedback|report|weak|strength|improve)\b/.test(fullNormalized)) {
+    return false;
+  }
+  const prefixes = new Map<string, number>();
+  for (const s of sentences) {
+    const words = s.split(" ").filter(Boolean);
+    if (words.length >= 3) {
+      const prefix = words.slice(0, 3).join(" ");
+      const count = (prefixes.get(prefix) ?? 0) + 1;
+      prefixes.set(prefix, count);
+      if (count >= 2) return true;
+    }
+  }
+  return false;
+}
+
 export function isAmbiguousTechnicalTranscript(rawText: string): boolean {
   const normalized = rawText.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").replace(/\s+/g, " ").trim();
   if (!normalized) return false;
   const words = normalized.split(" ").filter(Boolean);
   if (words.length > 3) return false;
   return /\b(?:backless)\b/.test(normalized);
+}
+
+export function startWeakSkillsPracticeState(
+  currentState: MockInterviewFlowState,
+  session: {
+    interview_id: number;
+    question: string;
+    question_order: number;
+    real_question_index?: number;
+    total_questions?: number;
+  },
+): MockInterviewFlowState {
+  const questionOrder = session.question_order ?? 1;
+  const realIndex = session.real_question_index ?? questionOrder;
+  const totalQuestions = session.total_questions ?? 5;
+  return {
+    ...currentState,
+    step: "in_interview",
+    roundType: "technical",
+    interviewMode: "weak_topic_practice",
+    interviewId: session.interview_id,
+    question: session.question,
+    questionOrder,
+    realQuestionIndex: realIndex,
+    totalQuestions,
+    questionCount: (totalQuestions === 10 || totalQuestions === 15 ? totalQuestions : 5),
+    currentIntent: "awaiting_answer",
+    awaitingCandidateAnswer: true,
+    awaitingClarificationConfirmation: false,
+    conversationTransition: undefined,
+    conversationSpeech: `Question ${realIndex} of ${totalQuestions}: ${session.question}`,
+    lastAgentMessage: session.question,
+    pendingReveal: undefined,
+    lastEvaluationFeedback: undefined,
+    clarificationHistory: [],
+    agentTurnCount: 1,
+    error: undefined,
+    summary: undefined,
+  };
 }
 
 export function isNonAnswerInInterviewUtterance(rawText: string, awaitingConfirmation?: boolean): boolean {
@@ -1303,11 +1385,28 @@ function classifyInInterviewIntent(rawText: string, awaitingConfirmation?: boole
   if (/\b(?:don't|do\s+not|never)\s+(?:you\s+)?(?:tell|give|show|reveal)\b[^.!?]*\b(?:answer|solution)\b/.test(normalized)) {
     return "doubt";
   }
+  const isQuestionClarification = /\b(?:explain\s+(?:what\s+)?(?:this|the)\s+question(?:\s+means)?|(?:don't|do\s+not)\s+understand\s+(?:what\s+you\s+are\s+asking|the\s+question)|what\s+do\s+you\s+mean\s+by|know\s+the\s+concept\s*,?\s*but)\b/.test(normalized);
   if (
-    /\b(?:just\s+)?(?:you\s+)?(?:tell|give|show)\s+me\s+(?:the\s+)?(?:correct\s+)?(?:answer|solution)\b/.test(normalized)
-    || /\b(?:want|would\s+like)\s+to\s+(?:see|know|hear)\s+(?:the\s+)?(?:correct\s+)?(?:answer|solution)\b/.test(normalized)
-    || /\b(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+(?:the\s+)?(?:correct\s+)?answer|show\s+me\s+(?:the\s+solution|how\s+to\s+solve\s+(?:it|this)))\b/.test(normalized)
-    || /^(?:what\s+is\s+the\s+(?:correct\s+)?(?:answer|solution)|tell\s+me\s+the\s+(?:answer|solution))[.!?\s]*$/.test(normalized)
+    !isQuestionClarification
+    && (
+      /\b(?:just\s+)?(?:you\s+)?(?:tell|give|show)\s+me\s+(?:the\s+)?(?:correct\s+)?(?:answer|solution)\b/.test(normalized)
+      || /\b(?:want|would\s+like)\s+to\s+(?:see|know|hear)\s+(?:the\s+)?(?:correct\s+)?(?:answer|solution)\b/.test(normalized)
+      || /\b(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell\s+me\s+(?:the\s+)?(?:correct\s+)?answer|show\s+me\s+(?:the\s+solution|how\s+to\s+solve\s+(?:it|this)))\b/.test(normalized)
+      || /^(?:what\s+is\s+the\s+(?:correct\s+)?(?:answer|solution)|tell\s+me\s+the\s+(?:answer|solution))[.!?\s]*$/.test(normalized)
+      || /\b(?:please\s+)?explain\s+(?:me\s+)?the\s+(?:correct\s+)?(?:answer|solution)\b/.test(normalized)
+      || (/\b(?:don't|do\s+not)\s+(?:know|have)\s+(?:the|an)\s+answer\b/.test(normalized) && !/\bbecause\b/.test(normalized))
+      || /\b(?:i\s+)?(?:cannot|can't|am\s+unable\s+to|i'm\s+unable\s+to)\s+answer(?:\s+(?:this|the\s+question|it))?\b/.test(normalized)
+      || /\b(?:i\s+am|i'm)\s+not\s+familiar\s+with\s+(?:this|the|that)\b/.test(normalized)
+      || (
+        /\b(?:don't|do\s+not)\s+know\b/.test(normalized)
+        && !/\bbecause\b/.test(normalized)
+        && (
+          /\b(?:can|could|would)\s+you\s+(?:please\s+)?(?:tell|explain)\b/.test(normalized)
+          || /\babout\b.*\bexplain\b/.test(normalized)
+        )
+      )
+      || /\bwould\s+know\s+the\s+answer\b/.test(normalized)
+    )
   ) {
     return "reveal_and_advance";
   }
@@ -1342,7 +1441,10 @@ function classifyInInterviewIntent(rawText: string, awaitingConfirmation?: boole
   if (/\b(?:repeat|say\s+(?:that|the\s+question)\s+again|pardon|didn't\s+(?:hear|catch)\s+(?:that|the\s+question)|one\s+more\s+time)\b/.test(normalized)) {
     return "repeat_question";
   }
-  if (/\b(?:moment|second|minute|time)\s+to\s+think\b|\b(?:let\s+me\s+think|give\s+me\s+(?:a\s+)?(?:moment|second|minute)|hold\s+on|wait\s+a\s+(?:moment|second))\b/.test(normalized)) {
+  if (
+    wordCount <= 12
+    && /\b(?:moment|second|minute|time)\s+to\s+think\b|\b(?:let\s+me\s+think|give\s+me\s+(?:a\s+)?(?:moment|second|minute)|hold\s+on|wait\s+a\s+(?:moment|second))\b/.test(normalized)
+  ) {
     return "thinking_time";
   }
   if (
@@ -1367,6 +1469,11 @@ function classifyInInterviewIntent(rawText: string, awaitingConfirmation?: boole
     || /\bshow\s+me\s+how\s+to\b/.test(normalized)
     || /\b(?:tell\s+me\s+(?:more\s+)?about|explain\s+(?:me\s+)?about|what\s+are\s+(?:the\s+)?(?:major\s+)?features|need\s+(?:a\s+)?(?:simple\s+)?explanation|explain\s+how\s+(?:this|it)\s+works|teach\s+me\s+this)\b/.test(normalized)
     || /\bplease\s+explain\b/.test(normalized)
+    || (
+      wordCount <= 10
+      && /^explain\s+(?:the\s+|a\s+|an\s+|me\s+(?:the\s+|about\s+)?)?[a-z0-9]/.test(normalized)
+      && !/\b(?:because|means|refers\s+to|allows|is\s+used\s+to|is\s+used\s+for)\b/.test(normalized)
+    )
     || /\bwhat\s+(?:does|do)\s+.+\s+mean\b/.test(normalized)
   ) {
     return "doubt";

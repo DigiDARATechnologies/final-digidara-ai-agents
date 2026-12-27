@@ -108,6 +108,7 @@ FINAL_EVALUATION_LATEST_START_SECONDS = 110
 def _provisional_report_payload(interview_row, interview_id, rows, reason):
     """Build a visible, retryable report from persisted per-question scores."""
     scorecard, total_marks, max_marks = scoring.build_scorecard(rows)
+    status_counts = scoring.summarize_scorecard_counts(scorecard)
     score = round((total_marks / max_marks) * 10, 1) if max_marks else 0.0
     try:
         role_breakdown = (
@@ -153,6 +154,7 @@ def _provisional_report_payload(interview_row, interview_id, rows, reason):
         ),
         "question_results": rows,
         "scorecard": scorecard,
+        "status_counts": status_counts,
         "total_marks": total_marks,
         "max_marks": max_marks,
         "subject_breakdown": role_breakdown,
@@ -702,6 +704,7 @@ def start_interview():
             resolved_subjects=resolved_subjects,
             first_subject_tag=question_subject if resolved_subjects else subject,
             question_plan=question_plan,
+            force_new=(interview_mode == "weak_topic_practice"),
         )
         timing["db_write_seconds"] = round(time.perf_counter() - db_write_started_at, 4)
         log(
@@ -1067,6 +1070,7 @@ def _end_interview_locked(interview_id):
             "feedback": interview_row["feedback"],
             "question_results": rows,
             "scorecard": scorecard,
+            "status_counts": scoring.summarize_scorecard_counts(scorecard),
             "total_marks": total_marks,
             "max_marks": max_marks,
             "interview_mode": interview_row.get("interview_mode", "course"),
@@ -1100,15 +1104,21 @@ def _end_interview_locked(interview_id):
     qa_pairs = [
         {
             "question": row["question"],
-            "answer": row["answer"],
+            "answer": None if _unanswered(row) else row["answer"],
             "time_taken_sec": row["time_taken_sec"],
-            "verdict": row["verdict"],
+            "verdict": None if _unanswered(row) else row["verdict"],
+            "status": (
+                "timed_out" if row.get("timed_out") else
+                "skipped" if row.get("processing_status") == "skipped" else
+                "revealed" if row.get("processing_status") == "revealed" else
+                "answered"
+            ),
+            "topic_area": row.get("topic_area") or row.get("subject_tag"),
             "timed_out": bool(row["timed_out"]),
         }
         for row in rows
         if not row.get("is_followup")
-        and row.get("answer") is not None
-        and not row.get("timed_out")
+        and (row.get("answer") is not None or _unanswered(row))
     ]
     if time.monotonic() - request_started >= FINAL_EVALUATION_LATEST_START_SECONDS:
         log(logging.WARNING, "final_interview_evaluation_deferred", "Evaluation was slow; asking the learner to retry for the report",
@@ -1295,6 +1305,7 @@ def _end_interview_locked(interview_id):
     result["role_name"] = interview_row.get("role_name")
     result["subject_breakdown"] = role_breakdown
     result["scorecard"] = scorecard
+    result["status_counts"] = scoring.summarize_scorecard_counts(scorecard)
     result["total_marks"] = total_marks
     result["max_marks"] = max_marks
     result["proctoring_note"] = (

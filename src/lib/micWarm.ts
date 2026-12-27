@@ -46,17 +46,51 @@ export function warmMicrophone(constraints: MediaStreamConstraints = MICROPHONE_
   held = openMicrophoneWithFallback(constraints).catch(() => null);
 }
 
+export interface MediaStreamAudioInspection {
+  active: boolean;
+  usable: boolean;
+  muted: boolean;
+  failureReason: "inactive" | "ended" | "disabled" | null;
+  tracks: Array<{ readyState: string; enabled: boolean; muted: boolean }>;
+}
+
+/** Inspects a MediaStream's audio tracks without mutating them.
+ * Minimal test mocks that omit readyState/enabled/muted are treated as usable.
+ * A track with muted===true is NOT marked unusable here because Chrome can emit
+ * a transient muted state immediately after getUserMedia/clone. */
+export function inspectMediaStreamAudio(stream: MediaStream | null | undefined): MediaStreamAudioInspection {
+  if (!stream) return { active: false, usable: false, muted: false, failureReason: "inactive", tracks: [] };
+  const rawTracks = typeof stream.getAudioTracks === "function"
+    ? stream.getAudioTracks()
+    : typeof stream.getTracks === "function"
+      ? stream.getTracks()
+      : [];
+  const tracks = rawTracks.map((track) => ({
+    readyState: track.readyState ?? "live",
+    enabled: track.enabled !== false,
+    muted: track.muted === true,
+  }));
+  const streamActive = (stream as { active?: boolean }).active !== false;
+  const hasLiveTrack = tracks.some((t) => t.readyState !== "ended");
+  const usable = streamActive && tracks.some((t) => t.readyState !== "ended" && t.enabled);
+  const active = streamActive && hasLiveTrack;
+  const muted = tracks.length > 0 && tracks.every((t) => t.muted);
+  const failureReason: MediaStreamAudioInspection["failureReason"] = !streamActive || tracks.length === 0
+    ? "inactive"
+    : !hasLiveTrack
+      ? "ended"
+      : !usable
+        ? "disabled"
+        : null;
+  return { active, usable, muted, failureReason, tracks };
+}
+
 /** A stream of the microphone for one recording or listener: a clone of the
  * open one while a conversation holds it, else a fresh one. The caller may
  * stop its tracks. */
 export async function acquireMicrophone(constraints: MediaStreamConstraints = MICROPHONE_CONSTRAINTS): Promise<MediaStream> {
   const stream = held && heldConstraints === constraints ? await held : null;
-  const tracks = typeof stream?.getAudioTracks === "function"
-    ? stream.getAudioTracks()
-    : typeof stream?.getTracks === "function"
-      ? stream.getTracks()
-      : [];
-  if (stream && tracks.some((track) => track.readyState === "live") && typeof stream.clone === "function") {
+  if (stream && inspectMediaStreamAudio(stream).usable && typeof stream.clone === "function") {
     return stream.clone();
   }
   if (heldConstraints === constraints) {
@@ -64,6 +98,13 @@ export async function acquireMicrophone(constraints: MediaStreamConstraints = MI
     heldConstraints = null;
   }
   return openMicrophoneWithFallback(constraints);
+}
+
+/** Releases any held warm stream and opens a fresh one (used on explicit Retry). */
+export async function reacquireMicrophone(constraints: MediaStreamConstraints = MICROPHONE_CONSTRAINTS): Promise<MediaStream> {
+  releaseWarmMicrophone();
+  warmMicrophone(constraints);
+  return acquireMicrophone(constraints);
 }
 
 /** Closes the open microphone (the conversation ended). */
@@ -75,18 +116,22 @@ export function releaseWarmMicrophone(): void {
 }
 
 /** Diagnostic snapshot of the held warm microphone stream (no side effects). */
-export async function getWarmMicrophoneState(): Promise<{ hasHeldStream: boolean; active: boolean; trackStates: string[] }> {
-  if (!held) return { hasHeldStream: false, active: false, trackStates: [] };
+export async function getWarmMicrophoneState(): Promise<{
+  hasHeldStream: boolean;
+  active: boolean;
+  usable: boolean;
+  trackStates: string[];
+  tracks: Array<{ readyState: string; enabled: boolean; muted: boolean }>;
+}> {
+  if (!held) return { hasHeldStream: false, active: false, usable: false, trackStates: [], tracks: [] };
   const stream = await held.catch(() => null);
-  if (!stream) return { hasHeldStream: false, active: false, trackStates: [] };
-  const tracks = typeof stream.getAudioTracks === "function"
-    ? stream.getAudioTracks()
-    : typeof stream.getTracks === "function"
-      ? stream.getTracks()
-      : [];
+  if (!stream) return { hasHeldStream: false, active: false, usable: false, trackStates: [], tracks: [] };
+  const inspection = inspectMediaStreamAudio(stream);
   return {
     hasHeldStream: true,
-    active: Boolean((stream as { active?: boolean }).active) || tracks.some((t) => t.readyState === "live"),
-    trackStates: tracks.map((t) => t.readyState),
+    active: inspection.active,
+    usable: inspection.usable,
+    trackStates: inspection.tracks.map((t) => t.readyState),
+    tracks: inspection.tracks,
   };
 }

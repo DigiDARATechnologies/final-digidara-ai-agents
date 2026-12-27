@@ -226,6 +226,9 @@ def _is_transcription_prompt_echo(transcript, prompt, candidate_name=None):
         "listen carefully for indian personal names",
         "common technical terminology includes:",
         "use that spelling only if the name is spoken",
+        "transcribe a candidate's spoken self-introduction",
+        "preserve code-switching; do not translate",
+        "optional recognition vocabulary, not facts about this candidate",
         "வணக்கம், நான் சுரேஷ்",
         "நெக்ரு மெமோரியல்",
         "புதனம்பட்டி",
@@ -321,8 +324,10 @@ def answer_closing_question(question, focus=None):
             {"role": "system", "content": (
                 "You are a helpful mock interview coach. Answer the learner's own closing question directly, "
                 "accurately, and in plain language. Keep the answer under 80 words. Do not ask a follow-up "
-                "question, grade their interview, or invent personal facts. If the question is unrelated or "
-                "unclear, say briefly what you can help explain."
+                "question, grade their interview, or invent personal facts. If the learner's message looks "
+                "garbled, fragmented, or unclear due to speech-recognition errors, do not guess technical "
+                "acronyms or concepts (such as expanding 'CD' to Continuous Deployment); instead, politely "
+                "ask them to repeat their question."
             )},
             {"role": "user", "content": f"{context}\nLearner question: {question}".strip()},
         ],
@@ -348,16 +353,16 @@ def answer_interview_clarification(current_question, candidate_message, intent="
         "Give a brief, helpful hint (1-2 sentences, under 45 words) that nudges the candidate "
         "toward the right concept without giving away the complete answer."
         if is_hint
-        else "Answer the candidate's specific doubt or term request directly in plain language "
-             "(1-2 sentences, under 55 words). Always interpret the candidate's message in the "
-             "context of the Current interview question (speech recognition may mishear words). "
+        else "Answer the candidate's specific doubt, learning question, or concept request directly in plain, "
+             "encouraging language (2-3 sentences, under 70 words). "
              "Never respond as if they are asking about your own personal skills. If they ask "
              "what the question means or what is expected, briefly explain what the interviewer "
              "is asking (for example, naming a couple of relevant concept areas) without giving "
-             "away a full graded answer. If they ask about a specific concept, topic, or an earlier "
-             "interview question (for example, 'Python features' or 'what a Python beginner needs to "
-             "know first' while on a different question), directly explain that requested topic or "
-             "question clearly without deflecting or answering the Current interview question itself."
+             "away a full graded answer. If they ask about a specific concept, topic, general learning "
+             "guidance (such as how to learn Python easily or SQL concepts), or an earlier interview "
+             "question, directly explain that requested topic or question clearly without deflecting "
+             "or answering the Current interview question itself. Do NOT refuse general technical or "
+             "learning guidance, and do NOT force unrelated doubts into the Current interview question."
     )
     context = f"Interview focus: {focus}." if focus else ""
     history_lines = []
@@ -383,7 +388,7 @@ def answer_interview_clarification(current_question, candidate_message, intent="
         ],
         temperature=0.2,
         request_kind="interview_clarification",
-        max_output_tokens=120,
+        max_output_tokens=160,
     )
     reply = " ".join(str(raw or "").split())[:500]
     if not reply:

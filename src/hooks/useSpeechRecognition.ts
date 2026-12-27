@@ -12,7 +12,7 @@ import {
   preferredRecordingType,
 } from "../lib/voiceCapture";
 import { analyserReader, VoiceDetector, type VoiceDetectorOptions } from "../lib/voiceActivity";
-import { acquireMicrophone } from "../lib/micWarm";
+import { acquireMicrophone, inspectMediaStreamAudio } from "../lib/micWarm";
 import { isEnglishNoticeEcho, isEnglishText, SPEAK_ENGLISH_MESSAGE } from "../lib/englishOnly";
 
 /** English-only sections ask for English. A caller may opt into preserving
@@ -250,6 +250,65 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
+        const streamInfo = inspectMediaStreamAudio(stream);
+        if (!streamInfo.usable) {
+          stream.getTracks().forEach((track) => track.stop());
+          setListening(false);
+          const msg = streamInfo.failureReason === "ended"
+            ? "Your microphone was disconnected. Please reconnect it and try again."
+            : streamInfo.failureReason === "disabled"
+              ? "Your microphone track is disabled. Please enable it and try again."
+              : "Your microphone stream is inactive. Please retry microphone access.";
+          setError(msg);
+          return;
+        }
+        let mutedWindowTimer: number | undefined;
+        let sawAudioSignal = false;
+        const rawTracks = typeof stream.getAudioTracks === "function"
+          ? stream.getAudioTracks()
+          : typeof stream.getTracks === "function"
+            ? stream.getTracks()
+            : [];
+        const clearMutedWindow = () => {
+          if (mutedWindowTimer !== undefined) {
+            window.clearTimeout(mutedWindowTimer);
+            mutedWindowTimer = undefined;
+          }
+        };
+        const scheduleMutedCheck = () => {
+          if (mutedWindowTimer !== undefined || sawAudioSignal) return;
+          mutedWindowTimer = window.setTimeout(() => {
+            mutedWindowTimer = undefined;
+            if (session !== recordSessionRef.current || sawAudioSignal) return;
+            const currentInfo = inspectMediaStreamAudio(stream);
+            if (currentInfo.muted) {
+              endRecording(false);
+              setError("Your microphone is muted at the system or browser level. Please unmute it and try again.");
+            }
+          }, 2500);
+        };
+        if (streamInfo.muted) scheduleMutedCheck();
+        const trackCleanups: Array<() => void> = [];
+        for (const track of rawTracks) {
+          if (typeof track.addEventListener === "function") {
+            const onUnmute = () => { clearMutedWindow(); };
+            const onMute = () => { scheduleMutedCheck(); };
+            const onEnded = () => {
+              clearMutedWindow();
+              if (session !== recordSessionRef.current) return;
+              endRecording(false);
+              setError("Your microphone was disconnected. Please reconnect it and try again.");
+            };
+            track.addEventListener("unmute", onUnmute);
+            track.addEventListener("mute", onMute);
+            track.addEventListener("ended", onEnded);
+            trackCleanups.push(() => {
+              track.removeEventListener("unmute", onUnmute);
+              track.removeEventListener("mute", onMute);
+              track.removeEventListener("ended", onEnded);
+            });
+          }
+        }
         const AudioContextCtor = window.AudioContext
           || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         let audioContext: AudioContext | null = null;
@@ -339,6 +398,7 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
         // When the learner was last heard, and the newest live transcript and
         // when its audio was taken (performance.now()).
         let lastLoudAt = 0;
+        let audibleSignalAt = 0;
         let latestPreview: { text: string; takenAt: number } | null = null;
         // The live transcript taken when the learner went quiet, while it is on its way.
         let endPreview: { promise: Promise<string>; takenAt: number } | null = null;
@@ -353,6 +413,8 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
           options.onSilenceCountdown?.(seconds);
         };
         const cleanup = () => {
+          clearMutedWindow();
+          trackCleanups.forEach((fn) => fn());
           window.clearInterval(previewTimer);
           document.removeEventListener("pointerdown", resumeOnTouch);
           document.removeEventListener("touchstart", resumeOnTouch);
@@ -482,6 +544,11 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
               const { rms, speaking } = read();
               options.onAudioLevel?.(Math.min(1, Math.max(0, (rms - 0.012) * 8.5)));
               const now = performance.now();
+              if (rms > 0.002) {
+                sawAudioSignal = true;
+                clearMutedWindow();
+              }
+              if (rms >= 0.008) audibleSignalAt = Date.now();
               if (speaking) {
                 speechDetected = true;
                 lastLoudAt = now;
@@ -577,7 +644,7 @@ export default function useSpeechRecognition(locale = "en-US", transcribe?: Audi
               reportCountdown(remaining <= 3000 ? Math.ceil(remaining / 1000) : null);
             }
             if (inFlight || previewCount >= MAX_PREVIEWS) return;
-            if (!speechDetected && meterRunning()) return;
+            if (!speechDetected && audibleSignalAt <= lastPreviewAt && meterRunning()) return;
             if (Date.now() - lastPreviewAt < PREVIEW_INTERVAL_MS || chunks.length <= previewChunks) return;
             takePreview(false);
           }, 250);

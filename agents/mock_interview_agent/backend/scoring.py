@@ -92,6 +92,33 @@ def build_scorecard(rows):
     return scorecard, total_marks, max_marks
 
 
+def summarize_scorecard_counts(scorecard):
+    """Return separate counts for correct, partially correct, incorrect, skipped, revealed, and timed_out items."""
+    counts = {
+        "correct": 0,
+        "partially_correct": 0,
+        "incorrect": 0,
+        "skipped": 0,
+        "revealed": 0,
+        "timed_out": 0,
+    }
+    for item in scorecard or []:
+        status = item.get("status")
+        if status == "skipped":
+            counts["skipped"] += 1
+        elif status == "revealed":
+            counts["revealed"] += 1
+        elif status == "timed_out":
+            counts["timed_out"] += 1
+        elif item.get("verdict") == "correct":
+            counts["correct"] += 1
+        elif item.get("verdict") == "partial":
+            counts["partially_correct"] += 1
+        elif item.get("verdict") == "wrong":
+            counts["incorrect"] += 1
+    return counts
+
+
 # Delivery scores (communication, confidence) are judged from a text
 # transcript, so they may only stray this far from the marks' share out of 10.
 DELIVERY_TOLERANCE = 3.0

@@ -97,6 +97,42 @@ def _clip_sentence(text, max_words=30):
     return " ".join(words[:max_words]).rstrip(",;:") + "..."
 
 
+def _has_unclosed_code_fence(text):
+    return (text or "").count("```") % 2 == 1
+
+
+def _is_incomplete_explanation(text):
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return False
+    if _has_unclosed_code_fence(cleaned):
+        return True
+    return cleaned[-1] not in ".!?\"'`)"
+
+
+def _trim_to_complete_sentences(text, max_words=180):
+    """Keep explanations within max_words without cutting off mid-sentence or mid-code-block."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return cleaned
+    if _has_unclosed_code_fence(cleaned):
+        cleaned = f"{cleaned}\n```"
+    words = cleaned.split()
+    if len(words) <= max_words:
+        return cleaned
+    candidate = " ".join(words[:max_words])
+    if _has_unclosed_code_fence(candidate):
+        # Avoid cutting inside a code block; keep up to the start of the unclosed fence.
+        fence_idx = candidate.rfind("```")
+        before_fence = candidate[:fence_idx].strip()
+        if before_fence:
+            candidate = before_fence
+    last_end = max(candidate.rfind("."), candidate.rfind("!"), candidate.rfind("?"))
+    if last_end > 0:
+        return candidate[: last_end + 1].strip()
+    return candidate.rstrip(",;:") + "."
+
+
 def _ideal_answer_guidance(difficulty, round_type="technical"):
     if round_type == "hr":
         level_guidance = {
@@ -276,10 +312,13 @@ def evaluate_answer(
             '"wrong" only for a genuine conceptual misunderstanding, materially incorrect or contradictory '
             "final answer, irrelevant response, or no answer; never use it merely for casual vocabulary or "
             "an imperfect analogy whose intended concept is clear. Friendliness must not turn a genuinely "
-            "incorrect or confused answer into a correct one. If the answer is empty, a timeout with no "
-            "content, or only a control/meta request such as 'continue', 'next question', or 'continue "
-            'your explanation and feedback\' without answering the question, classify it as "wrong" and '
-            "state that no answer to the question was provided.\n\n"
+            "incorrect or confused answer into a correct one. If the answer is genuinely empty, '(no answer given)', "
+            "a timeout with no content, or only a control/meta request such as 'continue', 'next question', or 'continue "
+            'your explanation and feedback\' without any answer attempt, classify it as "wrong" and '
+            "state that no answer to the question was provided. However, if the candidate actually spoke "
+            "an unrelated or off-topic sentence, classify it as \"wrong\" and politely explain that it "
+            "does not answer the current question—never claim that no answer was provided when they "
+            "actually gave a response.\n\n"
             "For the reason field: write one encouraging, constructive, specific sentence of at most "
             "25 words. Acknowledge what the candidate understood whenever anything is valid, then explain "
             "any conceptual gap without scolding. If the concept is correct but terminology is informal, "
@@ -319,22 +358,34 @@ def evaluate_answer(
 
 
 def generate_ideal_answer(question, difficulty, round_type="technical", *, chat_fn):
-    """Generate only a model answer for a deterministic timeout verdict."""
+    """Generate a complete, self-contained model answer for reveal or timeout."""
     difficulty = learner_context.level_key(difficulty) if round_type == "technical" else difficulty
     system_prompt = (
         f"{_ideal_answer_guidance(difficulty, round_type)} "
-        "Respond with plain text only, no JSON and no preamble."
+        "Provide a complete, self-contained explanation: start with a direct answer, "
+        "explain the concept clearly, include a simple practical example (or a complete, "
+        "valid code example for coding questions) when relevant, and end with a short "
+        "concluding sentence. Never stop mid-sentence, mid-example, or inside an unclosed "
+        "code block. Respond with plain text only, no JSON and no preamble."
     )
-    result = chat_fn(
-        [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": question},
-        ]
-    ).strip()
-    return _clip_sentence(
-        result,
-        max_words=_ideal_answer_word_limit(difficulty, round_type),
-    )
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": question},
+    ]
+    result = chat_fn(messages).strip()
+    if result and _is_incomplete_explanation(result):
+        continuation = chat_fn(
+            [
+                {"role": "system", "content": "Complete the interrupted explanation cleanly in plain text without repeating what was already written."},
+                {"role": "user", "content": question},
+                {"role": "assistant", "content": result},
+                {"role": "user", "content": "Please finish the rest of the explanation, including any incomplete example or code block, and end with a complete sentence."},
+            ]
+        ).strip()
+        if continuation:
+            joiner = "\n" if result.endswith("```") or continuation.startswith("```") else " "
+            result = f"{result}{joiner}{continuation}".strip()
+    return _trim_to_complete_sentences(result, max_words=180)
 
 
 CONVERSATION_SCORING = (
@@ -343,9 +394,12 @@ CONVERSATION_SCORING = (
     "technical_accuracy: the knowledge shown across all answers and follow-ups. "
     "communication_clarity: how clearly they explained, structured and engaged in the dialogue. "
     "confidence: how they handled follow-ups, uncertainty and being probed. "
-    "Asking the interviewer to repeat or clarify is normal, professional behaviour and is never a "
-    "weakness; thoughtful questions at the end are a strength. Asking for the correct answer is "
-    "neutral. Mention specific moments from the conversation in the feedback. "
+    "Asking the interviewer to repeat or clarify a doubt is normal, professional behaviour and is "
+    "never a weakness—if the candidate subsequently answers correctly, evaluate their actual answer "
+    "normally without penalizing them; thoughtful questions at the end are a strength. "
+    "If a question was skipped or its answer had to be revealed because the candidate did not know it, "
+    "treat that topic as a knowledge gap and include it in weaknesses. "
+    "Mention specific moments from the conversation in the feedback. "
 )
 
 
@@ -370,8 +424,11 @@ def evaluate_interview(round_type, subject, difficulty, qa_pairs, *, chat_fn, co
             "formal work experience or perfect STAR formatting. For database compatibility, the "
             "technical_accuracy field represents HR answer relevance, completeness, and behavioral "
             "judgment in this round; it does not represent technical knowledge. For any entry where "
-            "timed_out is true or answer is empty/None, treat that question as 0/10 for this field "
-            "and factor it into overall_score. Do not give credit for unanswered questions. Keep all "
+            "timed_out is true, status is 'skipped' or 'revealed', or answer is empty/None, treat "
+            "that question as 0/10 for this field and factor it into overall_score. Do not give credit "
+            "for unanswered questions. Include actionable weaknesses based on the actual topics of "
+            "skipped, revealed, or incorrect questions, and never classify asking a clarification or "
+            "doubt as a knowledge gap if the candidate subsequently answered correctly. Keep all "
             "feedback encouraging, specific, and actionable. Respond ONLY with valid JSON in exactly "
             "this shape. Return strengths and weaknesses as 2 to 4 distinct, concise points each. "
             "Each point must be one short sentence or phrase, with no bullet character or numbering "
@@ -399,10 +456,13 @@ def evaluate_interview(round_type, subject, difficulty, qa_pairs, *, chat_fn, co
             "Evaluate technical understanding, communication skills, logical reasoning, "
             "problem-solving approach, and confidence. Do not penalize the candidate for not "
             "providing code snippets, function implementations, algorithm implementations, or "
-            "exact syntax. For any entry where timed_out is true or answer is empty/None, treat "
-            "that question as scoring 0/10 for technical_accuracy on that question and factor it "
-            "into the overall_score accordingly. Do not give credit for unanswered questions. "
-            "Mention unanswered or timed-out questions in the weaknesses field if there were any. "
+            "exact syntax. For any entry where timed_out is true, status is 'skipped' or 'revealed', "
+            "or answer is empty/None, treat that question as scoring 0/10 for technical_accuracy on "
+            "that question and factor it into the overall_score accordingly. Do not give credit for "
+            "unanswered questions. Include actionable weaknesses based on the actual question topics "
+            "of any skipped, revealed, timed-out, or incorrect questions. Never classify a candidate "
+            "as having a knowledge gap merely because they asked a doubt or clarification if they "
+            "subsequently answered correctly. "
             "Return strengths and weaknesses as 2 to 4 distinct, concise points each. Each point "
             "must be one short sentence or phrase, with no bullet character or numbering inside "
             "the string. Respond ONLY with valid JSON in exactly this shape:\n"
@@ -448,12 +508,12 @@ def evaluate_interview(round_type, subject, difficulty, qa_pairs, *, chat_fn, co
         if not isinstance(points, list):
             raise ValueError(f"The AI returned invalid {field} feedback.")
         cleaned_points = [
-            point.strip().lstrip("-* \t").strip()
+            cleaned
             for point in points
-            if isinstance(point, str) and point.strip()
-        ]
-        if not 2 <= len(cleaned_points) <= 4:
-            raise ValueError(f"The AI must return 2 to 4 {field} points.")
+            if isinstance(point, str)
+            for cleaned in (point.strip().lstrip("-* \t").strip(),)
+            if cleaned
+        ][:4]
         # The existing MySQL columns are TEXT, so store the arrays as JSON
         # without requiring a schema migration.
         result[field] = json.dumps(cleaned_points, ensure_ascii=False)

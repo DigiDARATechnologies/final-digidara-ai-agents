@@ -119,7 +119,7 @@ import { createInitialResumeBuilderState, handleResumeBuilderText, importResumeB
 import { checkCertificateAgentHealth } from "./lib/certificateAgentApi";
 import { createInitialCertificateState, handleCertificateText, openCertificateChat, type CertificateFlowState } from "./lib/certificateAgentFlow";
 import { checkJobFetchHealth, clearJobConversations, deleteJobConversation } from "./lib/jobFetchApi";
-import { createInitialMockInterviewState, handleMockInterviewResume, handleMockInterviewText, MOCK_INTERVIEW_CLOSING_PROMPT, MOCK_INTERVIEW_OPENING_PROMPT, openMockInterviewChat, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
+import { createInitialMockInterviewState, FINALIZE_REVEAL_ACTION, handleMockInterviewResume, handleMockInterviewText, MOCK_INTERVIEW_CLOSING_PROMPT, MOCK_INTERVIEW_OPENING_PROMPT, openMockInterviewChat, startWeakSkillsPracticeState, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "./lib/mockInterviewFlow";
 import { startMockInterview } from "./lib/mockInterviewApi";
 import { handleJobFetchText, openJobFetchChat, safeJobApplyUrl, submitJobFetchResume, type JobFetchFlowState } from "./lib/jobFetchFlow";
 import { deleteMyAccount, exportMyData, fetchMe, googleAuth, login as loginApi, normalizeAuthError, signup as signupApi, type AuthUser } from "./lib/authApi";
@@ -264,6 +264,7 @@ export default function App() {
   const [certificateStates, setCertificateStates] = useState<Record<string, CertificateFlowState>>({});
   const certificateStatesRef = useRef(certificateStates);
   const [mockInterviewStates, setMockInterviewStates] = useState<Record<string, MockInterviewFlowState>>({});
+  const mockInterviewInFlightRef = useRef<Record<string, boolean>>({});
   const [mockInterviewPendingFiles, setMockInterviewPendingFiles] = useState<Record<string, File | null>>({});
   const [jobFetchStates, setJobFetchStates] = useState<Record<string, JobFetchFlowState>>({});
   const [jobFetchPendingFiles, setJobFetchPendingFiles] = useState<Record<string, File | null>>({});
@@ -994,20 +995,7 @@ export default function App() {
         difficulty: currentState.difficulty ?? "intermediate",
         num_questions: 5,
       });
-      const nextState: MockInterviewFlowState = {
-        ...currentState,
-        step: "in_interview",
-        roundType: "technical",
-        interviewMode: "weak_topic_practice",
-        interviewId: session.interview_id,
-        question: session.question,
-        questionOrder: session.question_order,
-        realQuestionIndex: session.real_question_index ?? session.question_order,
-        totalQuestions: session.total_questions ?? 5,
-        questionCount: 5,
-        error: undefined,
-        summary: undefined,
-      };
+      const nextState = startWeakSkillsPracticeState(currentState, session);
       setMockInterviewStates((prev) => ({ ...prev, [chatId]: nextState }));
       appendAgentMessages(chatId, [
         { text: `Starting a 5-question practice interview for your weak skills: ${weakSubjects.join(", ")}.` },
@@ -1841,6 +1829,11 @@ export default function App() {
     }
 
     if (agent?.kind === "mock-interview") {
+      if (mockInterviewInFlightRef.current[chatId]) {
+        setTyping(false);
+        return;
+      }
+      mockInterviewInFlightRef.current[chatId] = true;
       const flowState = mockInterviewStates[chatId] ?? createInitialMockInterviewState();
       const request = pendingResume
         ? handleMockInterviewResume(flowState, pendingResume)
@@ -1854,7 +1847,10 @@ export default function App() {
         .catch((error) => {
           appendAgentMessages(chatId, [{ text: `Mock Interview request failed: ${(error as Error).message}` }]);
         })
-        .finally(() => setTyping(false));
+        .finally(() => {
+          mockInterviewInFlightRef.current[chatId] = false;
+          setTyping(false);
+        });
       return;
     }
 
@@ -2327,11 +2323,27 @@ export default function App() {
     }
     if (mockInterviewState.step === "awaiting_interview_close") {
       const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
-      return normalize(latestMockInterviewAgentText) === normalize(mockInterviewState.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT);
+      const speech = mockInterviewState.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT;
+      const combined = [mockInterviewState.conversationTransition, speech].filter(Boolean).join(" ");
+      return normalize(latestMockInterviewAgentText) === normalize(speech)
+        || (Boolean(mockInterviewState.conversationTransition) && normalize(latestMockInterviewAgentText) === normalize(combined));
     }
     if (mockInterviewState.step === "in_interview" && mockInterviewState.question) {
-      return /(?:^|\n\n)Question \d+(?: of \d+)?:\n\n/.test(latestMockInterviewAgentText)
-        && latestMockInterviewAgentText.trimEnd().endsWith(mockInterviewState.question);
+      if (/(?:^|\n\n)Question \d+(?: of \d+)?:\n\n/.test(latestMockInterviewAgentText)
+        && latestMockInterviewAgentText.trimEnd().endsWith(mockInterviewState.question)) {
+        return true;
+      }
+      const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+      const normalizedLatest = normalize(latestMockInterviewAgentText);
+      if (mockInterviewState.conversationTransition && normalizedLatest === normalize(mockInterviewState.conversationTransition)) {
+        return true;
+      }
+      if (mockInterviewState.conversationSpeech
+        && mockInterviewState.conversationSpeech !== mockInterviewState.question
+        && normalizedLatest === normalize(mockInterviewState.conversationSpeech)) {
+        return true;
+      }
+      return false;
     }
     return false;
   })();
@@ -2367,7 +2379,7 @@ export default function App() {
         }
         : null;
   const livePanel: ReactNode = currentChat && liveInterview && mockInterviewState
-    ? <MockInterviewPanel key={`${currentChat.id}:${mockInterviewState.interviewId ?? "pre"}`} state={mockInterviewState} busy={typing} onAnswer={(answer, timing) => sendMessage(answer || "Time expired without an answer", undefined, false, answer === "skip_introduction" ? "Skip introduction" : undefined, { answer, timing })} onViewFeedback={() => sendMessage("show_feedback", undefined, false, "View score and feedback")} onExit={(reason) => reason === "inactive" ? sendMessage("exit_interview_inactive", undefined, false, "No answer - interview ended") : sendMessage("exit_interview", undefined, false, "Exit interview")} onRetryReport={() => sendMessage("retry_report", undefined, false, "Retry full report")} onPracticeWeakTopics={handlePracticeWeakTopics} />
+    ? <MockInterviewPanel key={`${currentChat.id}:${mockInterviewState.interviewId ?? "pre"}`} state={mockInterviewState} busy={typing} onAnswer={(answer, timing) => sendMessage(answer || "Time expired without an answer", undefined, answer === FINALIZE_REVEAL_ACTION, answer === "skip_introduction" ? "Skip introduction" : undefined, { answer, timing })} onViewFeedback={() => sendMessage("show_feedback", undefined, false, "View score and feedback")} onExit={(reason) => reason === "inactive" ? sendMessage("exit_interview_inactive", undefined, false, "No answer - interview ended") : sendMessage("exit_interview", undefined, false, "Exit interview")} onRetryReport={() => sendMessage("retry_report", undefined, false, "Retry full report")} onPracticeWeakTopics={handlePracticeWeakTopics} />
     : currentChat && capstoneVivaLive && capstoneState
       ? <CapstoneVivaPanel key={`${currentChat.id}:${capstoneState.vivaSubmissionId}:${capstoneState.vivaAttempt}`} state={capstoneState} busy={typing} onAnswer={(answer) => sendMessage(answer)} onTimeUp={() => sendMessage(VIVA_TIME_UP_ACTION, undefined, false, "Time's up")} />
       : undefined;

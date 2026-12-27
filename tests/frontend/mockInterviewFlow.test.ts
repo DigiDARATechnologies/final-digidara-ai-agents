@@ -11,7 +11,7 @@ jest.mock('../../src/lib/mockInterviewApi', () => ({
 
 import * as api from '../../src/lib/mockInterviewApi';
 import { setLearnerContext } from '../../src/lib/learnerContext';
-import { createInitialMockInterviewState, FINALIZE_REVEAL_ACTION, handleMockInterviewText, openMockInterviewChat, type MockInterviewFlowState } from '../../src/lib/mockInterviewFlow';
+import { createInitialMockInterviewState, FINALIZE_REVEAL_ACTION, handleMockInterviewText, isUnclearConversationTranscript, openMockInterviewChat, startWeakSkillsPracticeState, type MockInterviewFlowState } from '../../src/lib/mockInterviewFlow';
 
 const user = { id: 'u1', name: 'Asha Rao', email: 'asha@example.com', mobile: '', initial: 'A' };
 const mocked = api as jest.Mocked<typeof api>;
@@ -1092,10 +1092,10 @@ describe('Step 2: fully conversational mock interview flow', () => {
       totalQuestions: 5,
     });
 
-    const d1 = await handleMockInterviewText(q1, user, "I don't know. Can you explain it?");
+    const d1 = await handleMockInterviewText(q1, user, 'What is REST? Can you explain it?');
     expect(d1.state.questionOrder).toBe(1);
     expect(d1.state.clarificationHistory).toEqual([
-      { role: 'candidate', text: "I don't know. Can you explain it?" },
+      { role: 'candidate', text: 'What is REST? Can you explain it?' },
       { role: 'interviewer', text: 'REST is an architectural style for web APIs.' },
     ]);
 
@@ -1109,7 +1109,7 @@ describe('Step 2: fully conversational mock interview flow', () => {
       'doubt',
       'web',
       [
-        { role: 'candidate', text: "I don't know. Can you explain it?" },
+        { role: 'candidate', text: 'What is REST? Can you explain it?' },
         { role: 'interviewer', text: 'REST is an architectural style for web APIs.' },
       ],
     );
@@ -1618,10 +1618,8 @@ describe('Step 2: fully conversational mock interview flow', () => {
     });
 
     const inabilityPhrases = [
-      "I don't know the answer.",
       'I am not sure.',
       'I have no idea.',
-      "I'm unable to answer this.",
       "I don't understand this question.",
       'Can you explain this concept?',
       'Please explain how this works.',
@@ -1679,7 +1677,7 @@ describe('Step 2: fully conversational mock interview flow', () => {
       question: 'What is a list in Python?',
     });
 
-    const step1 = await handleMockInterviewText(q1, user, "I don't know. Can you explain?");
+    const step1 = await handleMockInterviewText(q1, user, 'Can you explain what a list is in Python?');
     expect(mocked.submitMockInterviewAnswer).not.toHaveBeenCalled();
     expect(step1.state.questionOrder).toBe(1);
     expect(step1.state.clarificationHistory).toHaveLength(2);
@@ -1886,7 +1884,6 @@ describe('Step 2: fully conversational mock interview flow', () => {
     });
 
     const doubtUtterances = [
-      "I don't know the answer.",
       "I don't know the answer because I haven't used this feature.",
       'I have no idea why this happens.',
       'Show me how to implement a decorator.',
@@ -2042,5 +2039,404 @@ describe('Step 2: fully conversational mock interview flow', () => {
       expect(res.state.question).toBe('What is a subquery in SQL?');
       expect(res.messages[0].text).toContain('What is a subquery in SQL?');
     }
+  });
+
+  it('handles general Python learning doubt during a Django question without submitting an answer', async () => {
+    mocked.submitMockInterviewAnswer.mockClear();
+    mocked.clarifyMockInterviewQuestion.mockReset().mockResolvedValueOnce({
+      reply: 'Start with Python variables, loops, and functions, and practise small daily exercises.',
+    });
+    const djangoState = withSession({
+      step: 'in_interview',
+      conversationalFlow: true,
+      interviewId: 430,
+      roundType: 'technical',
+      subject: 'django',
+      questionOrder: 5,
+      realQuestionIndex: 5,
+      totalQuestions: 5,
+      question: 'What is a model in Django?',
+    });
+    const res = await handleMockInterviewText(
+      djangoState,
+      user,
+      'I have it. Can you explain me the Python, how to learn Python easily?',
+    );
+    expect(mocked.submitMockInterviewAnswer).not.toHaveBeenCalled();
+    expect(mocked.clarifyMockInterviewQuestion).toHaveBeenCalledTimes(1);
+    expect(res.state.questionOrder).toBe(5);
+    expect(res.state.awaitingClarificationConfirmation).toBe(true);
+    expect(res.messages[0].text).toContain('Is your doubt clear? Shall we continue with the interview question?');
+  });
+
+  it('asks candidate to repeat garbled post-interview transcripts instead of guessing CD/technical topics', async () => {
+    mocked.answerMockInterviewClosingQuestion.mockClear();
+    const garbled = 'Okay, one more CD and my post. Okay, one more CD may be for. Not get.';
+    expect(isUnclearConversationTranscript(garbled)).toBe(true);
+    expect(isUnclearConversationTranscript('What is a REST API?')).toBe(false);
+
+    const closingState = withSession({
+      step: 'awaiting_interview_close',
+      interviewId: 431,
+      totalQuestions: 5,
+    });
+    const res = await handleMockInterviewText(closingState, user, garbled);
+    expect(mocked.answerMockInterviewClosingQuestion).not.toHaveBeenCalled();
+    expect(res.state.step).toBe('awaiting_interview_close');
+    expect(res.messages[0].text).toContain('Could you please repeat');
+  });
+
+  it('startWeakSkillsPracticeState resets stale completion speech and starts a fresh 5-question session', () => {
+    const completedState = withSession({
+      step: 'completed',
+      interviewId: 400,
+      roleName: 'Full Stack Developer',
+      difficulty: 'intermediate',
+      conversationSpeech: 'Interview complete. Your scores and answer feedback are ready.',
+      conversationTransition: 'Old feedback',
+      summary: { interview_id: 400, overall_score: 7.5 },
+      clarificationHistory: [{ role: 'candidate', text: 'old doubt' }],
+      pendingReveal: { questionOrder: 5, text: 'old reveal' },
+      agentTurnCount: 9,
+    });
+    const practiceState = startWeakSkillsPracticeState(completedState, {
+      interview_id: 401,
+      question: 'What is an API request?',
+      question_order: 1,
+      real_question_index: 1,
+      total_questions: 5,
+    });
+    expect(practiceState.step).toBe('in_interview');
+    expect(practiceState.interviewMode).toBe('weak_topic_practice');
+    expect(practiceState.interviewId).toBe(401);
+    expect(practiceState.conversationSpeech).toBe('Question 1 of 5: What is an API request?');
+    expect(practiceState.conversationTransition).toBeUndefined();
+    expect(practiceState.summary).toBeUndefined();
+    expect(practiceState.pendingReveal).toBeUndefined();
+    expect(practiceState.clarificationHistory).toEqual([]);
+    expect(practiceState.agentTurnCount).toBe(1);
+  });
+
+  it('reveals answer and advances on inability-to-answer phrases while keeping "explain what this question means" as doubt', async () => {
+    const q3: MockInterviewFlowState = withSession({
+      step: 'in_interview',
+      conversationalFlow: true,
+      interviewId: 440,
+      roundType: 'technical',
+      subject: 'backend',
+      questionOrder: 3,
+      realQuestionIndex: 3,
+      totalQuestions: 5,
+      question: 'What is one core concept in backend development?',
+    });
+
+    // "Can you explain what this question means?" stays a doubt (does not reveal/advance)
+    mocked.clarifyMockInterviewQuestion.mockReset().mockResolvedValueOnce({
+      reply: 'It is asking about a foundational backend concept such as REST APIs or databases.',
+    } as never);
+    mocked.submitMockInterviewAnswer.mockClear();
+    const doubtRes = await handleMockInterviewText(q3, user, 'Can you explain what this question means?');
+    expect(mocked.submitMockInterviewAnswer).not.toHaveBeenCalled();
+    expect(doubtRes.state.questionOrder).toBe(3);
+    expect(doubtRes.state.awaitingClarificationConfirmation).toBe(true);
+
+    const revealPhrases = [
+      "I don't know the answer.",
+      "I don't know. Can you tell me?",
+      'I cannot answer this question.',
+      'Please explain the answer.',
+      "I don't have an answer. What is the answer?",
+      "That's not my doubt. You asked this question, but I don't have the answer, so I would know the answer.",
+    ];
+
+    for (const phrase of revealPhrases) {
+      mocked.submitMockInterviewAnswer.mockReset()
+        .mockResolvedValueOnce({
+          done: false,
+          prepared: true,
+          ideal_answer: 'RESTful APIs let frontend clients communicate with backend servers over HTTP.',
+          question_order: 3,
+        } as never)
+        .mockResolvedValueOnce({
+          done: false,
+          verdict: null,
+          verdict_reason: 'Answer revealed by interviewer.',
+          ideal_answer: 'RESTful APIs let frontend clients communicate with backend servers over HTTP.',
+          question: 'What is database indexing?',
+          question_order: 4,
+          real_question_index: 4,
+          total_questions: 5,
+        } as never);
+
+      const prepared = await handleMockInterviewText(q3, user, phrase);
+      expect(mocked.submitMockInterviewAnswer).toHaveBeenCalledWith('token', 440, 3, '', 0, false, { prepareReveal: true });
+      expect(prepared.state.pendingReveal?.questionOrder).toBe(3);
+      expect(prepared.state.conversationSpeech).toContain('RESTful APIs');
+
+      const advanced = await handleMockInterviewText(prepared.state, user, FINALIZE_REVEAL_ACTION);
+      expect(advanced.state.questionOrder).toBe(4);
+      expect(advanced.state.question).toBe('What is database indexing?');
+    }
+  });
+
+  it('preserves full answer after "Wait a second" while keeping standalone "Wait a second" as thinking_time', async () => {
+    const q1: MockInterviewFlowState = withSession({
+      step: 'in_interview',
+      conversationalFlow: true,
+      interviewId: 450,
+      roundType: 'technical',
+      subject: 'sql',
+      questionOrder: 1,
+      realQuestionIndex: 1,
+      totalQuestions: 5,
+      question: 'What is one core concept in SQL and relational databases?',
+    });
+
+    // Standalone "Wait a second" -> thinking_time
+    mocked.submitMockInterviewAnswer.mockClear();
+    const waitRes = await handleMockInterviewText(q1, user, 'Wait a second');
+    expect(waitRes.state.currentIntent).toBe('thinking_time');
+    expect(mocked.submitMockInterviewAnswer).not.toHaveBeenCalled();
+
+    // Full answer after "Wait a second" -> evaluated as answer
+    const fullAnswer = 'Wait, wait, I can answer it. Wait a second. One core concept in SQL and a relational database is ACID transactions. A set of four guarantees that ensure database operations stay reliable and accurate even during errors or system crashes.';
+    mocked.submitMockInterviewAnswer.mockResolvedValueOnce({
+      done: false,
+      verdict: 'correct',
+      verdict_reason: 'Great explanation of ACID transactions.',
+      question: 'What is a function in JavaScript?',
+      question_order: 2,
+      real_question_index: 2,
+      total_questions: 5,
+    } as never);
+    const ansRes = await handleMockInterviewText(q1, user, fullAnswer);
+    expect(mocked.submitMockInterviewAnswer).toHaveBeenCalledWith('token', 450, 1, fullAnswer, undefined, undefined);
+    expect(ansRes.state.questionOrder).toBe(2);
+  });
+
+  it('treats imperative "Explain the Python inheritance concept" as doubt while evaluating real explanations as answers', async () => {
+    const q4: MockInterviewFlowState = withSession({
+      step: 'in_interview',
+      conversationalFlow: true,
+      interviewId: 451,
+      roundType: 'technical',
+      subject: 'html',
+      questionOrder: 4,
+      realQuestionIndex: 4,
+      totalQuestions: 5,
+      question: 'What is the purpose of an HTML element?',
+    });
+
+    mocked.clarifyMockInterviewQuestion.mockReset().mockResolvedValueOnce({
+      reply: 'Inheritance in Python lets a child class reuse methods and attributes from a parent class.',
+    } as never);
+    mocked.submitMockInterviewAnswer.mockClear();
+    const doubtRes = await handleMockInterviewText(q4, user, 'Explain the Python inheritance concept.');
+    expect(mocked.submitMockInterviewAnswer).not.toHaveBeenCalled();
+    expect(mocked.clarifyMockInterviewQuestion).toHaveBeenCalledTimes(1);
+    expect(doubtRes.state.questionOrder).toBe(4);
+    expect(doubtRes.state.awaitingClarificationConfirmation).toBe(true);
+
+    // Genuine technical explanation is evaluated as an answer
+    const realAnswer = 'Explain why it is useful: it means browsers can structure headings, paragraphs, and links semantically.';
+    mocked.submitMockInterviewAnswer.mockResolvedValueOnce({
+      done: false,
+      verdict: 'correct',
+      verdict_reason: 'Good explanation.',
+      question: 'What is state in React?',
+      question_order: 5,
+      real_question_index: 5,
+      total_questions: 5,
+    } as never);
+    const ansRes = await handleMockInterviewText(q4, user, realAnswer);
+    expect(mocked.submitMockInterviewAnswer).toHaveBeenCalledWith('token', 451, 4, realAnswer, undefined, undefined);
+    expect(ansRes.state.questionOrder).toBe(5);
+  });
+
+  it('ignores stale "skip this" during awaiting_interview_close while preserving View score and feedback and in-interview skip', async () => {
+    // In-interview genuine "skip this question" still skips
+    const q3: MockInterviewFlowState = withSession({
+      step: 'in_interview',
+      conversationalFlow: true,
+      interviewId: 452,
+      questionOrder: 3,
+      realQuestionIndex: 3,
+      totalQuestions: 5,
+      question: 'What does HTTP GET do?',
+    });
+    mocked.submitMockInterviewAnswer.mockResolvedValueOnce({
+      done: false,
+      question: 'What is an HTML element?',
+      question_order: 4,
+      real_question_index: 4,
+      total_questions: 5,
+    } as never);
+    const skipRes = await handleMockInterviewText(q3, user, 'skip this question');
+    expect(skipRes.state.questionOrder).toBe(4);
+
+    // Post-interview stale "skip this" does not call closing Q&A
+    const closing: MockInterviewFlowState = withSession({
+      step: 'awaiting_interview_close',
+      interviewId: 452,
+      totalQuestions: 5,
+    });
+    mocked.answerMockInterviewClosingQuestion.mockClear();
+    const staleSkip = await handleMockInterviewText(closing, user, 'skip this');
+    expect(mocked.answerMockInterviewClosingQuestion).not.toHaveBeenCalled();
+    expect(staleSkip.state.step).toBe('awaiting_interview_close');
+
+    // View score and feedback still works
+    mocked.endMockInterview.mockResolvedValueOnce({ interview_id: 452, overall_score: 7.5, scorecard: [] } as never);
+    const feedbackRes = await handleMockInterviewText(closing, user, 'View score and feedback');
+    expect(mocked.endMockInterview).toHaveBeenCalledWith('token', 452);
+    expect(feedbackRes.state.step).toBe('completed');
+  });
+
+  it('produces exactly one skip message and one reveal explanation message per candidate turn', async () => {
+    const q2: MockInterviewFlowState = withSession({
+      step: 'in_interview',
+      conversationalFlow: true,
+      interviewId: 453,
+      questionOrder: 2,
+      realQuestionIndex: 2,
+      totalQuestions: 5,
+      question: 'What is a function in JavaScript?',
+    });
+
+    mocked.submitMockInterviewAnswer.mockReset().mockResolvedValueOnce({
+      done: false,
+      question: 'What is a REST API?',
+      question_order: 3,
+      real_question_index: 3,
+      total_questions: 5,
+    } as never);
+    const skipRes = await handleMockInterviewText(q2, user, 'I want to skip this question.');
+    expect(mocked.submitMockInterviewAnswer).toHaveBeenCalledTimes(1);
+    expect(skipRes.messages).toHaveLength(1);
+    expect(skipRes.messages[0].text).toContain("Okay, we'll skip this question and move on.");
+
+    // Skipping the final question keeps skipFeedback in conversationTransition only (not duplicated in conversationSpeech)
+    const q5: MockInterviewFlowState = withSession({
+      step: 'in_interview',
+      conversationalFlow: true,
+      interviewId: 453,
+      questionOrder: 5,
+      realQuestionIndex: 5,
+      totalQuestions: 5,
+      question: 'What is a decorator?',
+    });
+    mocked.submitMockInterviewAnswer.mockReset().mockResolvedValueOnce({ done: true } as never);
+    const finalSkipRes = await handleMockInterviewText(q5, user, 'I want to skip this question.');
+    expect(finalSkipRes.state.step).toBe('awaiting_interview_close');
+    expect(finalSkipRes.state.conversationTransition).toBe("Okay, we'll skip this question and move on.");
+    expect(finalSkipRes.state.conversationSpeech).not.toContain("Okay, we'll skip this question and move on.");
+
+    mocked.submitMockInterviewAnswer.mockReset().mockResolvedValueOnce({
+      done: false,
+      prepared: true,
+      ideal_answer: 'A REST API uses HTTP methods like GET and POST to exchange data.',
+      question_order: 3,
+    } as never);
+    const revealRes = await handleMockInterviewText(skipRes.state, user, "I don't know the answer. Can you explain it?");
+    expect(mocked.submitMockInterviewAnswer).toHaveBeenCalledTimes(1);
+    expect(revealRes.messages).toHaveLength(1);
+    expect(revealRes.messages[0].text).toContain('A REST API uses HTTP methods like GET and POST to exchange data.');
+  });
+
+  it('distinguishes reveal requests from genuine doubts and continues cleanly on post-reveal continuation', async () => {
+    const q1: MockInterviewFlowState = withSession({
+      step: 'in_interview',
+      conversationalFlow: true,
+      interviewId: 505,
+      roundType: 'technical',
+      subject: 'python',
+      question: 'What is a route in Flask or Django?',
+      questionOrder: 1,
+      realQuestionIndex: 1,
+      totalQuestions: 5,
+    });
+
+    // 1 & 2. "I don't know. Can you explain?" and "I don't know about Flask or Django. Can you explain me?" -> reveal_and_advance directly
+    for (const revealPhrase of [
+      "I don't know. Can you explain?",
+      "I don't know about Flask or Django. Can you explain me?",
+      'I am not familiar with this concept.',
+    ]) {
+      mocked.clarifyMockInterviewQuestion.mockReset();
+      mocked.submitMockInterviewAnswer.mockReset().mockResolvedValueOnce({
+        done: false,
+        prepared: true,
+        ideal_answer: 'A route maps a URL path to a view function that handles the request and returns a response.',
+        question_order: 1,
+      } as never);
+      const res = await handleMockInterviewText(q1, user, revealPhrase);
+      expect(mocked.clarifyMockInterviewQuestion).not.toHaveBeenCalled();
+      expect(mocked.submitMockInterviewAnswer).toHaveBeenCalledWith('token', 505, 1, '', 0, false, { prepareReveal: true });
+      expect(res.state.pendingReveal?.questionOrder).toBe(1);
+      expect(res.state.awaitingClarificationConfirmation).toBe(false);
+      expect(res.messages[0].text).toContain('A route maps a URL path to a view function');
+    }
+
+    // 3 & 4. Genuine doubts -> clarify without revealing, then correct answer evaluates normally
+    for (const doubtPhrase of [
+      'Can you explain what the question means?',
+      'What do you mean by middleware?',
+      "I know the concept, but I don't understand what you are asking.",
+    ]) {
+      mocked.clarifyMockInterviewQuestion.mockReset().mockResolvedValueOnce({ reply: 'A route connects a URL to a handler function.' });
+      mocked.submitMockInterviewAnswer.mockReset();
+      const doubtRes = await handleMockInterviewText(q1, user, doubtPhrase);
+      expect(mocked.submitMockInterviewAnswer).not.toHaveBeenCalled();
+      expect(doubtRes.state.awaitingClarificationConfirmation).toBe(true);
+      expect(doubtRes.state.pendingReveal).toBeUndefined();
+    }
+
+    mocked.clarifyMockInterviewQuestion.mockReset().mockResolvedValueOnce({ reply: 'It asks how URLs map to handlers.' });
+    const clarified = await handleMockInterviewText(q1, user, 'Can you explain what the question means?');
+    mocked.submitMockInterviewAnswer.mockReset().mockResolvedValueOnce({
+      done: false,
+      verdict: 'correct',
+      verdict_reason: 'Accurate explanation of routing.',
+      question: 'What is a template in Django?',
+      question_order: 2,
+      real_question_index: 2,
+      total_questions: 5,
+    } as never);
+    const answered = await handleMockInterviewText(clarified.state, user, 'A route maps a URL path to a view function.');
+    expect(answered.state.questionOrder).toBe(2);
+    expect(answered.messages[0].text).toContain('Correct!');
+
+    // 5. Post-reveal continuation ("Can you continue the interview? I don't have this explanation.")
+    //    must finalize reveal and advance to Q2 without evaluating as an answer or repeating reveal.
+    mocked.submitMockInterviewAnswer.mockReset().mockResolvedValueOnce({
+      done: false,
+      prepared: true,
+      ideal_answer: 'A route maps a URL path to a view function.',
+      question_order: 1,
+    } as never);
+    const revealed = await handleMockInterviewText(q1, user, "I don't know about Flask or Django. Can you explain me?");
+    mocked.submitMockInterviewAnswer.mockReset().mockResolvedValueOnce({
+      done: false,
+      verdict: null,
+      verdict_reason: 'Answer revealed by interviewer.',
+      processing_status: 'revealed',
+      question: 'What is a template in Django?',
+      question_order: 2,
+      real_question_index: 2,
+      total_questions: 5,
+    } as never);
+    const postReveal = await handleMockInterviewText(
+      revealed.state,
+      user,
+      "Can you continue the interview? I don't have this explanation.",
+    );
+    expect(mocked.submitMockInterviewAnswer).toHaveBeenCalledTimes(1);
+    expect(mocked.submitMockInterviewAnswer).toHaveBeenCalledWith('token', 505, 1, '', 0, false, { reveal: true });
+    expect(postReveal.state.questionOrder).toBe(2);
+    expect(postReveal.state.pendingReveal).toBeUndefined();
+    expect(postReveal.messages).toHaveLength(1);
+    expect(postReveal.messages[0].text).toContain('Question 2 of 5:');
+    expect(postReveal.messages[0].text).not.toContain('Not exactly');
+    expect(postReveal.messages[0].text).not.toContain('Here is the answer');
   });
 });

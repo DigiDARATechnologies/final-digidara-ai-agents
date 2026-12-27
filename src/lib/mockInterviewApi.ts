@@ -84,6 +84,14 @@ export interface MockInterviewSummary {
   interview_id?: number;
   total_marks?: number;
   max_marks?: number;
+  status_counts?: {
+    correct?: number;
+    partially_correct?: number;
+    incorrect?: number;
+    skipped?: number;
+    revealed?: number;
+    timed_out?: number;
+  };
   overall_score?: number | null;
   technical_accuracy?: number | null;
   communication_clarity?: number | null;

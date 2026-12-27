@@ -8,7 +8,8 @@ import { isSpeaking as isVoiceEngineSpeaking, speakNatural as speakBrowserText, 
 import { speakBrowserText as speakDirectBrowserTts, unlockSpeechSynthesis } from "../lib/browserSpeech";
 import { analyserReader, VoiceDetector } from "../lib/voiceActivity";
 import { IS_VITE_DEV } from "../lib/buildFlags";
-import { acquireMicrophone, getWarmMicrophoneState, releaseWarmMicrophone, warmMicrophone } from "../lib/micWarm";
+import { acquireMicrophone, getWarmMicrophoneState, inspectMediaStreamAudio, releaseWarmMicrophone, warmMicrophone } from "../lib/micWarm";
+import { AgentSpeechTracker, isAgentTextEcho } from "../lib/agentSpeechEcho";
 import { FINALIZE_REVEAL_ACTION, isNonAnswerInInterviewUtterance, isPostInterviewReportRequest, MOCK_INTERVIEW_CLOSING_PROMPT, mockInterviewGreetingPrompt, mockInterviewOpeningPrompt, type MockInterviewAnswerTiming, type MockInterviewFlowState } from "../lib/mockInterviewFlow";
 
 /** Phone live preview: how often the answer so far is re-transcribed, and at
@@ -64,6 +65,9 @@ function isTranscriptionPromptHallucination(transcript: string): boolean {
     || normalized.includes("listen carefully for indian personal names")
     || normalized.includes("common technical terminology includes:")
     || normalized.includes("use that spelling only if the name is spoken")
+    || normalized.includes("transcribe a candidate's spoken self-introduction")
+    || normalized.includes("preserve code-switching; do not translate")
+    || normalized.includes("optional recognition vocabulary, not facts about this candidate")
     || normalized.includes("வணக்கம், நான் சுரேஷ்")
     || normalized.includes("நெக்ரு மெமோரியல்")
     || normalized.includes("புதனம்பட்டி")
@@ -73,42 +77,7 @@ function isTranscriptionPromptHallucination(transcript: string): boolean {
 /** Ignore the interviewer's spoken prompt if the microphone catches its tail. */
 export function isConversationPromptEcho(transcript: string, prompt: string): boolean {
   if (isTranscriptionPromptHallucination(transcript)) return true;
-  const words = (value: string) => value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-  const heard = words(transcript);
-  const spoken = words(prompt);
-  if (!heard.length || !spoken.length) return false;
-  if (heard.join("") === spoken.join("")) return true;
-
-  // ASR may omit or slightly alter words at the beginning/end of the prompt.
-  // Require a long, near-complete phrase match against what was heard, and
-  // allow candidate interruptions that quote part of the prompt with extra intent.
-  if (Math.min(heard.length, spoken.length) < 5) return false;
-  let longestRun = 0;
-  let bestHeardStart = 0;
-  for (let heardStart = 0; heardStart < heard.length; heardStart += 1) {
-    for (let spokenStart = 0; spokenStart < spoken.length; spokenStart += 1) {
-      let run = 0;
-      while (heardStart + run < heard.length
-        && spokenStart + run < spoken.length
-        && heard[heardStart + run] === spoken[spokenStart + run]) run += 1;
-      if (run > longestRun) {
-        longestRun = run;
-        bestHeardStart = heardStart;
-      }
-    }
-  }
-  if (longestRun < 5 || longestRun / heard.length < 0.8) return false;
-  const unmatchedHeard = [
-    ...heard.slice(0, bestHeardStart),
-    ...heard.slice(bestHeardStart + longestRun),
-  ];
-  const meaningfulExtra = unmatchedHeard.filter((w) => !NOISE_FILLER_WORDS.has(w));
-  if (meaningfulExtra.length > 0) {
-    if (INTERRUPTION_INTENT_PATTERN.test(meaningfulExtra.join(" "))) return false;
-    const spokenSet = new Set(spoken);
-    if (meaningfulExtra.filter((w) => !spokenSet.has(w)).length >= 2) return false;
-  }
-  return true;
+  return isAgentTextEcho(transcript, prompt);
 }
 
 function normalizedTranscriptContent(text: string): string {
@@ -370,6 +339,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
     interrupted: boolean;
   }>({ originalText: "", remainingText: "", type: "question", interrupted: false });
   const speechEpochRef = useRef(0);
+  const agentSpeechTrackerRef = useRef(new AgentSpeechTracker());
   const [downloadError, setDownloadError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -414,6 +384,10 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
   const lastPreviewTextRef = useRef("");
   const lastAcceptedTranscriptRef = useRef("");
   const audioActivityAtRef = useRef(0);
+  const audibleSignalAtRef = useRef(0);
+  const lastRmsLogAtRef = useRef(0);
+  const trackListenerCleanupRef = useRef<(() => void) | null>(null);
+  const muteObservationRef = useRef<{ onSignal: () => void; cancel: () => void } | null>(null);
   const previewFailuresRef = useRef(0);
   const [awayPrompt, setAwayPrompt] = useState(false);
   const [silenceHint, setSilenceHint] = useState("");
@@ -448,6 +422,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
         ? state.lastAgentMessage || mockInterviewOpeningPrompt(state.candidateName, state.previousStep === "awaiting_greeting")
         : state.conversationSpeech || MOCK_INTERVIEW_CLOSING_PROMPT;
     if (isConversationPromptEcho(transcript, prompt)) return;
+    if (agentSpeechTrackerRef.current.isEcho(transcript, [prompt, state.conversationTransition, state.conversationSpeech, currentSpokenTextRef.current])) return;
     if (playbackRef.current.interrupted && isResumeSpeechCommand(transcript)) {
       voiceInterruptionLog("resume_command_detected", { stage: state.step, final });
       latestConversationTranscriptRef.current = "";
@@ -500,6 +475,10 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       return;
     }
     setConversationMicError("");
+    if (micState === "unavailable" || Boolean(conversationMicError || speech.error)) {
+      releaseWarmMicrophone();
+      warmMicrophone();
+    }
     setMicState("listening");
     if (isIntroduction) {
       introductionFinalTranscriptRef.current = false;
@@ -515,7 +494,10 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       allowNonEnglish: isIntroduction,
       onPreviewError: (error) => setConversationMicError(`Live transcription failed: ${error instanceof Error ? error.message : "service unavailable"}. It will retry after you pause.`),
     });
-    if (!started) setConversationMicError(speech.error || "The microphone could not start. Please type your response.");
+    if (!started) {
+      setMicState("unavailable");
+      setConversationMicError(speech.error || "The microphone could not start. Please type your response.");
+    }
   }
 
   function submitConversationAnswer() {
@@ -537,8 +519,18 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
   useEffect(() => {
     voiceInterruptionLog("component_mounted");
     warmMicrophone();
-    return () => releaseWarmMicrophone();
+    const tracker = agentSpeechTrackerRef.current;
+    return () => {
+      tracker.clear();
+      releaseWarmMicrophone();
+    };
   }, []);
+
+  useEffect(() => {
+    if (conversationStage && speech.error) {
+      setMicState("unavailable");
+    }
+  }, [conversationStage, speech.error]);
 
   useEffect(() => {
     if (state.step === "completed") {
@@ -628,6 +620,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       currentSpokenTextRef.current = textToSpeak;
       if ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window) {
         speech.stop();
+        const trackedId = agentSpeechTrackerRef.current.start(textToSpeak);
         voiceInterruptionLog("tts_start", { section: state.step, ttsActive: true, srActive: false, playbackId: myEpoch, chars: textToSpeak.length });
         setMicState("speaking");
         ttsActiveRef.current = true;
@@ -635,8 +628,10 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
           onPieceStart: (_idx: number, _piece: string, remaining: string) => {
             if (!active || speechEpochRef.current !== myEpoch) return;
             playbackRef.current.remainingText = remaining;
+            agentSpeechTrackerRef.current.updateProgress(trackedId, remaining);
           },
           onEnd: () => {
+            agentSpeechTrackerRef.current.end(trackedId);
             if (!active || speechEpochRef.current !== myEpoch) return;
             playbackRef.current.interrupted = false;
             playbackRef.current.remainingText = "";
@@ -645,6 +640,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
             startListening();
           },
           onError: () => {
+            agentSpeechTrackerRef.current.end(trackedId);
             if (!active || speechEpochRef.current !== myEpoch) return;
             playbackRef.current.interrupted = false;
             playbackRef.current.remainingText = "";
@@ -659,6 +655,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
           : speakBrowserText(textToSpeak, handlers, true);
         void promise
           .then((started) => {
+            if (!started) agentSpeechTrackerRef.current.end(trackedId);
             if (!active || speechEpochRef.current !== myEpoch) return;
             if (!started) {
               if (finishClosingFeedback()) return;
@@ -668,6 +665,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
             }
           })
           .catch(() => {
+            agentSpeechTrackerRef.current.end(trackedId);
             if (!active || speechEpochRef.current !== myEpoch) return;
             if (finishClosingFeedback()) return;
             ttsActiveRef.current = false;
@@ -706,6 +704,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       ttsActiveRef.current = false;
       playbackRef.current.interrupted = true;
       voiceInterruptionLog("tts_stop_requested", { section: state.step, ttsActive: false, srActive: false, playbackId: speechEpochRef.current, remainingChars: playbackRef.current.remainingText.length });
+      agentSpeechTrackerRef.current.cancel();
       stopSpeaking();
       voiceInterruptionLog("tts_stopped", { section: state.step, ttsActive: false, srActive: false, playbackId: speechEpochRef.current });
       startListening();
@@ -801,19 +800,32 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
     lastPreviewTextRef.current = "";
     lastAcceptedTranscriptRef.current = "";
     audioActivityAtRef.current = 0;
+    audibleSignalAtRef.current = 0;
+    lastRmsLogAtRef.current = 0;
     previewFailuresRef.current = 0;
     setAwayPrompt(false);
     setSilenceHint("");
   }
 
+  function isAgentSpeechEcho(text: string): boolean {
+    if (isQuestionEcho(text, state.question) || isQuestionEcho(text, AWAY_PROMPT)) return true;
+    return agentSpeechTrackerRef.current.isEcho(text, [
+      state.question,
+      state.conversationTransition,
+      currentSpokenTextRef.current,
+      AWAY_PROMPT,
+    ]);
+  }
+
   /** `fromPreview`: text from the phone's live preview transcription, which
    * lags behind the voice and so is not itself a sign of speaking. */
   function acceptVoiceTranscript(text: string, fromPreview = false, capturedAt?: number) {
+    if (text.trim() === FINALIZE_REVEAL_ACTION) return;
     // Another language is never shown or kept as the answer (English only).
     if (text && !isEnglishText(text)) return;
     if (!text || submittedRef.current) return;
     if (isTranscriptionPromptHallucination(text)) return;
-    if (isQuestionEcho(text, state.question) || isQuestionEcho(text, AWAY_PROMPT)) return;
+    if (isAgentSpeechEcho(text)) return;
     // The browser recognizer can pick up the interviewer's own voice.
     if (!fromPreview && ttsActiveRef.current) return;
     const normalized = normalizedTranscriptContent(text);
@@ -882,14 +894,32 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
         voiceBand: 0.45,
         holdFrames: 3,
       }));
+      let peakRms = 0;
       const timer = window.setInterval(() => {
         if (micPausedRef.current || ttsActiveRef.current) return;
-        if (read().speaking) {
-          audioActivityAtRef.current = Date.now();
+        const sample = read();
+        if (sample.rms > peakRms) peakRms = sample.rms;
+        const now = Date.now();
+        if (sample.rms > 0.002) {
+          muteObservationRef.current?.onSignal();
+        }
+        if (sample.rms >= 0.008) {
+          audibleSignalAtRef.current = now;
+        }
+        if (sample.speaking) {
+          audioActivityAtRef.current = now;
           if (promptedAtRef.current !== null) {
             promptedAtRef.current = null;
             setAwayPrompt(false);
           }
+        }
+        if (IS_VITE_DEV && now - lastRmsLogAtRef.current >= 2000) {
+          lastRmsLogAtRef.current = now;
+          voiceInterruptionLog("mic_audio_rms", {
+            rms: Number(sample.rms.toFixed(4)),
+            peakRms: Number(peakRms.toFixed(4)),
+            speaking: sample.speaking,
+          });
         }
       }, 100);
       vadStopRef.current = () => {
@@ -908,17 +938,21 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
 
   function closeAudioStream() {
     vadStopRef.current?.();
+    muteObservationRef.current?.cancel();
+    muteObservationRef.current = null;
+    trackListenerCleanupRef.current?.();
+    trackListenerCleanupRef.current = null;
     mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     mediaStreamRef.current = null;
   }
 
-  async function beginAudioCapture(): Promise<boolean> {
+  async function beginAudioCapture(forceFresh = false): Promise<boolean> {
     if (!recordingSupported) return false;
     // Mobile Web Speech may end after a pause even while MediaRecorder is
     // correctly capturing the full answer. Restart only recognition in that
     // case; resetting this recorder would discard the answer's first part.
-    if (mediaRecorderRef.current?.state === "recording") return true;
-    if (mediaRecorderRef.current?.state === "paused") {
+    if (!forceFresh && mediaRecorderRef.current?.state === "recording") return true;
+    if (!forceFresh && mediaRecorderRef.current?.state === "paused") {
       mediaRecorderRef.current.resume();
       setRecording(true);
       return true;
@@ -929,7 +963,33 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
     setHasCapturedAudio(false);
     micErrorRef.current = "";
     try {
+      if (forceFresh) {
+        releaseWarmMicrophone();
+        warmMicrophone();
+      }
       const stream = await acquireMicrophone();
+      const streamState = inspectMediaStreamAudio(stream);
+      voiceInterruptionLog("mic_stream_acquired", {
+        section: state.step,
+        questionOrder: state.questionOrder ?? null,
+        active: streamState.active,
+        usable: streamState.usable,
+        muted: streamState.muted,
+        failureReason: streamState.failureReason,
+        tracks: streamState.tracks,
+      });
+      if (!streamState.usable) {
+        micErrorRef.current = streamState.failureReason === "ended"
+          ? "Your microphone was disconnected. Please reconnect it and retry microphone access."
+          : streamState.failureReason === "disabled"
+            ? "Your microphone track is disabled. Please enable it and retry microphone access."
+            : "Your microphone stream is inactive. Please retry microphone access.";
+        stream.getTracks().forEach((track) => track.stop());
+        mediaRecorderRef.current = null;
+        setRecording(false);
+        setMicState("unavailable");
+        return false;
+      }
       const appleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent);
       const candidateTypes = appleMobile
         ? ["audio/mp4", "audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/webm"]
@@ -940,6 +1000,76 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       const recorder = preferredType ? new MediaRecorder(stream, { mimeType: preferredType }) : new MediaRecorder(stream);
       mediaStreamRef.current = stream;
       mediaRecorderRef.current = recorder;
+      let muteTimer: number | undefined;
+      let sawSignal = false;
+      const cancelMuteTimer = () => {
+        if (muteTimer !== undefined) {
+          window.clearTimeout(muteTimer);
+          muteTimer = undefined;
+        }
+      };
+      const startMuteObservation = () => {
+        if (muteTimer !== undefined || sawSignal) return;
+        muteTimer = window.setTimeout(() => {
+          muteTimer = undefined;
+          if (sawSignal || mediaStreamRef.current !== stream) return;
+          const latestState = inspectMediaStreamAudio(stream);
+          if (latestState.muted) {
+            voiceInterruptionLog("mic_track_muted_persisted", { section: state.step, questionOrder: state.questionOrder ?? null });
+            micErrorRef.current = "Your microphone is muted at the system or browser level. Please unmute it and retry microphone access.";
+            if (mediaRecorderRef.current?.state === "recording") {
+              try { mediaRecorderRef.current.pause(); } catch { /* Ignore */ }
+            }
+            setRecording(false);
+            setMicState("unavailable");
+            setVoiceStatus("Your microphone is muted at the system or browser level. Please unmute it and retry microphone access.");
+          }
+        }, 2500);
+      };
+      muteObservationRef.current = {
+        onSignal: () => {
+          sawSignal = true;
+          cancelMuteTimer();
+        },
+        cancel: cancelMuteTimer,
+      };
+      if (streamState.muted) startMuteObservation();
+      const audioTracks = typeof stream.getAudioTracks === "function"
+        ? stream.getAudioTracks()
+        : typeof stream.getTracks === "function"
+          ? stream.getTracks()
+          : [];
+      const trackCleanups: Array<() => void> = [];
+      for (const track of audioTracks) {
+        if (typeof track.addEventListener === "function") {
+          const onUnmute = () => {
+            voiceInterruptionLog("mic_track_unmuted", { section: state.step, questionOrder: state.questionOrder ?? null });
+            cancelMuteTimer();
+          };
+          const onMute = () => {
+            voiceInterruptionLog("mic_track_muted", { section: state.step, questionOrder: state.questionOrder ?? null });
+            sawSignal = false;
+            startMuteObservation();
+          };
+          const onEnded = () => {
+            cancelMuteTimer();
+            voiceInterruptionLog("mic_track_ended", { section: state.step, questionOrder: state.questionOrder ?? null });
+            micErrorRef.current = "Your microphone was disconnected. Please reconnect it and retry microphone access.";
+            setRecording(false);
+            setMicState("unavailable");
+            setVoiceStatus("Your microphone was disconnected. Please reconnect it and retry microphone access.");
+          };
+          track.addEventListener("unmute", onUnmute);
+          track.addEventListener("mute", onMute);
+          track.addEventListener("ended", onEnded);
+          trackCleanups.push(() => {
+            track.removeEventListener("unmute", onUnmute);
+            track.removeEventListener("mute", onMute);
+            track.removeEventListener("ended", onEnded);
+          });
+        }
+      }
+      trackListenerCleanupRef.current = () => { trackCleanups.forEach((fn) => fn()); };
       startVoiceDetection(stream);
       recorder.addEventListener("dataavailable", (event) => {
         if (event.data.size > 0) audioChunksRef.current.push(event.data);
@@ -1072,6 +1202,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
         // Stop microphone capture while interviewer is speaking.
         stopSpeechRef.current();
         discardAudioCapture();
+        const trackedId = agentSpeechTrackerRef.current.start(textToSpeak);
         ttsActiveRef.current = true;
         voiceInterruptionLog("tts_start", { stage: state.step, type: playbackType, chars: textToSpeak.length });
         setMicState("speaking");
@@ -1080,8 +1211,10 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
           onPieceStart: (_idx: number, _piece: string, remaining: string) => {
             if (!active || speechEpochRef.current !== myEpoch) return;
             playbackRef.current.remainingText = remaining;
+            agentSpeechTrackerRef.current.updateProgress(trackedId, remaining);
           },
           onEnd: () => {
+            agentSpeechTrackerRef.current.end(trackedId);
             if (!active || speechEpochRef.current !== myEpoch) return;
             playbackRef.current.interrupted = false;
             playbackRef.current.remainingText = "";
@@ -1096,6 +1229,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
             startAnswering();
           },
           onError: () => {
+            agentSpeechTrackerRef.current.end(trackedId);
             if (!active || speechEpochRef.current !== myEpoch) return;
             setTtsError("Interviewer audio could not play automatically. Click Retry audio to hear it.");
             startAnswering();
@@ -1105,12 +1239,14 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
           ? speakDirectBrowserTts(textToSpeak, handlers)
           : speakBrowserText(textToSpeak, handlers, true);
         void promise.then((started) => {
+          if (!started) agentSpeechTrackerRef.current.end(trackedId);
           if (!active || speechEpochRef.current !== myEpoch) return;
           if (!started) {
             setTtsError("Interviewer audio could not play automatically. Click Retry audio to hear it.");
             startAnswering();
           }
         }).catch(() => {
+          agentSpeechTrackerRef.current.end(trackedId);
           if (!active || speechEpochRef.current !== myEpoch) return;
           setTtsError("Interviewer audio could not play automatically. Click Retry audio to hear it.");
           startAnswering();
@@ -1142,6 +1278,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       ttsActiveRef.current = false;
       playbackRef.current.interrupted = true;
       voiceInterruptionLog("tts_stop_requested", { section: state.step, ttsActive: false, srActive: false, playbackId: speechEpochRef.current, remainingChars: playbackRef.current.remainingText.length });
+      agentSpeechTrackerRef.current.cancel();
       stopSpeaking();
       voiceInterruptionLog("tts_stopped", { section: state.step, ttsActive: false, srActive: false, playbackId: speechEpochRef.current });
       void startAnswering();
@@ -1207,13 +1344,16 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       stopSpeaking();
       setMicState("idle");
     };
+    const trackedSummaryId = agentSpeechTrackerRef.current.start(message);
     void speakBrowserText(message, {
       onEnd: () => {
+        agentSpeechTrackerRef.current.end(trackedSummaryId);
         if (!active || speechEpochRef.current !== myEpoch) return;
         ttsActiveRef.current = false;
         setMicState("idle");
       },
       onError: () => {
+        agentSpeechTrackerRef.current.end(trackedSummaryId);
         if (!active || speechEpochRef.current !== myEpoch) return;
         ttsActiveRef.current = false;
         setMicState("idle");
@@ -1223,6 +1363,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       active = false;
       speechEpochRef.current += 1;
       ttsActiveRef.current = false;
+      agentSpeechTrackerRef.current.cancel(trackedSummaryId);
       interruptSpeechRef.current = () => {};
       setMicState("idle");
       stopSpeaking();
@@ -1345,12 +1486,15 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
                     : (res as { transcript?: string } | null | undefined)?.transcript;
                   const transcript = String(rawTranscript || "").trim();
                   const norm = normalizedTranscriptContent(transcript);
-                  const decision = validateEnglishInterruption(
-                    transcript,
-                    currentSpokenTextRef.current,
-                    capturedAt,
-                    { turnStartedAt, seenTranscripts },
-                  );
+        const trackedClipEcho = agentSpeechTrackerRef.current.isEcho(transcript, [currentSpokenTextRef.current], capturedAt);
+        const decision = trackedClipEcho
+          ? { accepted: false, status: "rejected_ai_echo" as const }
+          : validateEnglishInterruption(
+            transcript,
+            currentSpokenTextRef.current,
+            capturedAt,
+            { turnStartedAt, seenTranscripts },
+          );
                   if (norm) seenTranscripts.add(norm);
                   setVoiceDiag((prev) => ({
                     ...prev,
@@ -1482,12 +1626,15 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
           });
           continue;
         }
-        const decision = validateEnglishInterruption(
-          transcript,
-          currentSpokenTextRef.current,
-          capturedAt,
-          { turnStartedAt, seenTranscripts },
-        );
+        const trackedSrEcho = agentSpeechTrackerRef.current.isEcho(transcript, [currentSpokenTextRef.current], capturedAt);
+        const decision = trackedSrEcho
+          ? { accepted: false, status: "rejected_ai_echo" as const }
+          : validateEnglishInterruption(
+            transcript,
+            currentSpokenTextRef.current,
+            capturedAt,
+            { turnStartedAt, seenTranscripts },
+          );
         voiceInterruptionLog("interruption_validation", {
           section: state.step,
           questionOrder: state.questionOrder ?? null,
@@ -1577,11 +1724,12 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
   async function submitAnswer(answer: string) {
     if (!isLive || busy || transcribing || submittedRef.current) return;
     const initialAnswer = answer.trim();
+    if (initialAnswer === FINALIZE_REVEAL_ACTION) return;
     if (playbackRef.current.interrupted && isResumeSpeechCommand(initialAnswer)) {
       resumeSpeechRef.current();
       return;
     }
-    if (!typedEditedRef.current && isQuestionEcho(initialAnswer, state.question)) {
+    if (!typedEditedRef.current && isAgentSpeechEcho(initialAnswer)) {
       spokenRef.current = "";
       typedRef.current = "";
       setSpokenAnswer("");
@@ -1622,7 +1770,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
           finalAnswer = "";
         } else if (result.transcript?.trim() && !isEnglishNoticeEcho(result.transcript)) {
           notEnglish = false;
-          const cleanTranscript = isQuestionEcho(result.transcript.trim(), state.question) ? "" : deduplicateAdjacentSentences(result.transcript.trim());
+          const cleanTranscript = isAgentSpeechEcho(result.transcript.trim()) ? "" : deduplicateAdjacentSentences(result.transcript.trim());
           const isControl = Boolean(cleanTranscript) && isNonAnswerInInterviewUtterance(cleanTranscript, state.awaitingClarificationConfirmation);
           finalAnswer = isControl ? cleanTranscript : combineDraftAndSpeech(frozenDraftRef.current, cleanTranscript);
           if (cleanTranscript && !isControl) {
@@ -1694,7 +1842,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
         if (previewFailuresRef.current >= 2) setVoiceStatus(microphoneStatus(true, false));
         previewFailuresRef.current = 0;
         const text = result.transcript?.trim() ?? "";
-        if (!text || !isEnglishText(text) || isEnglishNoticeEcho(text) || isQuestionEcho(text, state.question) || isQuestionEcho(text, AWAY_PROMPT)) return;
+        if (!text || !isEnglishText(text) || isEnglishNoticeEcho(text) || isAgentSpeechEcho(text)) return;
         if (!normalizedTranscriptContent(text)) return;
         if (normalizedTranscriptContent(text) !== normalizedTranscriptContent(lastPreviewTextRef.current)) {
           lastPreviewTextRef.current = text;
@@ -1721,7 +1869,11 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
     setAwayPrompt(true);
     if ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window) {
       ttsActiveRef.current = true;
-      const done = () => { ttsActiveRef.current = false; };
+      const trackedAwayId = agentSpeechTrackerRef.current.start(AWAY_PROMPT);
+      const done = () => {
+        agentSpeechTrackerRef.current.end(trackedAwayId);
+        ttsActiveRef.current = false;
+      };
       // A safety net in case the browser never reports the end.
       window.setTimeout(done, 4_000);
       void speakBrowserText(AWAY_PROMPT, { onEnd: done, onError: done }).then((started) => { if (!started) done(); });
@@ -1771,7 +1923,7 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       // Live text (GPT transcription). Wait for the meter to hear audio only
       // when the meter is known to work; otherwise every new stretch of audio is sent.
       else if (!speech.listening
-        && (audioActivityAtRef.current > lastPreviewAtRef.current || !vadWorkingRef.current)
+        && (audioActivityAtRef.current > lastPreviewAtRef.current || audibleSignalAtRef.current > lastPreviewAtRef.current || !vadWorkingRef.current)
         && snapshot.now - lastPreviewAtRef.current >= PREVIEW_INTERVAL_MS) refreshLivePreview();
     };
     const timer = window.setInterval(check, 250);
@@ -1811,6 +1963,30 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       <div className="mock-interview-scores">{metrics.map(([label, value]) => <div key={label} className="mock-interview-score"><span>{label}</span><strong>{score(value)}</strong></div>)}</div>
       {summary.provisional && <p className="mock-interview-scorecard-total">Provisional score from saved per-question verdicts.</p>}
       {summary.max_marks != null && <p className="mock-interview-scorecard-total">Correct-answer score: {summary.total_marks ?? 0} / {summary.max_marks} ({summary.max_marks} questions)</p>}
+      {(() => {
+        const counts = summary.status_counts ?? (summary.scorecard?.length ? summary.scorecard.reduce(
+          (acc, item) => {
+            if (item.status === "skipped") acc.skipped += 1;
+            else if (item.status === "revealed") acc.revealed += 1;
+            else if (item.status === "timed_out") acc.timed_out += 1;
+            else if (item.verdict === "correct") acc.correct += 1;
+            else if (item.verdict === "partial") acc.partially_correct += 1;
+            else if (item.verdict === "wrong") acc.incorrect += 1;
+            return acc;
+          },
+          { correct: 0, partially_correct: 0, incorrect: 0, skipped: 0, revealed: 0, timed_out: 0 },
+        ) : null);
+        if (!counts) return null;
+        const parts = [
+          `Correct: ${counts.correct ?? 0}`,
+          `Partially correct: ${counts.partially_correct ?? 0}`,
+          `Incorrect: ${counts.incorrect ?? 0}`,
+          `Skipped: ${counts.skipped ?? 0}`,
+          `Answer revealed: ${counts.revealed ?? 0}`,
+        ];
+        if ((counts.timed_out ?? 0) > 0) parts.push(`Timed out: ${counts.timed_out}`);
+        return <p className="mock-interview-scorecard-breakdown">{parts.join(" · ")}</p>;
+      })()}
       {summary.feedback && <p className="mock-interview-report-feedback">{compactFeedback(summary.feedback)}</p>}
       {(summary.strengths || summary.weaknesses) && <div className="mock-interview-feedback-grid">
         <div className="mock-interview-strengths"><strong>Strengths</strong>{feedbackPoints(summary.strengths).map((point, index) => <p key={index}>{point}</p>)}</div>
@@ -1824,10 +2000,13 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
     </section>;
   }
 
+  const effectiveMicState = (micState === "unavailable" || Boolean(conversationMicError || speech.error))
+    ? "unavailable"
+    : micState;
   const voiceDiagPanel = IS_VITE_DEV ? (
     <aside data-testid="voice-diag-panel" className="mock-interview-voice-diag" style={{ marginTop: 10, padding: "8px 10px", fontSize: 12, borderRadius: 8, background: "rgba(15, 23, 42, 0.05)", border: "1px solid rgba(15, 23, 42, 0.12)" }}>
       <strong>Voice Diagnostics (dev)</strong>
-      <div>state={state.step} | mic={micState} | tts={String(ttsActiveRef.current)} | sr={voiceDiag.srAvailable ? "yes" : "no"} ({voiceDiag.srStatus})</div>
+      <div>state={state.step} | mic={effectiveMicState} | tts={String(ttsActiveRef.current)} | sr={voiceDiag.srAvailable ? "yes" : "no"} ({voiceDiag.srStatus})</div>
       <div>onstart={voiceDiag.onstartCount} | onresult={voiceDiag.onresultCount} | onend={voiceDiag.onendCount} | error={voiceDiag.lastError || "none"}</div>
       <div>transcript={voiceDiag.lastTranscript || "-"} | decision={voiceDiag.decision}</div>
     </aside>
@@ -1901,7 +2080,11 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
       <div className="mock-interview-progress" aria-label={`Question ${currentQuestion} of ${totalQuestions}`}><span>{currentQuestion}/{totalQuestions}</span><div className="mock-interview-progress-track"><i style={{ width: `${progressPercent}%` }} /></div></div>
     </div>
     {state.conversationTransition && <p className="mock-interview-conversation-transition">{state.conversationTransition}</p>}
-    {state.conversationSpeech && state.conversationSpeech !== state.question && <p className="mock-interview-conversation-transition">{state.conversationSpeech}</p>}
+    {state.conversationSpeech
+      && state.conversationSpeech !== state.question
+      && state.conversationSpeech !== state.conversationTransition
+      && !(state.conversationTransition && state.conversationSpeech.startsWith(state.conversationTransition))
+      && <p className="mock-interview-conversation-transition">{state.conversationSpeech}</p>}
     <div className="mock-interview-question"><span className="mock-interview-question-number" aria-hidden="true">{currentQuestion}.</span><span>{state.question}</span></div>
     <div className={`mock-interview-voice${speech.listening || recording ? " listening" : ""}`}>
       <span className="mock-interview-voice-status" aria-live="polite"><i aria-hidden="true" /><strong>{transcribing || busy ? "Processing" : micState === "speaking" ? "Speaking" : micState === "unavailable" || Boolean(speech.error) ? "Microphone unavailable" : micState === "listening" || recording || speech.listening ? "Listening" : "Idle"}</strong>{voiceStatus ? ` - ${voiceStatus}` : ""}</span>
@@ -1918,11 +2101,12 @@ export default function MockInterviewPanel({ state, busy, onAnswer, onViewFeedba
             setMicState("idle");
             setVoiceStatus("Microphone paused - restart it to continue answering.");
           } else {
+            const retrying = micState === "unavailable" || Boolean(speech.error);
             micPausedRef.current = false;
             if (lastVoiceAtRef.current !== null) lastVoiceAtRef.current = Date.now();
             else answeringSinceRef.current = Date.now();
             setVoiceStatus("Starting microphone...");
-            void beginAudioCapture().then((recordingStarted) => {
+            void beginAudioCapture(retrying).then((recordingStarted) => {
               setVoiceStatus(microphoneStatus(recordingStarted, startLiveTranscript(recordingStarted)));
             });
           }

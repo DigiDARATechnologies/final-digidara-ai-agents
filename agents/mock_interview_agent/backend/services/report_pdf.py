@@ -233,5 +233,17 @@ def generate_interview_report_pdf(interview, scorecard, total_marks, max_marks):
         f"Correct-Answer Score: {_html(total_marks)} / {_html(max_marks)} "
         f"({len(scorecard)} questions)", style["body"]
     ))
+    from scoring import summarize_scorecard_counts
+    counts = summarize_scorecard_counts(scorecard)
+    breakdown_parts = [
+        f"Correct: {counts['correct']}",
+        f"Partially correct: {counts['partially_correct']}",
+        f"Incorrect: {counts['incorrect']}",
+        f"Skipped: {counts['skipped']}",
+        f"Answer revealed: {counts['revealed']}",
+    ]
+    if counts["timed_out"]:
+        breakdown_parts.append(f"Timed out: {counts['timed_out']}")
+    story.append(Paragraph(" | ".join(breakdown_parts), style["body"]))
     doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
     return output.getvalue()

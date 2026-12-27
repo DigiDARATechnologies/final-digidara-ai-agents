@@ -26,7 +26,7 @@ def completion_progress(rows, required_main_questions):
         if not row["is_followup"] and (
             row.get("verdict") is not None
             or bool(row.get("timed_out"))
-            or row.get("processing_status") == "skipped"
+            or row.get("processing_status") in ("skipped", "revealed")
         )
     )
     return {

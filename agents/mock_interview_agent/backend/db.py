@@ -111,6 +111,7 @@ def create_or_resume_interview(
     resolved_subjects=None,
     first_subject_tag=None,
     question_plan=None,
+    force_new=False,
 ):
     """Atomically create the interview and first question, or resume the active one."""
     conn = get_conn()
@@ -128,15 +129,17 @@ def create_or_resume_interview(
             conn.rollback()
             return {"student_exists": False}
 
-        cursor.execute(
-            """SELECT id, round_type, interview_mode, role_name, resolved_subjects, difficulty, num_questions
-               FROM interviews
-               WHERE student_id = %s AND status = 'in_progress'
-               ORDER BY started_at DESC, id DESC
-               LIMIT 1""",
-            (student_id,),
-        )
-        active = cursor.fetchone()
+        active = None
+        if not force_new:
+            cursor.execute(
+                """SELECT id, round_type, interview_mode, role_name, resolved_subjects, difficulty, num_questions
+                   FROM interviews
+                   WHERE student_id = %s AND status = 'in_progress'
+                   ORDER BY started_at DESC, id DESC
+                   LIMIT 1""",
+                (student_id,),
+            )
+            active = cursor.fetchone()
         orphaned_interview_id = None
         if active:
             cursor.execute(

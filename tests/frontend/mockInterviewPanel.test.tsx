@@ -12,7 +12,7 @@ import { speakNatural, stopSpeaking } from '../../src/lib/voiceEngine';
 import * as browserSpeech from '../../src/lib/browserSpeech';
 import { downloadMockInterviewReport, transcribeMockInterviewAudio, transcribeMockInterviewConversationAudio, transcribeMockInterviewPreview } from '../../src/lib/mockInterviewApi';
 import { VoiceDetector, watchForSpeech } from '../../src/lib/voiceActivity';
-import type { MockInterviewFlowState } from '../../src/lib/mockInterviewFlow';
+import { FINALIZE_REVEAL_ACTION, type MockInterviewFlowState } from '../../src/lib/mockInterviewFlow';
 
 const mockWatchStop = jest.fn();
 let capturedBargeInCallback: (() => void) | null = null;
@@ -2735,6 +2735,292 @@ describe('voice barge-in interruption', () => {
     expect(validateEnglishInterruption('[clapping]', prompt, 10_000, { now: 10_000 }).status).toBe('rejected_noise');
   });
 
+  test('Q5 TTS completes when candidate is silent even if SpeechRecognition emits short AI echo or noise, and still accepts genuine interruption', async () => {
+    const q5State: MockInterviewFlowState = {
+      ...live,
+      questionOrder: 5,
+      realQuestionIndex: 5,
+      totalQuestions: 5,
+      question: 'What is the purpose of a variable in Python?',
+      conversationSpeech: 'What is the purpose of a variable in Python?',
+    };
+    const q5Prompt = 'What is the purpose of a variable in Python?';
+
+    // Short 3-4 word interim AI echoes must be rejected as rejected_ai_echo, not accepted
+    expect(isConversationPromptEcho('What is the', q5Prompt)).toBe(true);
+    expect(isConversationPromptEcho('What is the purpose', q5Prompt)).toBe(true);
+    expect(validateEnglishInterruption('What is the', q5Prompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+    expect(validateEnglishInterruption('What is the purpose', q5Prompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+    expect(validateEnglishInterruption('[clapping]', q5Prompt, 10_000, { now: 10_000 }).status).toBe('rejected_noise');
+    expect(validateEnglishInterruption('Can you explain this?', q5Prompt, 10_000, { now: 10_000 }).accepted).toBe(true);
+
+    const prevSR = (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+    const prevUtterance = (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+    const prevMediaDevices = navigator.mediaDevices;
+    const prevMediaRecorder = (window as unknown as { MediaRecorder?: unknown }).MediaRecorder;
+    let srInstance: {
+      onstart: (() => void) | null;
+      onresult: ((ev: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
+      onend: (() => void) | null;
+      start: jest.Mock;
+      abort: jest.Mock;
+    } | null = null;
+    class FakeSR {
+      lang = 'en-US';
+      continuous = true;
+      interimResults = true;
+      onstart: (() => void) | null = null;
+      onresult: ((ev: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      start = jest.fn(() => { this.onstart?.(); });
+      abort = jest.fn(() => { this.onend?.(); });
+      constructor() { srInstance = this; }
+    }
+    let finishTts: (() => void) | null = null;
+    (speakNatural as jest.Mock).mockImplementation((_text: string, handlers: { onEnd?: () => void }) => {
+      finishTts = handlers?.onEnd || null;
+      return Promise.resolve(true);
+    });
+    Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: FakeSR });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class {} });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ active: true, getAudioTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }], getTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }] }) },
+    });
+    Object.defineProperty(window, 'MediaRecorder', {
+      configurable: true,
+      value: class {
+        static isTypeSupported = () => true;
+        state: RecordingState = 'inactive';
+        mimeType = 'audio/webm';
+        private listeners = new Map<string, Array<(event: { data: Blob }) => void>>();
+        addEventListener(name: string, cb: (event: { data: Blob }) => void) {
+          this.listeners.set(name, [...(this.listeners.get(name) || []), cb]);
+        }
+        start() {
+          this.state = 'recording';
+          this.listeners.get('start')?.forEach((cb) => cb({ data: new Blob() }));
+        }
+        stop() {
+          this.state = 'inactive';
+          this.listeners.get('stop')?.forEach((cb) => cb({ data: new Blob() }));
+        }
+      },
+    });
+
+    try {
+      const { unmount } = render(<MockInterviewPanel state={q5State} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+      await waitFor(() => expect(srInstance?.start).toHaveBeenCalled());
+      expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('mic=speaking');
+
+      // Simulate Chrome emitting short interim AI echo and noise while Q5 TTS is speaking
+      act(() => {
+        srInstance?.onresult?.({
+          resultIndex: 0,
+          results: [{ length: 1, isFinal: false, 0: { transcript: 'What is the' } }],
+        });
+        srInstance?.onresult?.({
+          resultIndex: 0,
+          results: [{ length: 1, isFinal: false, 0: { transcript: 'What is the purpose' } }],
+        });
+        srInstance?.onresult?.({
+          resultIndex: 0,
+          results: [{ length: 1, isFinal: true, 0: { transcript: 'keyboard typing' } }],
+        });
+      });
+
+      // Q5 TTS must NOT have stopped; still speaking
+      expect(stopSpeaking).not.toHaveBeenCalled();
+      expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('mic=speaking');
+
+      // When Q5 TTS completes naturally, microphone listening starts
+      act(() => { finishTts?.(); });
+      await waitFor(() => expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('mic=listening'));
+      unmount();
+
+      // Genuine English candidate interruption still stops Q5 TTS
+      (stopSpeaking as jest.Mock).mockClear();
+      srInstance = null;
+      render(<MockInterviewPanel state={q5State} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+      await waitFor(() => expect(srInstance?.start).toHaveBeenCalled());
+      act(() => {
+        srInstance?.onresult?.({
+          resultIndex: 0,
+          results: [{ length: 1, isFinal: false, 0: { transcript: 'Wait, I have a doubt' } }],
+        });
+      });
+      expect(stopSpeaking).toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: prevMediaDevices });
+      if (prevSR) Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: prevSR });
+      else delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+      if (prevUtterance) Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance });
+      else delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+      if (prevMediaRecorder) Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: prevMediaRecorder });
+      else delete (window as unknown as { MediaRecorder?: unknown }).MediaRecorder;
+    }
+  });
+
+  test('agent skip announcement and explanation TTS echoes are rejected while genuine interruptions still work', () => {
+    const skipPrompt = "Okay, we'll skip this question and move on.";
+    expect(validateEnglishInterruption('skip this question', skipPrompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+    expect(validateEnglishInterruption("we'll skip this question", skipPrompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+    expect(validateEnglishInterruption('Okay, will skip this question and move on', skipPrompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+
+    const explainPrompt = 'Start with Python variables, loops, and functions. Is your doubt clear? Shall we continue with the interview question?';
+    expect(validateEnglishInterruption('Shall we continue', explainPrompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+    expect(validateEnglishInterruption('Is your doubt clear', explainPrompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+    expect(validateEnglishInterruption('[clapping]', explainPrompt, 10_000, { now: 10_000 }).status).toBe('rejected_noise');
+
+    // Genuine candidate interruptions still work
+    expect(validateEnglishInterruption('Wait, I have a doubt.', skipPrompt, 10_000, { now: 10_000 }).accepted).toBe(true);
+    expect(validateEnglishInterruption('Can you repeat?', explainPrompt, 10_000, { now: 10_000 }).accepted).toBe(true);
+  });
+
+  test('agent Q4 conversationTransition feedback echoed during Q5 is rejected and never triggers skip_question', async () => {
+    const q4Feedback = 'Not exactly. Your answer does not address the question about HTML elements and instead discusses a different topic. Understood. Let’s move to the next question.';
+    const echoedQ4 = 'not exactly your answer does not address the question about HTML elements and instant discusses a different topic on distered let\'s move to the next question';
+    expect(isConversationPromptEcho(echoedQ4, q4Feedback)).toBe(true);
+    expect(validateEnglishInterruption(echoedQ4, q4Feedback, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+
+    const q5WithTransition: MockInterviewFlowState = {
+      ...live,
+      questionOrder: 5,
+      realQuestionIndex: 5,
+      totalQuestions: 5,
+      question: 'What is a state in a React component?',
+      conversationTransition: q4Feedback,
+      conversationSpeech: `${q4Feedback} Question 5 of 5: What is a state in a React component?`,
+    };
+
+    (transcribeMockInterviewPreview as jest.Mock).mockReset().mockResolvedValue({ transcript: echoedQ4 });
+    const onAnswer = jest.fn();
+    jest.useFakeTimers();
+    const origMediaRecorder = window.MediaRecorder;
+    const origMediaDevices = navigator.mediaDevices;
+    const origAudioCtx = (window as { AudioContext?: unknown }).AudioContext;
+    try {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: jest.fn().mockResolvedValue({ active: true, getAudioTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }], getTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }] }) },
+      });
+      Object.defineProperty(window, 'AudioContext', {
+        configurable: true,
+        value: class {
+          state = 'running';
+          resume() { return Promise.resolve(); }
+          close() { this.state = 'closed'; return Promise.resolve(); }
+          createMediaStreamSource() { return { connect: () => undefined }; }
+          createAnalyser() { return { fftSize: 1024, getByteTimeDomainData(s: Uint8Array) { s.fill(134); } }; }
+        },
+      });
+      Object.defineProperty(window, 'MediaRecorder', {
+        configurable: true,
+        value: class {
+          static isTypeSupported = () => true;
+          state: RecordingState = 'inactive';
+          mimeType = 'audio/webm';
+          private listeners = new Map<string, Array<(e: { data: Blob }) => void>>();
+          private timer: number | undefined;
+          addEventListener(n: string, cb: (e: { data: Blob }) => void) { this.listeners.set(n, [...(this.listeners.get(n) || []), cb]); }
+          start() { this.state = 'recording'; this.listeners.get('start')?.forEach((cb) => cb({ data: new Blob() })); this.timer = window.setInterval(() => this.listeners.get('dataavailable')?.forEach((cb) => cb({ data: new Blob(['a']) })), 250); }
+          stop() { window.clearInterval(this.timer); this.state = 'inactive'; this.listeners.get('stop')?.forEach((cb) => cb({ data: new Blob() })); }
+        },
+      });
+
+      render(<MockInterviewPanel state={q5WithTransition} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+      await act(async () => { jest.advanceTimersByTime(50); });
+      fireEvent.click(screen.getByRole('button', { name: 'Start answering now' }));
+      await act(async () => { jest.advanceTimersByTime(3_500); });
+      expect(screen.getByRole('region', { name: 'Your spoken answer transcript' })).not.toHaveTextContent('not exactly your answer');
+      expect(onAnswer).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+      if (origAudioCtx) Object.defineProperty(window, 'AudioContext', { configurable: true, value: origAudioCtx });
+      else delete (window as { AudioContext?: unknown }).AudioContext;
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: origMediaDevices });
+      Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: origMediaRecorder });
+    }
+  });
+
+  test('2-word skip echo "skip this" is rejected without stopping TTS, re-render does not replay TTS, and __finalize_reveal__ never leaks into transcript', async () => {
+    const skipPrompt = "Okay, we'll skip this question and move on.";
+    expect(isConversationPromptEcho('skip this', skipPrompt)).toBe(true);
+    expect(validateEnglishInterruption('skip this', skipPrompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+    expect(validateEnglishInterruption('move on', skipPrompt, 10_000, { now: 10_000 }).status).toBe('rejected_ai_echo');
+    expect(validateEnglishInterruption('Wait, I have a doubt.', skipPrompt, 10_000, { now: 10_000 }).accepted).toBe(true);
+
+    const prevSR = (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+    const prevUtterance = (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+    const prevMediaDevices = navigator.mediaDevices;
+    let srInstance: {
+      onstart: (() => void) | null;
+      onresult: ((ev: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
+      start: jest.Mock;
+      abort: jest.Mock;
+    } | null = null;
+    class FakeSR {
+      lang = 'en-US';
+      continuous = true;
+      interimResults = true;
+      onstart: (() => void) | null = null;
+      onresult: ((ev: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      start = jest.fn(() => { this.onstart?.(); });
+      abort = jest.fn();
+      constructor() { srInstance = this; }
+    }
+    (speakNatural as jest.Mock).mockClear().mockImplementation(() => Promise.resolve(true));
+    (stopSpeaking as jest.Mock).mockClear();
+    Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: FakeSR });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class {} });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ active: true, getAudioTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }], getTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }] }) },
+    });
+
+    const skipState: MockInterviewFlowState = {
+      ...live,
+      questionOrder: 4,
+      realQuestionIndex: 4,
+      totalQuestions: 5,
+      agentTurnCount: 3,
+      question: 'What is an HTML element?',
+      conversationTransition: skipPrompt,
+      conversationSpeech: `${skipPrompt} Question 4 of 5: What is an HTML element?`,
+    };
+
+    try {
+      const { rerender } = render(<MockInterviewPanel state={skipState} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+      await waitFor(() => expect(srInstance?.start).toHaveBeenCalled());
+      expect(speakNatural).toHaveBeenCalledTimes(1);
+
+      // Re-rendering with the same spokenTurnKey must NOT replay TTS
+      rerender(<MockInterviewPanel state={{ ...skipState }} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+      expect(speakNatural).toHaveBeenCalledTimes(1);
+
+      // 2-word echo "skip this" must NOT stop TTS or enter transcript
+      act(() => {
+        srInstance?.onresult?.({
+          resultIndex: 0,
+          results: [{ length: 1, isFinal: true, 0: { transcript: 'skip this' } }],
+        });
+      });
+      expect(stopSpeaking).not.toHaveBeenCalled();
+      expect(screen.getByRole('region', { name: 'Your spoken answer transcript' })).not.toHaveTextContent('skip this');
+      expect(screen.getByRole('region', { name: 'Your spoken answer transcript' })).not.toHaveTextContent('__finalize_reveal__');
+      expect(screen.getAllByText(/Okay, we'll skip this question and move on\./)).toHaveLength(1);
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: prevMediaDevices });
+      if (prevSR) Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: prevSR });
+      else delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+      if (prevUtterance) Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance });
+      else delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+    }
+  });
+
   test('natural English interruptions without Wait work across phrases while rejecting noise, chatter, and Tamil', () => {
     const prompt = 'Hello test! Welcome to your python mock interview. How are you doing today?';
     const validPhrases = [
@@ -2774,6 +3060,370 @@ describe('voice barge-in interruption', () => {
     ];
     for (const phrase of rejectedPhrases) {
       expect(validateEnglishInterruption(phrase, prompt, 10_000, { now: 10_000 }).accepted).toBe(false);
+    }
+  });
+
+  test('disabled or ended microphone track immediately shows Microphone unavailable and never mic=listening', async () => {
+    const stopSpy = jest.fn();
+    const getUserMedia = jest.fn().mockResolvedValue({
+      active: true,
+      getAudioTracks: () => [{ readyState: 'live', enabled: false, muted: false, stop: stopSpy }],
+      getTracks: () => [{ readyState: 'live', enabled: false, muted: false, stop: stopSpy }],
+    });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    Object.defineProperty(window, 'MediaRecorder', {
+      configurable: true,
+      value: class {
+        static isTypeSupported = () => true;
+        state: RecordingState = 'inactive';
+        addEventListener() {}
+        start() { throw new Error('MediaRecorder must not start on disabled or ended track'); }
+      },
+    });
+
+    const onAnswer = jest.fn();
+    const { unmount } = render(<MockInterviewPanel state={live} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start answering now' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Start answering now' }));
+    await waitFor(() => expect(screen.getByText('Microphone unavailable')).toBeInTheDocument());
+    expect(screen.getByText(/Your microphone track is disabled/)).toBeInTheDocument();
+    expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('mic=unavailable');
+    expect(stopSpy).toHaveBeenCalled();
+    expect(onAnswer).not.toHaveBeenCalled();
+    unmount();
+
+    // Ended track
+    getUserMedia.mockResolvedValue({
+      active: true,
+      getAudioTracks: () => [{ readyState: 'ended', enabled: true, muted: false, stop: stopSpy }],
+      getTracks: () => [{ readyState: 'ended', enabled: true, muted: false, stop: stopSpy }],
+    });
+    render(<MockInterviewPanel state={live} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start answering now' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Start answering now' }));
+    await waitFor(() => expect(screen.getByText('Microphone unavailable')).toBeInTheDocument());
+    expect(screen.getByText(/Your microphone was disconnected/)).toBeInTheDocument();
+    expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('mic=unavailable');
+  });
+
+  test('transient muted track stays Listening when it unmutes, while persistent mute fails after 2.5s and Retry recovers', async () => {
+    jest.useFakeTimers();
+    const origAudioCtx = (window as { AudioContext?: unknown }).AudioContext;
+    const origMediaDevices = navigator.mediaDevices;
+    const origMediaRecorder = window.MediaRecorder;
+    let micLevel = 0;
+    const trackListeners = new Map<string, Array<() => void>>();
+    const mutedTrack = {
+      readyState: 'live',
+      enabled: true,
+      muted: true,
+      stop: jest.fn(),
+      addEventListener: (ev: string, cb: () => void) => {
+        trackListeners.set(ev, [...(trackListeners.get(ev) || []), cb]);
+      },
+      removeEventListener: (ev: string, cb: () => void) => {
+        trackListeners.set(ev, (trackListeners.get(ev) || []).filter((fn) => fn !== cb));
+      },
+    };
+    const healthyTrack = {
+      readyState: 'live',
+      enabled: true,
+      muted: false,
+      stop: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    };
+    const mutedStream = {
+      active: true,
+      getAudioTracks: () => [mutedTrack],
+      getTracks: () => [mutedTrack],
+      clone: () => mutedStream,
+    };
+    const healthyStream = {
+      active: true,
+      getAudioTracks: () => [healthyTrack],
+      getTracks: () => [healthyTrack],
+      clone: () => healthyStream,
+    };
+    const getUserMedia = jest.fn().mockResolvedValue(mutedStream);
+    try {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia },
+      });
+      Object.defineProperty(window, 'AudioContext', {
+        configurable: true,
+        value: class {
+          state = 'running';
+          resume() { return Promise.resolve(); }
+          close() { this.state = 'closed'; return Promise.resolve(); }
+          createMediaStreamSource() { return { connect: () => undefined }; }
+          createAnalyser() {
+            return {
+              fftSize: 1024,
+              getByteTimeDomainData(samples: Uint8Array) {
+                const amplitude = Math.round(micLevel * 128);
+                samples.forEach((_, index) => { samples[index] = 128 + (index % 2 ? amplitude : -amplitude); });
+              },
+            };
+          }
+        },
+      });
+      Object.defineProperty(window, 'MediaRecorder', {
+        configurable: true,
+        value: class {
+          static isTypeSupported = () => true;
+          state: RecordingState = 'inactive';
+          mimeType = 'audio/webm';
+          private listeners = new Map<string, Array<(event: { data: Blob }) => void>>();
+          addEventListener(name: string, cb: (event: { data: Blob }) => void) {
+            this.listeners.set(name, [...(this.listeners.get(name) || []), cb]);
+          }
+          private emit(name: string, data = new Blob()) {
+            this.listeners.get(name)?.forEach((cb) => cb({ data }));
+          }
+          start() { this.state = 'recording'; this.emit('start'); }
+          pause() { this.state = 'paused'; }
+          resume() { this.state = 'recording'; }
+          stop() { this.state = 'inactive'; this.emit('stop'); }
+        },
+      });
+
+      render(<MockInterviewPanel state={live} busy={false} onAnswer={jest.fn()} onExit={jest.fn()} />);
+      await act(async () => { jest.advanceTimersByTime(50); });
+      fireEvent.click(screen.getByRole('button', { name: 'Start answering now' }));
+      await act(async () => { jest.advanceTimersByTime(50); });
+
+      // Transient mute (<2.5s): must remain Listening, not unavailable
+      expect(screen.getByText('Listening')).toBeInTheDocument();
+      expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('mic=listening');
+
+      // Persistent mute (>2.5s) with 0 RMS -> transitions cleanly to unavailable
+      await act(async () => { jest.advanceTimersByTime(2_600); });
+      expect(screen.getByText('Microphone unavailable')).toBeInTheDocument();
+      expect(screen.getByText(/Your microphone is muted at the system or browser level/)).toBeInTheDocument();
+      expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('mic=unavailable');
+
+      // Clicking Retry microphone reacquires a fresh healthy stream and recovers to Listening
+      getUserMedia.mockResolvedValue(healthyStream);
+      micLevel = 0.02;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry microphone' }));
+      await act(async () => { jest.advanceTimersByTime(50); });
+      expect(screen.getByText('Listening')).toBeInTheDocument();
+      expect(screen.getByTestId('voice-diag-panel')).toHaveTextContent('mic=listening');
+      expect(screen.queryByText(/Your microphone is muted at the system or browser level/)).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+      if (origAudioCtx) Object.defineProperty(window, 'AudioContext', { configurable: true, value: origAudioCtx });
+      else delete (window as { AudioContext?: unknown }).AudioContext;
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: origMediaDevices });
+      Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: origMediaRecorder });
+    }
+  });
+
+  test('moderate laptop speech (0.02 RMS, below 0.03 VAD threshold) triggers refreshLivePreview while silence does not', async () => {
+    jest.useFakeTimers();
+    let micLevel = 0;
+    const origAudioCtx = (window as { AudioContext?: unknown }).AudioContext;
+    const origMediaDevices = navigator.mediaDevices;
+    const origMediaRecorder = window.MediaRecorder;
+    try {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia: jest.fn().mockResolvedValue({
+            active: true,
+            getAudioTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }],
+            getTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }],
+          }),
+        },
+      });
+      Object.defineProperty(window, 'AudioContext', {
+        configurable: true,
+        value: class {
+          state = 'running';
+          resume() { return Promise.resolve(); }
+          close() { this.state = 'closed'; return Promise.resolve(); }
+          createMediaStreamSource() { return { connect: () => undefined }; }
+          createAnalyser() {
+            return {
+              fftSize: 1024,
+              getByteTimeDomainData(samples: Uint8Array) {
+                const amplitude = Math.round(micLevel * 128);
+                samples.forEach((_, index) => { samples[index] = 128 + (index % 2 ? amplitude : -amplitude); });
+              },
+            };
+          }
+        },
+      });
+      Object.defineProperty(window, 'MediaRecorder', {
+        configurable: true,
+        value: class {
+          static isTypeSupported = () => true;
+          state: RecordingState = 'inactive';
+          mimeType = 'audio/webm';
+          private listeners = new Map<string, Array<(event: { data: Blob }) => void>>();
+          private timer: number | undefined;
+          addEventListener(name: string, cb: (event: { data: Blob }) => void) {
+            this.listeners.set(name, [...(this.listeners.get(name) || []), cb]);
+          }
+          private emit(name: string, data = new Blob()) {
+            this.listeners.get(name)?.forEach((cb) => cb({ data }));
+          }
+          start() {
+            this.state = 'recording';
+            this.emit('start');
+            this.timer = window.setInterval(() => this.emit('dataavailable', new Blob(['voice'], { type: 'audio/webm' })), 250);
+          }
+          stop() {
+            window.clearInterval(this.timer);
+            this.state = 'inactive';
+            this.emit('stop');
+          }
+        },
+      });
+      (transcribeMockInterviewPreview as jest.Mock).mockReset().mockResolvedValue({ transcript: 'Python uses indentation for blocks' });
+      (transcribeMockInterviewAudio as jest.Mock).mockReset().mockResolvedValue({ transcript: 'Python uses indentation for blocks.' });
+
+      const onAnswer = jest.fn();
+      render(<MockInterviewPanel state={live} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+      await act(async () => { jest.advanceTimersByTime(50); });
+      fireEvent.click(screen.getByRole('button', { name: 'Start answering now' }));
+      await act(async () => { jest.advanceTimersByTime(50); });
+      await waitFor(() => expect(screen.getByText(/Your words appear below as you speak/)).toBeInTheDocument());
+
+      // Pure silence (micLevel = 0): preview must NOT run
+      await act(async () => { jest.advanceTimersByTime(3_500); });
+      expect(transcribeMockInterviewPreview).not.toHaveBeenCalled();
+
+      // Moderate speech (0.02 RMS): below 0.03 VoiceDetector threshold, above 0.008 audible floor
+      micLevel = 0.02;
+      await act(async () => { jest.advanceTimersByTime(3_250); });
+      expect(transcribeMockInterviewPreview).toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Your spoken answer transcript' })).toHaveTextContent('Python uses indentation for blocks'));
+
+      // 7s of silence after transcript submits once
+      micLevel = 0;
+      await act(async () => { jest.advanceTimersByTime(7_250); });
+      await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
+    } finally {
+      jest.useRealTimers();
+      if (origAudioCtx) Object.defineProperty(window, 'AudioContext', { configurable: true, value: origAudioCtx });
+      else delete (window as { AudioContext?: unknown }).AudioContext;
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: origMediaDevices });
+      Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: origMediaRecorder });
+    }
+  });
+
+  test('report displays correct, partially correct, incorrect, skipped, and answer-revealed counts separately', () => {
+    render(
+      <MockInterviewPanel
+        state={{
+          step: 'completed',
+          interviewId: 101,
+          summary: {
+            interview_id: 101,
+            overall_score: 3.5,
+            technical_accuracy: 3.0,
+            communication_clarity: 5.0,
+            confidence: 5.0,
+            total_marks: 1.5,
+            max_marks: 5,
+            status_counts: {
+              correct: 1,
+              partially_correct: 1,
+              incorrect: 1,
+              skipped: 1,
+              revealed: 1,
+              timed_out: 0,
+            },
+            strengths: JSON.stringify(['Good understanding of Python lists.']),
+            weaknesses: JSON.stringify(['Review Python GIL (skipped).', 'Review Python generators (answer revealed).']),
+            feedback: 'Good start; review skipped and revealed topics.',
+          },
+        }}
+        busy={false}
+        onAnswer={jest.fn()}
+        onExit={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Correct-answer score: 1.5 / 5 (5 questions)')).toBeInTheDocument();
+    expect(
+      screen.getByText('Correct: 1 · Partially correct: 1 · Incorrect: 1 · Skipped: 1 · Answer revealed: 1'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Review Python GIL (skipped).')).toBeInTheDocument();
+    expect(screen.getByText('Review Python generators (answer revealed).')).toBeInTheDocument();
+  });
+
+  test('answer reveal waits for TTS completion before finalizing and does not duplicate reveal TTS', async () => {
+    const prevSR = (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+    const prevUtterance = (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+    const prevMediaDevices = navigator.mediaDevices;
+    class FakeSR {
+      lang = 'en-US';
+      continuous = true;
+      interimResults = true;
+      onstart: (() => void) | null = null;
+      onresult: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      start = jest.fn(() => { this.onstart?.(); });
+      abort = jest.fn();
+    }
+    let finishRevealTts: (() => void) | null = null;
+    (speakNatural as jest.Mock).mockClear().mockImplementation((_text: string, handlers?: { onEnd?: () => void }) => {
+      finishRevealTts = handlers?.onEnd || null;
+      return Promise.resolve(true);
+    });
+    Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: FakeSR });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class {} });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ active: true, getAudioTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }], getTracks: () => [{ readyState: 'live', enabled: true, muted: false, stop: jest.fn() }] }) },
+    });
+
+    const revealText = 'Here is the answer: A SQL SELECT statement retrieves data from a table. For example, SELECT name FROM users; returns all user names. It is the core query command in SQL.';
+    const revealState: MockInterviewFlowState = {
+      ...live,
+      questionOrder: 2,
+      realQuestionIndex: 2,
+      totalQuestions: 5,
+      agentTurnCount: 4,
+      question: 'What is a SQL SELECT statement used for?',
+      pendingReveal: { questionOrder: 2, text: revealText },
+      currentIntent: 'reveal_and_advance',
+      awaitingCandidateAnswer: false,
+      conversationTransition: revealText,
+      conversationSpeech: revealText,
+      lastAgentMessage: revealText,
+    };
+
+    const onAnswer = jest.fn();
+    try {
+      const { rerender } = render(<MockInterviewPanel state={revealState} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+      await waitFor(() => expect(speakNatural).toHaveBeenCalledTimes(1));
+
+      // Before TTS finishes, reveal must NOT finalize/advance
+      expect(onAnswer).not.toHaveBeenCalled();
+
+      // Re-render with the same turn must NOT duplicate reveal TTS
+      rerender(<MockInterviewPanel state={{ ...revealState }} busy={false} onAnswer={onAnswer} onExit={jest.fn()} />);
+      expect(speakNatural).toHaveBeenCalledTimes(1);
+
+      // Once TTS finishes, __finalize_reveal__ is sent exactly once
+      act(() => { finishRevealTts?.(); });
+      expect(onAnswer).toHaveBeenCalledTimes(1);
+      expect(onAnswer).toHaveBeenCalledWith(FINALIZE_REVEAL_ACTION, { timeTakenSec: 0 });
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: prevMediaDevices });
+      if (prevSR) Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: prevSR });
+      else delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+      if (prevUtterance) Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: prevUtterance });
+      else delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
     }
   });
 });
